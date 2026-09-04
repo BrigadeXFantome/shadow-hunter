@@ -235,6 +235,67 @@ def tls_check(base_url, store):
     except Exception as e:
         pass
 
+# ── Missing auth / CSRF (A07, A08-A01) ──
+def _weak_auth_checks(base_url, store):
+    print("  3g. Auth / CSRF / info checks (A07/A01/A08)...")
+    host = urlparse(base_url).hostname or "unknown"
+    # 1) Cookie flags
+    _,resp,_ = http_request("GET", base_url, timeout=10)
+    hdrs = {}
+    if resp.startswith("HTTP/"):
+        for l in resp.split("\r\n"):
+            if l.lower().startswith("set-cookie"):
+                cookie_line = l.lower()
+                if "domain=" in cookie_line or "path=" in cookie_line:
+                    pass
+                if "secure" not in cookie_line and urlparse(base_url).scheme=="https":
+                    store.add(host,80,"web","cookie-no-secure",
+                              "Medium","Confirmed", {"cookie":l},
+                              "Cookie without Secure flag (HTTPS)",
+                              "Set Secure on cookies.",5.0,[],
+                              poc_response=f"Set-Cookie: {l}")
+                if "httponly" not in cookie_line:
+                    store.add(host,80,"web","cookie-no-httponly",
+                              "Medium","Confirmed", {"cookie":l},
+                              "Cookie without HttpOnly",
+                              "Set HttpOnly on cookies.",5.0,[],
+                              poc_response=f"Set-Cookie: {l}")
+                if "samesite" not in cookie_line:
+                    store.add(host,80,"web","cookie-no-samesite",
+                              "Low","Confirmed", {"cookie":l},
+                              "Cookie without SameSite",
+                              "Set SameSite=Lax or Strict.",3.0,[],
+                              poc_response=f"Set-Cookie: {l}")
+    # 2) Endpoints exposed without auth — try /admin, /api/users, /swagger
+    for path in ["/admin","/api/users","/swagger","/openapi.json","/.env","/backup.sql","/dump.sql","/config.js","/actuator/health","/v1/health"]:
+        url = base_url.rstrip("/") + path
+        _,r,code = http_request("GET", url, timeout=6)
+        if code==200 and len(r)>120 and "not found" not in r.lower()[:800]:
+            store.add(host,80,"web","exposed-endpoint",
+                      "High" if ".env" in path else "Medium","Confirmed",
+                      {"path":path,"status":code},
+                      f"Exposed endpoint: {path} (200)",
+                      "Restrict access / disable in prod.",7.0,[],
+                      poc_request=f"GET {path} HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n",
+                      poc_response=r[:3000])
+            print(f"      -> exposed {path}")
+    # 3) Open redirect (try ?redirect)
+    payload = "//evil.example.com/poc"
+    for p in ["redirect","url","next","u","dest"]:
+        url = f"{base_url}?{p}={quote(payload)}"
+        _,r,code = http_request("GET", url, timeout=6)
+        if "evil.example.com" in r or "evil.example.com" in json.dumps({} ):
+            pass
+        if "evil.example.com" in r[:4000]:
+            store.add(host,80,"web","open-redirect",
+                      "Medium","Confirmed", {"param":p,"payload":payload},
+                      f"Open redirect on '{p}'",
+                      "Validate redirect allowlist.",4.7,[],
+                      poc_request=f"GET {url} HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n",
+                      poc_response=r[:3000])
+            print(f"      -> open redirect {p}")
+            break
+
 # ── Main ──
 def run(target, out_dir=".", base_url=None, phase1_live=None):
     d = _get(Path(out_dir)/"phase3-vuln")
@@ -250,6 +311,7 @@ def run(target, out_dir=".", base_url=None, phase1_live=None):
     ssrf_check(base_url, store)
     security_headers(base_url, store)
     tls_check(base_url, store)
+    _weak_auth_checks(base_url, store)
 
     # ── correlation: re-mark potential findings as confirmed if PoC evidence exists ──
     _correlate(store, d)

@@ -1,0 +1,10 @@
+{
+  "lastChangelogVersion": "0.81.1",
+  "theme": "dark",
+  "packages": [
+    "npm:pi-9router-ext",
+    "npm:oh-my-pi"
+  ],
+  "defaultProvider": "9router",
+  "defaultModel": "oc"
+}

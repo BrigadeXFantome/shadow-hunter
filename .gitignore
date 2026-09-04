@@ -1,0 +1,8 @@
+acp/sessions/
+agent/sessions/
+agent/tmp/
+agent/npm/node_modules/
+**/__pycache__/
+**/*.pyc
+agent/auth.json
+agent/trust.json

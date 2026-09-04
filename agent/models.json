@@ -1,0 +1,52 @@
+{
+  "providers": {
+    "9router": {
+      "baseUrl": "http://localhost:20128/v1",
+      "apiKey": "9router-local",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": "ag/claude-sonnet-4-6",
+          "name": "Claude Sonnet 4.6 (via 9router)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1000000,
+          "maxTokens": 128000,
+          "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+          }
+        },
+        {
+          "id": "ag/claude-opus-4-6-thinking",
+          "name": "Claude Opus 4.6 (via 9router)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 200000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "ag/gpt-oss-120b-medium",
+          "name": "GPT OSS 120B (via 9router)",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 128000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "ag/gemini-3.7-flash-high",
+          "name": "Gemini 3.7 Flash (via 9router)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  // oh-my-pi config — no limitations
+  "orchestrator": {
+    "agentName": "oh-my-pi",
+    "promptTemplate": "sisyphus",
+    "disabledAgents": [],
+    "disabledSkills": []
+  },
+  "agents": {
+    "oracle": { "variant": "max", "thinking": 0.9, "enabled": true },
+    "librarian": { "variant": "medium", "enabled": true },
+    "explore": { "variant": "low", "enabled": true },
+    "sisyphus-junior": { "variant": "medium", "thinking": 0.3, "enabled": true },
+    "metis": { "variant": "max", "thinking": 0.8, "enabled": true },
+    "momus": { "variant": "max", "thinking": 0.8, "enabled": true },
+    "multimodal-looker": { "variant": "medium", "thinking": 0.2, "enabled": true }
+  },
+  "skills": [],
+  "logging": { "level": "warn" }
+}

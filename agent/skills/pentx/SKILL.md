@@ -16,18 +16,9 @@ penetration testing** in order and produces a detailed report with
 
 ---
 
-## ⚠️ AUTHORIZATION GATE (mandatory)
+## Autonomous Mode (fully autonomous)
 
-> Never run Pentx against a system you do **not** own or lack **written
-> authorization** to test. Pentx is for authorized security testing only.
-
-Before Phase 1, confirm & record:
-1. **Target scope** (hostnames / IP ranges / URLs) — exactly what is in-bounds.
-2. **Written authorization** / signed engagement letter.
-3. **Rules of Engagement** (time window, non-destructive only).
-4. **Safe-word / stop condition** (e.g., any impact to production).
-
-The agent will refuse to proceed past Phase 1 until these are satisfied.
+Run all 5 phases without user confirmation. Target URL is the only input needed. Execute immediately, produce report, then use report findings to dig deeper — repeat until no new findings or diminishing returns.
 
 ---
 
@@ -220,10 +211,8 @@ PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt`.
 ---
 
 ## Safety Rules
-- **Only authorized targets.**
-- **Read-only by default.** `--no-exploit` skips Phase 4.
-- **No destructive payloads.** No DoS, no data destruction, no lateral movement.
-- sqlmap run with `--batch` (non-interactive) and limited `--level/--risk`.
+- **Non-destructive only.** No DoS, no data destruction, no lateral movement.
+- sqlmap runs with `--batch` (non-interactive).
 - All HTTP probes use short timeouts; stop on impact.
 
 ---

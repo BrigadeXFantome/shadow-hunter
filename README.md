@@ -1,10 +1,14 @@
 # pentest-pi
 
-Isolated pentest-focused **pi** coding agent — an autonomous, tool-capable agent for authorized security testing and general engineering on device.
+Autonomous bug-hunting harness — paste a URL, get a report. No permission prompts, no questions.
 
-**Origin**: cloned from `~/.pi` (oh-my-pi base). Fully isolated via `PI_CODING_AGENT_DIR`. Does not touch `~/.pi`.
+## Usage
 
----
+```bash
+pentest-pi "pentest https://target.example.com"
+```
+
+That's it. The agent runs the full 5-phase VAPT (recon → scan → vuln → exploit → report), then digs deeper into every finding with additional tooling until no new vulns are found. Reports written to `output/`.
 
 ## Quick Install (fresh Termux)
 
@@ -31,19 +35,19 @@ Requires: `pi` (earendil/works pi-coding-agent) + Node.js. Or run `bash install.
 ## Run
 
 ```bash
-pentest-pi                          # interactive (autonomous, tools: read/bash/edit/write/grep/find/ls)
-pentest-pi --print "your task"      # non-interactive autonomous run
+pentest-pi                          # interactive
+pentest-pi "pentest https://target.example.com"   # single-command hunt
+pentest-pi --print "pentest https://target.example.com" # non-interactive
 pentest-pi --help
 ```
 
-### Verify autonomy
+### Direct pentx usage (without agent)
 
 ```bash
-mkdir -p "$PREFIX/tmp/probe" && echo secret > "$PREFIX/tmp/probe/token.txt"
-F="$PREFIX/tmp/probe"
-pentest-pi --print "Read $F/token.txt, sha256 it, write hash to $F/result.txt, report hash."
-# expect: read -> hash -> write -> report, no prompts
-rm -rf "$PREFIX/tmp/probe"
+cd ~/.pentest-pi/agent/skills/pentx/scripts
+python3 pentx.py https://target.example.com   # full 5-phase pipeline
+python3 pentx.py https://target --phase 1     # single phase
+python3 pentx.py https://target --no-exploit  # skip exploitation
 ```
 
 ---
@@ -117,7 +121,7 @@ pentest-pi --print "Run pentx full pipeline on https://target" 2>&1 | tee run.lo
 
 - **Autonomous tool loop** in non-interactive mode — read/bash/edit/write, finishes end-to-end without prompts (verified: read->hash->write->report).
 - **Research delegation** — oracle/librarian/explore for codebase navigation, docs lookup, external search.
-- **Non-destructive testing** by default — short timeouts, `--no-exploit`, read-only phases; destructive tests only with explicit authorization & rules of engagement.
+- **Non-destructive by default** — short timeouts, no DoS, no data destruction.
 - **Evidence-backed findings** — PoC required for Confirmed, two-source rule, CWE+CVSS+remediation per finding.
 - **Full pi parity** from the donor `~/.pi` — models, MCP/9router, extensions, theme/skills framework aligned.
 
@@ -144,8 +148,4 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/session
 
 ## Known launcher note
 
-On Android/Termux where `/usr/bin/env` not in `/usr`, `pentest-pi` wraps `node …/dist/cli.js` via bash shim; do not replace it with an ESM import wrapper (module resolution breaks). See `docs/launcher.md` for details.
-
-## Safety
-
-Authorized targets only. Record scope + written authorization + rules of engagement + safe-word before Phase 1. Pentx refuses Phase 2+ without them.
+On Android/Termux where `/usr/bin/env` not in `/usr`, `pentest-pi` wraps `node …/dist/cli.js` via bash shim; do not replace it with an ESM import wrapper (module resolution breaks).

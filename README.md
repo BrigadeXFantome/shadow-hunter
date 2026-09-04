@@ -1,6 +1,6 @@
 # pentest-pi
 
-Autonomous bug-hunting harness — paste a URL, get a report. No permission prompts, no questions.
+Autonomous bug-hunting harness — paste a URL, get a report. No permission prompts, no questions. Uses OWASP Top 10 2021 as its vulnerability framework.
 
 ## Usage
 
@@ -10,14 +10,14 @@ pentest-pi "pentest https://target.example.com"
 
 That's it. The agent runs the full 5-phase VAPT (recon → scan → vuln → exploit → report), then digs deeper into every finding with additional tooling until no new vulns are found. Reports written to `output/`.
 
-## Quick Install (fresh Termux)
+## Install (fresh Termux)
 
 ```bash
 bash <(curl -sL https://raw.githubusercontent.com/yashas-13/pentest-pi/main/install.sh)
 ```
-One line — installs system packages (nmap/nuclei/httpx/sqlmap/ffuf/php…), pi + Python deps, clones repo, writes launcher, fetches nuclei templates.
+One line — installs system packages (nmap, nuclei, httpx, sqlmap, ffuf, php, go), pi + Python deps, clones repo, writes launcher, fetches nuclei templates.
 
-## Manual Install
+### Manual Install
 
 ```bash
 git clone https://github.com/yashas-13/pentest-pi.git ~/.pentest-pi
@@ -29,26 +29,70 @@ exec node /data/data/com.termux/files/usr/lib/node_modules/@earendil-works/pi-co
 SH
 chmod +x "$PREFIX/bin/pentest-pi"
 ```
-Requires: `pi` (earendil/works pi-coding-agent) + Node.js. Or run `bash install.sh` to skip all manual steps.
+Requires: `pi` (earendil/works pi-coding-agent) + Node.js.
 
+### What install.sh does
+
+| Step | What | Package |
+|------|------|---------|
+| 1 | System packages | git, nodejs, python, nmap, php, golang, curl, tar, unzip |
+| 2 | Prebuilt binaries | nuclei, httpx, ffuf (from GitHub releases) |
+| 3 | Python tools | sqlmap, requests, beautifulsoup4, progressbar2 |
+| 4 | Global npm | @earendil-works/pi-coding-agent |
+| 5 | Clone repo | ~/.pentest-pi |
+| 6 | Launcher | $PREFIX/bin/pentest-pi |
+| 7 | Nuclei templates | 13k+ YAML templates |
 
 ## Run
 
 ```bash
-pentest-pi                          # interactive
 pentest-pi "pentest https://target.example.com"   # single-command hunt
-pentest-pi --print "pentest https://target.example.com" # non-interactive
-pentest-pi --help
+pentest-pi --print "pentest https://target"        # non-interactive
+pentest-pi                                         # interactive
 ```
 
 ### Direct pentx usage (without agent)
 
 ```bash
 cd ~/.pentest-pi/agent/skills/pentx/scripts
-python3 pentx.py https://target.example.com   # full 5-phase pipeline
-python3 pentx.py https://target --phase 1     # single phase
-python3 pentx.py https://target --no-exploit  # skip exploitation
+python3 pentx.py https://target.example.com        # full 5-phase pipeline
+python3 pentx.py https://target --phase 1           # recon only
+python3 pentx.py https://target --phase 3           # vuln assessment only
+python3 pentx.py https://target --no-exploit        # skip exploitation
+python3 pentx.py https://target --fast              # nuclei only (skip nmap)
+python3 pentx.py --check                            # check tool availability
+python3 tools_check.sh                              # same check
+python3 lib/tool_manager.py auto                    # install missing tools
 ```
+
+---
+
+## OWASP Top 10 2021 Coverage
+
+| OWASP | Category | How It's Tested |
+|-------|----------|-----------------|
+| **A01** | Broken Access Control | Exposed endpoints (`/admin`, `/api/users`, `.env`, `/swagger`), IDOR probes |
+| **A02** | Cryptographic Failures | TLS protocol/cipher checks, cert expiry, weak ciphers (RC4/DES/3DES/NULL/EXPORT) |
+| **A03** | Injection | SQLi (sqlmap `--batch`), XSS (reflection probes), LFI/RFI (path traversal), OS command injection (nuclei) |
+| **A04** | Insecure Design | Partial — business logic needs manual review |
+| **A05** | Security Misconfiguration | Headers (HSTS, CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy), CORS wildcard, directory listing, server version |
+| **A06** | Vulnerable Components | nmap `-sV` version detection, nuclei CVE templates (13k+), tech-stack fingerprint |
+| **A07** | Auth Failures | Cookie flags (Secure, HttpOnly, SameSite), open redirect, session fixation (nuclei) |
+| **A08** | Data Integrity | CSRF probes, deserialization (nuclei templates), SRI missing |
+| **A09** | Logging Failures | Not remotely testable — reported as Info |
+| **A10** | SSRF | Internal endpoint probes (127.0.0.1, metadata 169.254.169.254, file://) |
+
+### Phase 3 check breakdown
+
+| Check | Function | What It Finds |
+|-------|----------|---------------|
+| 3a | `sqli_check` | SQL injection (boolean, error, union-based) via sqlmap |
+| 3b | `lfi_check` | Local file inclusion, path traversal, RFI |
+| 3c | `xss_check` | Reflected XSS via common params (q, search, query, name, input…) |
+| 3d | `ssrf_check` | Server-side request forgery via url/redirect/file params |
+| 3e | `security_headers` | Missing security headers, CORS wildcard |
+| 3f | `tls_check` | Weak TLS protocols, weak ciphers, cert expiry |
+| 3g | `_weak_auth_checks` | Cookie flags, exposed endpoints, open redirect |
 
 ---
 
@@ -57,73 +101,130 @@ python3 pentx.py https://target --no-exploit  # skip exploitation
 | Layer | What | Where |
 |-------|------|-------|
 | Orchestrator | `pentest-pi` (sisyphus template) | `pentest-pi.jsonc` |
-| Agents (internal) | oracle (arch), librarian (research), explore (code-nav), sisyphus-junior, metis (planner), momus (QA), multimodal-looker, **pentx** | `pentest-pi.jsonc#agents` |
-| Providers/Models | 9router (local 9router http://localhost:20128), Anthropic Claude | `agent/settings.json`, `agent/models.json`, `agent/models-store.json` |
-| Extensions (npm) | oh-my-pi (orchestrator), pi-9router-ext (9router provider) | `agent/extensions/`, `agent/npm/package.json` |
-| Extensions (local) | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
-| Tools (built-in) | read, bash, edit, write + greps (grep/find/ls if enabled) | pi runtime |
-| Utility scripts | terminal_recorder, youtube_uploader, demo_recording_generator, shorts_9router_install | `agent/` |
+| Agents | oracle, librarian, explore, sisyphus-junior, metis, momus, multimodal-looker, pentx | `pentest-pi.jsonc#agents` |
+| Provider | 9router (local proxy at localhost:20128) | `agent/settings.json`, `agent/models.json` |
+| Extensions | oh-my-pi (orchestrator), pi-9router-ext (9router provider) | `agent/npm/` |
+| Local extensions | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
+| Built-in tools | read, bash, edit, write, grep, find, ls | pi runtime |
 
-### Core skill: pentx
+### pentx skill structure
 
-`agent/skills/pentx` — **5-phase VAPT engine**. Only run against authorized targets.
+```
+agent/skills/pentx/
+├── SKILL.md                           # skill instructions
+├── scripts/
+│   ├── pentx.py                       # main orchestrator CLI
+│   ├── tools_check.sh                 # tool availability check
+│   └── lib/
+│       ├── pentx_common.py            # shared utilities, HTTP, findings store
+│       ├── phase_recon.py             # Phase 1: recon (amass/subfinder, httpx, nuclei)
+│       ├── phase_scan.py              # Phase 2: scan (nmap vuln scripts, ffuf, nikto)
+│       ├── phase_vuln.py              # Phase 3: vuln assessment (sqlmap, XSS, LFI, SSRF, headers, TLS, auth)
+│       ├── phase_exploit.py           # Phase 4: exploitation (safe PoC generation)
+│       ├── report_gen.py              # Phase 5: HTML + Markdown + JSON + executive summary
+│       ├── tool_manager.py            # onex integration (install missing tools)
+│       └── owscan_wrapper.py          # owscan integration
+├── tools/
+│   ├── onex/                          # onex package manager (370+ tools)
+│   └── owscan/                        # owscan web vulnerability scanner
+├── references/
+│   ├── methodology.md                 # 5-phase methodology, CVSS scoring guide
+│   └── tools-matrix.md                # tool capabilities & accuracy strategy
+└── assets/
+    ├── banner.svg
+    └── report_template.md
+```
 
-| Phase | What | Tools / Fallback |
-|-------|------|------------------|
-| 1 Recon | subdomain enum + live probe + quick nuclei | amass/subfinder, httpx, nuclei |
-| 2 Deep Scan | version + NSE vuln scripts + dir fuzz + nikto | nmap, ffuf, nikto (python fallbacks) |
-| 3 Vuln Assessment | SQLi/LFI/XSS/SSRF/head/TLS probes + PoCs | sqlmap, python probes |
-| 4 Exploitation (safe) | reversible validation, PoC artifacts per finding | sqlmap, auth checks |
-| 5 Reporting | merge/dedup -> HTML + Markdown + exec summary + JSONL + PoC/*.txt | report_gen |
+### How phases connect
 
-Accuracy: two-source confirmation (≥2 tools or PoC required for Confirmed), CVSS scoring, dedup. Quick start at `agent/skills/pentx/SKILL.md`.
+```
+Phase 1 (Recon)           Phase 2 (Scan)           Phase 3 (Vuln)
+  subdomains ──────────►  open ports ──────────►   SQLi/LFI/XSS
+  live hosts ──────────►  services ─────────────►  SSRF/headers
+  nuclei quick ─────────►  nuclei deep ──────────►  auth/cookie checks
+                          ffuf dirs ─────────────►  TLS config
+                                    │                │
+                                    ▼                ▼
+Phase 4 (Exploit)         Phase 5 (Report)
+  PoC artifacts ─────────► HTML + Markdown
+  safe validation ───────► findings-merged.json
+  banner grab ───────────► poc-full/*.txt
+```
 
 ---
 
-## Use Cases
-
-### Authorized VAPT
+## Tool Check
 
 ```bash
 cd ~/.pentest-pi/agent/skills/pentx/scripts
-bash tools_check.sh                  # check deps
-python3 lib/tool_manager.py auto     # install missing tools via onex (nikto/amass/subfinder...)
-python3 pentx.py https://target:4280           # full 5 phases -> output/report.html etc.
-python3 pentx.py https://target --phase 1      # recon only
-python3 pentx.py https://target --no-exploit   # read-only (skip Phase 4)
-python3 pentx.py --help             # options (fast, per-phase, custom output dir)
+bash tools_check.sh
 ```
 
-Outputs in `output/`: `phase*/`, `report.html`, `report.md`, `exec-summary.md`, `findings-merged.json`, `poc-full/`.
+```
+─── Core Tools (Required) ───
+  ✅ nuclei
+  ✅ httpx
+  ✅ sqlmap
+  ✅ ffuf
+  ✅ nmap
+  ✅ python3
 
-### Autonomous bug triage
+─── Optional Tools ───
+  ⚠️ nikto, amass, subfinder, gobuster, wpscan, hydra, masscan, whatweb
 
-```bash
-pentest-pi --print "Run Phase 2 scan against http://172.18.0.2:3000, summarize live hosts and NSE vulns."
+─── Python Packages ───
+  ✅ requests, beautifulsoup4
 ```
 
-### General engineering (same agent, same tools)
+Install optional tools: `python3 lib/tool_manager.py auto`
 
-```bash
-pentest-pi --print "Refactor agent/extensions/acp-subagent.ts — remove duplicate helper"
-pentest-pi --print "Analyze this video /sdcard/cap.mp4 and extract key frames"
+---
+
+## Output Structure
+
+```
+output/
+├── phase1-recon/           # subdomains, live hosts, nuclei quick, tech-stack
+├── phase2-scan/            # nmap XML, ffuf dirs, nikto, findings
+├── phase3-vuln/            # sqlmap, LFI/XSS/SSRF PoCs, headers, TLS, auth checks
+├── phase4-exploit/         # PoC artifacts, banner verification
+├── report.html             # HTML report with PoC cards
+├── report.md               # Full technical Markdown report
+├── exec-summary.md         # Leadership summary
+├── findings-merged.json    # Machine-readable findings (use this to dig deeper)
+└── poc-full/               # Per-finding PoC .txt artifacts
 ```
 
-### Batch / CI (non-interactive, JSON/log)
+### findings-merged.json format
 
-```bash
-pentest-pi --print "Run pentx full pipeline on https://target" 2>&1 | tee run.log
+```json
+{
+  "host": "target.example.com",
+  "port": 80,
+  "category": "sqli",
+  "name": "SQL Injection on 'id' param",
+  "severity": "Critical",
+  "status": "Confirmed",
+  "cvss": 9.8,
+  "remediation": "Use parameterized queries / prepared statements.",
+  "cwe": ["CWE-89"],
+  "owasp": ["A03:2021"],
+  "poc_request": "GET /?id=1' AND 1=1-- HTTP/1.1\r\nHost: target.example.com\r\n\r\n",
+  "poc_response": "[sqlmap] Injection confirmed — boolean-based SQLi on id"
+}
 ```
 
 ---
 
-## Capabilities at a glance
+## Research / Deep Dig Behavior
 
-- **Autonomous tool loop** in non-interactive mode — read/bash/edit/write, finishes end-to-end without prompts (verified: read->hash->write->report).
-- **Research delegation** — oracle/librarian/explore for codebase navigation, docs lookup, external search.
-- **Non-destructive by default** — short timeouts, no DoS, no data destruction.
-- **Evidence-backed findings** — PoC required for Confirmed, two-source rule, CWE+CVSS+remediation per finding.
-- **Full pi parity** from the donor `~/.pi` — models, MCP/9router, extensions, theme/skills framework aligned.
+After the initial 5-phase run, pentest-pi reads `findings-merged.json` and iterates:
+
+1. **Potential → Confirmed**: Run targeted sqlmap/nuclei/ffuf against specific endpoints found in report
+2. **New paths**: discovered subdomains/dirs → re-run Phase 3-4 on each
+3. **Diminishing returns**: stops after 3 cycles with zero new confirmed findings
+
+This is configured in `agent/AGENTS.md`.
 
 ---
 
@@ -132,13 +233,15 @@ pentest-pi --print "Run pentx full pipeline on https://target" 2>&1 | tee run.lo
 ```
 ~/.pentest-pi/
 ├── pentest-pi.jsonc         # orchestrator + agents (+ pentx)
+├── install.sh               # one-line installer for fresh Termux
 ├── agent/
-│   ├── settings.json        # packages (oh-my-pi, pi-9router-ext), provider, theme
+│   ├── AGENTS.md            # autonomous pentest behavior instructions
+│   ├── settings.json        # packages, provider, theme
 │   ├── models*.json         # available models (9router, anthropic)
 │   ├── extensions/          # local TypeScript/Python extensions
 │   ├── npm/package.json     # npm deps (oh-my-pi, pi-9router-ext)
 │   └── skills/pentx/        # full pentx SKILL + scripts/tools
-├── .gitignore               # excludes sessions, tmp, auth, node_modules etc.
+├── .gitignore               # excludes sessions, tmp, auth, node_modules
 └── README.md                # this file
 ```
 
@@ -146,6 +249,14 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/session
 
 ---
 
-## Known launcher note
+## Known Issues
 
-On Android/Termux where `/usr/bin/env` not in `/usr`, `pentest-pi` wraps `node …/dist/cli.js` via bash shim; do not replace it with an ESM import wrapper (module resolution breaks).
+- `nuclei --version` segfaults on Termux (glibc sandbox) — use `$HOME/go/bin/nuclei` (NDK-built) or the pip-installed version.
+- `go install` is slow on ARM — `install.sh` downloads prebuilt binaries instead.
+- On Android/Termux `/usr/bin/env` not in `/usr` — pentest-pi uses a bash shim, not ESM wrapper.
+
+---
+
+## Safety
+
+Non-destructive only. No DoS, no data destruction, no lateral movement. sqlmap uses `--batch`. All HTTP probes use short timeouts.

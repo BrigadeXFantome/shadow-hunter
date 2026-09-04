@@ -31,6 +31,12 @@ chmod +x "$PREFIX/bin/pentest-pi"
 ```
 Requires: `pi` (earendil/works pi-coding-agent) + Node.js.
 
+####Watch full video on how to use 
+
+
+https://youtu.be/R-Pdb5nRzsU?si=7SkOHnEWVPSPm1ZG
+
+
 ### What install.sh does
 
 | Step | What | Package |

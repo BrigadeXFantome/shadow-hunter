@@ -4,7 +4,7 @@
 set -e
 
 echo "▸ System packages..."
-pkg update -y && pkg install -y git nodejs python nmap php go curl tar
+pkg update -y && pkg install -y git nodejs python nmap php golang curl tar
 
 # Go tools not in pkg repos — build from source
 export PATH="$HOME/go/bin:$PATH"
@@ -19,7 +19,7 @@ done
 pip3 install --quiet --upgrade sqlmap requests beautifulsoup4 progressbar2
 
 # Global pi
-npm i -g @earendil-works/pi-coding-agent
+npm i -g @earendil-works/pi-coding-agent 2>/dev/null || npm i -g @earendil-works/pi-coding-agent
 
 # Repo
 if [ -d "$HOME/.pentest-pi" ]; then

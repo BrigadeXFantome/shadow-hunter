@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""
+report_gen.py — Phase 5: Consolidated VAPT Reporting
+  - Merges findings across all phases (JSONL files in output/*/findings.jsonl)
+  - Deduplicates by key, keeps highest severity / Confirmed status
+  - Generates: output/report.md (technical), output/report.html (exec + tech),
+               output/exec-summary.md (leadership), output/poc-*-full.txt
+  - Categorizes: Confirmed / Potential / Informational
+"""
+
+import sys, json, glob, re, os
+from pathlib import Path
+from datetime import datetime, timezone
+
+SEV_ORDER = {"Critical":0,"High":1,"Medium":2,"Low":3,"Info":4}
+
+def load_all(findings_dirs):
+    merged = {}
+    for d in findings_dirs:
+        path = Path(d)/"findings.jsonl"
+        if not path.exists(): continue
+        for line in path.read_text().splitlines():
+            line=line.strip()
+            if not line: continue
+            try: f = json.loads(line)
+            except: continue
+            k = f["key"]
+            if k in merged:
+                old = merged[k]
+                # keep confirmed, keep higher severity
+                if f["status"]=="Confirmed" and old["status"]!="Confirmed":
+                    merged[k] = f
+                elif SEV_ORDER.get(f["severity"],9) < SEV_ORDER.get(old["severity"],9):
+                    old["severity"] = f["severity"]
+                # keep PoC if existing is empty
+                if f.get("poc_request") and not old.get("poc_request"):
+                    old["poc_request"]=f["poc_request"]
+                    old["poc_response"]=f["poc_response"]
+                old.setdefault("phases",set()).add(_phase_of(d))
+            else:
+                f["phases"]=set([_phase_of(d)])
+                merged[k]=f
+    return list(merged.values())
+
+def _phase_of(d):
+    s=str(d)
+    for p in ["phase1","phase2","phase3","phase4"]:
+        if p in s: return p
+    return "?"
+
+def severity_counts(findings):
+    c={}
+    for f in findings:
+        c[f["severity"]]=c.get(f["severity"],0)+1
+    return c
+
+def status_counts(findings):
+    c={}
+    for f in findings:
+        c[f["status"]]=c.get(f["status"],0)+1
+    return c
+
+def build_markdown(findings, target, out_dir):
+    findings = sorted(findings, key=lambda f:(SEV_ORDER.get(f["severity"],9), f["host"]))
+    md=[]
+    md.append(f"# VAPT Technical Report — {target}")
+    md.append(f"\n**Generated:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}  ")
+    md.append(f"**Total findings:** {len(findings)}  ")
+    sc=severity_counts(findings); st=status_counts(findings)
+    md.append(f"**Severity:** {sc}  ")
+    md.append(f"**Status:** {st}\n")
+
+    md.append("## Executive Summary\n")
+    md.append(f"- {sc.get('Critical',0)} Critical, {sc.get('High',0)} High, "
+              f"{sc.get('Medium',0)} Medium, {sc.get('Low',0)} Low, {sc.get('Info',0)} Informational.")
+    md.append(f"- {st.get('Confirmed',0)} Confirmed (verified with PoC), "
+              f"{st.get('Potential',0)} Potential (needs manual confirmation).\n")
+
+    md.append("## Findings by Severity\n")
+    cur=None
+    for f in findings:
+        if f["severity"]!=cur:
+            cur=f["severity"]
+            md.append(f"\n### {cur}\n")
+        md.append(f"#### [{f['status']}] {f['name']} — {f['host']}:{f['port']} ({f['category']})\n")
+        md.append(f"- **Severity:** {f['severity']} (CVSS {f.get('cvss',0)})\n")
+        md.append(f"- **Description:** {f.get('description','')}\n")
+        if f.get('references'):
+            md.append("- **References:** "+", ".join(f['references'])+"\n")
+        md.append("- **Evidence:**\n```json\n"+json.dumps(f.get('evidence',{}),indent=2)+"\n```\n")
+        if f.get('poc_request') or f.get('poc_response'):
+            md.append(f"\n**Proof of Concept**\n")
+            if f.get('poc_request'):
+                md.append("Request:\n```http\n"+f['poc_request']+"\n```\n")
+            if f.get('poc_response'):
+                md.append("Response:\n```\n"+f['poc_response'][:4000]+"\n```\n")
+        if f.get('remediation'):
+            md.append(f"\n- **Remediation:** {f['remediation']}\n")
+        md.append("\n---\n")
+    return "\n".join(md)
+
+def build_html(findings, target, out_dir, md_text):
+    findings=sorted(findings,key=lambda f:(SEV_ORDER.get(f['severity'],9),f['host']))
+    sc=severity_counts(findings); st=status_counts(findings)
+    # detailed PoC cards
+    poc_html=[]
+    for f in findings:
+        if not (f.get('poc_request') or f.get('poc_response')): continue
+        poc_html.append(f"""
+<div class="finding">
+  <h3>[{f['status']}] {f['name']} <small>{f['host']}:{f['port']}</small></h3>
+  <div class="sev {f['severity'].lower()}">{f['severity']} (CVSS {f.get('cvss',0)})</div>
+  <p>{f.get('description','')}</p>
+  {('<h4>Proof of Concept</h4><pre class="poc">'+ (f.get('poc_request','') or '') +'</pre>') if f.get('poc_request') else ''}
+  {('<pre class="resp">'+ (f.get('poc_response','')[:4000] or '') +'</pre>') if f.get('poc_response') else ''}
+  <p><b>Remediation:</b> {f.get('remediation','')}</p>
+</div>""")
+
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>VAPT Report — {target}</title>
+<style>
+ body{{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#222}}
+ h1{{color:#1a237e}} .summary{{display:flex;gap:1rem;flex-wrap:wrap}}
+ .card{{padding:.5rem 1rem;border-radius:6px;background:#f5f5f5}}
+ .sev{{display:inline-block;padding:.2rem .6rem;border-radius:4px;color:#fff;font-weight:bold}}
+ .critical{{background:#b71c1c}} .high{{background:#e65100}} .medium{{background:#f9a825}}
+ .low{{background:#1976d2}} .info{{background:#607d8b}}
+ .finding{{border:1px solid #ddd;border-radius:8px;padding:1rem;margin:1rem 0}}
+ pre{{background:#1e1e1e;color:#d4d4d4;padding:1rem;overflow:auto;border-radius:6px;font-size:.85rem}}
+ table{{border-collapse:collapse;width:100%}} td,th{{border:1px solid #ccc;padding:.4rem}}
+</style></head><body>
+<h1>VAPT Report — {target}</h1>
+<p><b>Generated:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</p>
+<div class="summary">
+  <div class="card">Total: <b>{len(findings)}</b></div>
+  <div class="card critical">Critical: <b>{sc.get('Critical',0)}</b></div>
+  <div class="card high">High: <b>{sc.get('High',0)}</b></div>
+  <div class="card medium">Medium: <b>{sc.get('Medium',0)}</b></div>
+  <div class="card low">Low: <b>{sc.get('Low',0)}</b></div>
+  <div class="card info">Info: <b>{sc.get('Info',0)}</b></div>
+</div>
+<p><b>Confirmed (verified PoC):</b> {st.get('Confirmed',0)} |
+   <b>Potential:</b> {st.get('Potential',0)}</p>
+<h2>Detailed Findings & Proof-of-Concept</h2>
+{''.join(poc_html) if poc_html else '<p>No PoC captured.</p>'}
+<hr><h2>Full Technical Report (Markdown)</h2>
+<pre style="background:#fff;color:#222">{md_text}</pre>
+</body></html>"""
+
+def build_exec_summary(findings, target):
+    sc=severity_counts(findings)
+    lines=[]
+    lines.append(f"# VAPT Executive Summary — {target}\n")
+    lines.append(f"**Date:** {datetime.now(timezone.utc).strftime('%Y-%m-%d')}\n")
+    lines.append("\n## Risk Posture\n")
+    lines.append(f"- Critical: {sc.get('Critical',0)} | High: {sc.get('High',0)} | "
+                 f"Medium: {sc.get('Medium',0)} | Low: {sc.get('Low',0)} | Info: {sc.get('Info',0)}\n")
+    lines.append("\n## Key Risks\n")
+    top=sorted(findings,key=lambda f:SEV_ORDER.get(f['severity'],9))[:5]
+    for f in top:
+        lines.append(f"- **{f['severity']}** — {f['name']} on {f['host']}:{f['port']}: "
+                     f"{f.get('description','')[:120]}\n")
+    lines.append("\n## Recommended Actions\n")
+    lines.append("1. Immediately remediate all Critical/High confirmed findings.\n")
+    lines.append("2. Validate Potential findings manually.\n")
+    lines.append("3. Implement security headers, input validation, and egress filtering.\n")
+    return "".join(lines)
+
+def run(out_dir="output"):
+    out=Path(out_dir)
+    dirs=sorted(glob.glob(str(out/"*")), key=os.path.getmtime)
+    # only load phase* dirs
+    phase_dirs=[d for d in dirs if Path(d).name.startswith("phase")]
+    findings=load_all(phase_dirs)
+    if not findings:
+        print("[!] No findings found. Run phases 1-4 first.")
+        return
+    # write full poc files
+    poc_dir=out/"poc-full"; poc_dir.mkdir(parents=True,exist_ok=True)
+    for f in findings:
+        if f.get('poc_request') or f.get('poc_response'):
+            fn=poc_dir/f"poc-{f['host']}-{f['port']}-{f['name']}.txt"
+            fn.write_text(f"=== {f['name']} [{f['status']}] ===\n"
+                          f"Host: {f['host']}:{f['port']}\nSeverity: {f['severity']}\n\n"
+                          f"--- REQUEST ---\n{f.get('poc_request','')}\n\n"
+                          f"--- RESPONSE ---\n{f.get('poc_response','')[:5000]}\n")
+
+    md=build_markdown(findings, target="", out_dir=out)
+    # target from findings
+    tgt = findings[0]["host"] if findings else "target"
+    md = md.replace("— ", f"— {tgt} ")
+    html=build_html(findings, tgt, out, md)
+    Path(out/"report.md").write_text(md)
+    Path(out/"report.html").write_text(html)
+    Path(out/"exec-summary.md").write_text(build_exec_summary(findings, tgt))
+    Path(out/"findings-merged.json").write_text(json.dumps(
+        [{**f, "phases":list(f.get("phases",[]))} for f in findings], indent=2))
+    print(f"[Phase 5] Report generated: {out/'report.html'}, {out/'report.md'}, {out/'exec-summary.md'}")
+    print(f"           Total findings: {len(findings)}  (Confirmed: {status_counts(findings).get('Confirmed',0)})")
+
+if __name__=="__main__":
+    run(sys.argv[1] if len(sys.argv)>1 else "output")

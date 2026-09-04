@@ -50,7 +50,10 @@ done
 echo ""
 echo "─── Python Packages ───"
 for p in requests beautifulsoup4; do
-  if python3 -c "import ${p//-/_}" 2>/dev/null; then
+  mod="${p//-/_}"
+  # beautifulsoup4 imports as bs4
+  [ "$p" = "beautifulsoup4" ] && mod="bs4"
+  if python3 -c "import $mod" 2>/dev/null; then
     printf "  ${GREEN}✅%-14s${NC}\n" "$p"
   else
     printf "  ${RED}❌%-14s${NC} MISSING — pip install $p\n" "$p"

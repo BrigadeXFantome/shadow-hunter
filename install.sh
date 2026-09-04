@@ -4,21 +4,44 @@
 set -e
 
 echo "▸ System packages..."
-pkg update -y && pkg install -y git nodejs python nmap php golang curl tar
+pkg update -y && pkg install -y git nodejs python nmap php golang curl tar unzip
 
-# Go tools not in pkg repos — build from source
+# Fetch prebuilt Go binaries (go install is too slow on ARM)
 export PATH="$HOME/go/bin:$PATH"
-for spec in "nuclei:projectdiscovery/nuclei/v3/cmd/nuclei" "httpx:projectdiscovery/httpx/cmd/httpx" "ffuf:ffuf/ffuf/v2"; do
-  tool="${spec%%:*}"; pkg="${spec##*:}"
-  command -v "$tool" >/dev/null 2>&1 && continue
-  echo "▸ Installing $tool..."
-  go install "github.com/$pkg@latest" 2>/dev/null || echo "⚠ $tool install failed (non-critical)"
-done
+download_tool() {
+  local name="$1" url="$2" archive="$3"
+  command -v "$name" >/dev/null 2>&1 && return 0
+  echo "▸ Installing $name..."
+  curl -sL "$url" -o "$PREFIX/tmp/$archive" 2>/dev/null || { echo "⚠ $name download failed"; return 1; }
+  if [[ "$archive" == *.zip ]]; then
+    unzip -oq "$PREFIX/tmp/$archive" -d "$PREFIX/tmp" 2>/dev/null
+  else
+    tar xzf "$PREFIX/tmp/$archive" -C "$PREFIX/tmp" 2>/dev/null
+  fi
+  mv "$PREFIX/tmp/$name" "$PREFIX/bin/$name" 2>/dev/null && chmod +x "$PREFIX/bin/$name" && rm -f "$PREFIX/tmp/$archive" && return 0
+  echo "⚠ $name install failed (non-critical)"
+  rm -f "$PREFIX/tmp/$archive"
+  return 1
+}
+
+download_tool nuclei \
+  "https://github.com/projectdiscovery/nuclei/releases/latest/download/nuclei_linux_arm64.zip" \
+  nuclei.zip || true
+
+download_tool httpx \
+  "https://github.com/projectdiscovery/httpx/releases/latest/download/httpx_linux_arm64.zip" \
+  httpx.zip || true
+
+download_tool ffuf \
+  "https://github.com/ffuf/ffuf/releases/latest/download/ffuf_linux_arm64.tar.gz" \
+  ffuf.tar.gz || true
 
 # Python tools
-pip3 install --quiet --upgrade sqlmap requests beautifulsoup4 progressbar2
+echo "▸ Python tools..."
+pip3 install --quiet --upgrade sqlmap requests beautifulsoup4 progressbar2 2>/dev/null
 
 # Global pi
+echo "▸ pi-coding-agent..."
 npm i -g @earendil-works/pi-coding-agent 2>/dev/null || npm i -g @earendil-works/pi-coding-agent
 
 # Repo

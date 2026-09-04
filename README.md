@@ -6,15 +6,18 @@ Isolated pentest-focused **pi** coding agent — an autonomous, tool-capable age
 
 ---
 
-## Install
+## Quick Install (fresh Termux)
 
 ```bash
-# Clone
-git clone https://github.com/yashas-13/pentest-pi.git ~/.pentest-pi
-ln -sf ~/.pentest-pi/agent/skills/pentx ~/.pentest-pi/agent/skills/pentx 2>/dev/null || true
+bash <(curl -sL https://raw.githubusercontent.com/yashas-13/pentest-pi/main/install.sh)
+```
+One line — installs system packages (nmap/nuclei/httpx/sqlmap/ffuf/php…), pi + Python deps, clones repo, writes launcher, fetches nuclei templates.
 
-# Launcher (per-device; not checked in — uses PiCodingAgentDir env)
-cat > \"$PREFIX/bin/pentest-pi\" <<'SH'
+## Manual Install
+
+```bash
+git clone https://github.com/yashas-13/pentest-pi.git ~/.pentest-pi
+cat > "$PREFIX/bin/pentest-pi" <<'SH'
 #!/data/data/com.termux/files/usr/bin/bash
 export PI_CODING_AGENT_DIR="/data/data/com.termux/files/home/.pentest-pi/agent"
 export PI_CODING_AGENT=true
@@ -22,8 +25,8 @@ exec node /data/data/com.termux/files/usr/lib/node_modules/@earendil-works/pi-co
 SH
 chmod +x "$PREFIX/bin/pentest-pi"
 ```
+Requires: `pi` (earendil/works pi-coding-agent) + Node.js. Or run `bash install.sh` to skip all manual steps.
 
-Requires: `pi` (earendil/works pi-coding-agent) + Node.js + oh-my-pi extension.
 
 ## Run
 

@@ -117,17 +117,31 @@ def build_html(findings, target, out_dir, md_text):
 </div>""")
 
     return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>VAPT Report — {target}</title>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>VAPT Report — {target}</title>
 <style>
- body{{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#222}}
- h1{{color:#1a237e}} .summary{{display:flex;gap:1rem;flex-wrap:wrap}}
- .card{{padding:.5rem 1rem;border-radius:6px;background:#f5f5f5}}
- .sev{{display:inline-block;padding:.2rem .6rem;border-radius:4px;color:#fff;font-weight:bold}}
- .critical{{background:#b71c1c}} .high{{background:#e65100}} .medium{{background:#f9a825}}
+ *{{box-sizing:border-box}}
+ html{{-webkit-text-size-adjust:100%;scroll-behavior:smooth}}
+ body{{font-family:Segoe UI,system-ui,-apple-system,Arial,sans-serif;margin:0 auto;padding:clamp(1rem,3vw,2rem);color:#222;max-width:1200px;line-height:1.6;background:#fff}}
+ h1{{color:#1a237e;font-size:clamp(1.4rem,4vw,2rem);word-break:break-word}}
+ h2{{font-size:clamp(1.15rem,3vw,1.5rem)}} h3{{font-size:clamp(1rem,2.5vw,1.2rem);word-break:break-word}}
+ .summary{{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.75rem}}
+ .card{{padding:.6rem .9rem;border-radius:8px;background:#f5f5f5;text-align:center;min-height:44px;display:flex;flex-direction:column;justify-content:center;word-break:break-word}}
+ .sev{{display:inline-block;padding:.25rem .6rem;border-radius:4px;color:#fff;font-weight:700;font-size:.85rem}}
+ .critical{{background:#b71c1c}} .high{{background:#e65100}} .medium{{background:#f9a825;color:#222}} 
  .low{{background:#1976d2}} .info{{background:#607d8b}}
- .finding{{border:1px solid #ddd;border-radius:8px;padding:1rem;margin:1rem 0}}
- pre{{background:#1e1e1e;color:#d4d4d4;padding:1rem;overflow:auto;border-radius:6px;font-size:.85rem}}
- table{{border-collapse:collapse;width:100%}} td,th{{border:1px solid #ccc;padding:.4rem}}
+ .finding{{border:1px solid #ddd;border-radius:10px;padding:clamp(.75rem,2vw,1.25rem);margin:1rem 0;overflow:hidden}}
+ .finding small{{word-break:break-all}}
+ pre{{background:#1e1e1e;color:#d4d4d4;padding:1rem;overflow-x:auto;overflow-y:hidden;border-radius:8px;font-size:clamp(.75rem,1.8vw,.85rem);max-width:100%;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch}}
+ pre.resp{{max-height:320px;overflow-y:auto}}
+ table{{border-collapse:collapse;width:100%;display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}} td,th{{border:1px solid #ccc;padding:.5rem;text-align:left;white-space:nowrap}}
+ /* tablet */
+ @media (max-width:1024px){{ body{{max-width:100%}} .summary{{grid-template-columns:repeat(3,1fr)}} }}
+ @media (max-width:768px){{ .summary{{grid-template-columns:repeat(2,1fr)}} .finding{{border-radius:8px}} table{{font-size:.85rem}} }}
+ @media (max-width:480px){{ .summary{{grid-template-columns:repeat(2,1fr);gap:.5rem}} .card{{padding:.5rem;font-size:.9rem}} .sev{{font-size:.8rem}} pre{{padding:.75rem}} }}
+ @media (prefers-color-scheme: dark){{ body{{background:#121212;color:#e0e0e0}} .card{{background:#1e1e1e}} .finding{{border-color:#333;background:#1a1a1a}} pre[style*="background:#fff"]{{background:#1e1e1e !important;color:#e0e0e0 !important}} }}
 </style></head><body>
 <h1>VAPT Report — {target}</h1>
 <p><b>Generated:</b> {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</p>
@@ -144,7 +158,7 @@ def build_html(findings, target, out_dir, md_text):
 <h2>Detailed Findings & Proof-of-Concept</h2>
 {''.join(poc_html) if poc_html else '<p>No PoC captured.</p>'}
 <hr><h2>Full Technical Report (Markdown)</h2>
-<pre style="background:#fff;color:#222">{md_text}</pre>
+<pre class="md-embed" style="background:#fff;color:#222;white-space:pre-wrap;word-break:break-word;max-width:100%;overflow-x:auto">{md_text}</pre>
 </body></html>"""
 
 def build_exec_summary(findings, target):

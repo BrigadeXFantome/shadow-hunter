@@ -193,7 +193,9 @@ def run(out_dir="output"):
     poc_dir=out/"poc-full"; poc_dir.mkdir(parents=True,exist_ok=True)
     for f in findings:
         if f.get('poc_request') or f.get('poc_response'):
-            fn=poc_dir/f"poc-{f['host']}-{f['port']}-{f['name']}.txt"
+            # sanitize filename: replace characters unsafe for paths
+            safe_name = re.sub(r'[\\/:*?""<>.|]+', '_', f['name']).strip('_')
+            fn = poc_dir / f"poc-{f['host']}-{f['port']}-{safe_name}.txt"
             fn.write_text(f"=== {f['name']} [{f['status']}] ===\n"
                           f"Host: {f['host']}:{f['port']}\nSeverity: {f['severity']}\n\n"
                           f"--- REQUEST ---\n{f.get('poc_request','')}\n\n"

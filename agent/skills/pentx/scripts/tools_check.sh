@@ -82,6 +82,20 @@ else
   printf "  ${YELLOW}⚠️ %-14s${NC} Not installed — git clone https://github.com/gameye98/owscan.git %s\n" "owscan" "$OWSCAN_DIR"
 fi
 
+# ── REA (Reverse Engineer Anything) ──
+echo ""
+echo "─── REA Integration (Reverse Engineering) ───"
+if command -v rea >/dev/null 2>&1; then
+  printf "  ${GREEN}✅%-14s${NC} %s\n" "rea" "$(command -v rea)"
+  printf "  %-16s %s\n" "" "$(rea --version 2>/dev/null | head -1)"
+  if [ -e "$HOME/.pentest-pi/agent/skills/reverse-engineer-anything" ]; then
+    printf "  ${GREEN}✅%-14s${NC} skill installed\n" "rea-skill"
+  else
+    printf "  ${YELLOW}⚠ %-14s${NC} run: rea setup --client pi --yes\n" "rea-skill"
+  fi
+else
+  printf "  ${YELLOW}⚠ %-14s${NC} MISSING — npm install -g rea-agents@6.8.0\n" "rea"
+fi
 echo ""
 echo "─── Nuclei Templates ───"
 NUCLEI_DIR="$HOME/nuclei-templates"

@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "rea": {
+      "command": "npx",
+      "args": ["-y", "rea-agents", "mcp"],
+      "exposure": "deferred",
+      "description": "REA: Reverse Engineer Anything — static binary, JavaScript/Electron, .NET, and web bundle analysis",
+      "toolExposure": {
+        "analyze-web-bundle": "direct",
+        "inspect-native-exports": "direct",
+        "inspect-byte-entropy": "direct",
+        "inspect-native-dispatch-metadata": "codemode",
+        "inspect-pe-imports": "direct",
+        "inspect-pe-resources": "direct",
+        "inspect-sqlite-database": "direct",
+        "inspect-with-objdump": "direct"
+      }
+    }
+  }
+}

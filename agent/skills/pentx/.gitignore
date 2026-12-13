@@ -13,6 +13,7 @@ build/
 
 # Pentx Output
 scripts/output/
+scripts/out/
 output/
 
 # IDE

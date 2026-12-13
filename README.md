@@ -1,6 +1,6 @@
 # pentest-pi
 
-Autonomous bug-hunting harness — paste a URL, get a report. No permission prompts, no questions. Uses OWASP Top 10 2021 as its vulnerability framework.
+Autonomous bug-hunting harness — paste a URL, get a report. The default `assisted` mission asks for one plan approval before execution (`--approve-plan` for non-interactive runs, or `--autonomy full` to skip the plan gate). Uses OWASP Top 10 2021 as its vulnerability framework.
 
 ## Usage
 
@@ -8,7 +8,7 @@ Autonomous bug-hunting harness — paste a URL, get a report. No permission prom
 pentest-pi "pentest https://target.example.com"
 ```
 
-That's it. The agent runs the full 5-phase VAPT (recon → scan → vuln → exploit → report), then digs deeper into every finding with additional tooling until no new vulns are found. Reports written to `output/`.
+That's it. The agent runs the full 5-phase VAPT (recon → scan → vuln → exploit → report), then digs deeper into every finding with additional tooling until no new vulns are found. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
 
 ## Install (fresh Termux)
 
@@ -241,7 +241,7 @@ This is configured in `agent/AGENTS.md`.
 ├── pentest-pi.jsonc         # orchestrator + agents (+ pentx)
 ├── install.sh               # one-line installer for fresh Termux
 ├── agent/
-│   ├── AGENTS.md            # autonomous pentest behavior instructions
+│   ├── AGENTS.md            # execution-centric pentest behavior instructions
 │   ├── settings.json        # packages, provider, theme
 │   ├── models*.json         # available models (9router, anthropic)
 │   ├── extensions/          # local TypeScript/Python extensions

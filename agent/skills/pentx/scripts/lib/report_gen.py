@@ -180,15 +180,14 @@ def build_exec_summary(findings, target):
     lines.append("3. Implement security headers, input validation, and egress filtering.\n")
     return "".join(lines)
 
-def run(out_dir="output"):
+def run(out_dir="output", target=""):
     out=Path(out_dir)
     dirs=sorted(glob.glob(str(out/"*")), key=os.path.getmtime)
     # only load phase* dirs
     phase_dirs=[d for d in dirs if Path(d).name.startswith("phase")]
     findings=load_all(phase_dirs)
     if not findings:
-        print("[!] No findings found. Run phases 1-4 first.")
-        return
+        print("[!] No findings found; generating an empty mission report.")
     # write full poc files
     poc_dir=out/"poc-full"; poc_dir.mkdir(parents=True,exist_ok=True)
     for f in findings:
@@ -201,9 +200,8 @@ def run(out_dir="output"):
                           f"--- REQUEST ---\n{f.get('poc_request','')}\n\n"
                           f"--- RESPONSE ---\n{f.get('poc_response','')[:5000]}\n")
 
-    md=build_markdown(findings, target="", out_dir=out)
-    # target from findings
-    tgt = findings[0]["host"] if findings else "target"
+    tgt = target or (findings[0]["host"] if findings else "target")
+    md=build_markdown(findings, target=tgt, out_dir=out)
     md = md.replace("— ", f"— {tgt} ")
     html=build_html(findings, tgt, out, md)
     Path(out/"report.md").write_text(md)

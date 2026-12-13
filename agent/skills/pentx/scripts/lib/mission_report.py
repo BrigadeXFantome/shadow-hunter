@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Mission control summary appended to default-first pentx reports."""
+
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+MARKER = "<!-- mission-control -->"
+HTML_MARKER = "<!-- mission-control -->"
+
+
+def _count_audit(path: Path) -> Dict[str, int]:
+    counts: Dict[str, int] = {}
+    if not path.exists():
+        return counts
+    for line in path.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        status = str(row.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def _session_rows(state: Any) -> List[str]:
+    scope = getattr(state, "scope_context", {}) or {}
+    workspace = str(getattr(state, "out_dir", ""))
+    rows = [
+        "| Field | Value |",
+        "|---|---|",
+        f"| Session | `{getattr(state, 'session_id', '')}` |",
+        f"| Mission | `{getattr(state, 'mission_id', '')}` |",
+        f"| Workspace | `{workspace}` |",
+        f"| Execution manifest | `{Path(workspace) / 'mission' / 'execution.json'}` |",
+        f"| Goal | `{getattr(state, 'goal', '')}` |",
+        f"| Scope | {', '.join(scope.get('scope', [])) or '(none)'} |",
+        f"| Excluded | {', '.join(scope.get('excluded', [])) or '(none)'} |",
+        f"| Quarantined/visible | {', '.join(scope.get('quarantined', [])) or '(none)'} |",
+        f"| Ports | {', '.join(str(port) for port in scope.get('ports', []))} |",
+        f"| Scope source | `{scope.get('source', '')}` |",
+    ]
+    return rows
+
+
+def _authorization_rows(state: Any) -> List[str]:
+    authorization = getattr(state, "human_authorization", None) or {}
+    rows = ["| Field | Value |", "|---|---|"]
+    if not authorization:
+        rows.append("| Human authorization | none (plan not approved) |")
+        return rows
+    rows.extend(
+        [
+            f"| Approval ID | `{authorization.get('approval_id', '')}` |",
+            f"| Operator | `{authorization.get('operator', '')}` |",
+            f"| Scope | `{authorization.get('scope', '')}` |",
+            f"| Actions | {', '.join(authorization.get('actions', [])) or 'all mission actions'} |",
+            f"| Source | `{authorization.get('source', '')}` |",
+            f"| Approved at | `{authorization.get('approved_at', '')}` |",
+            f"| Revoked at | `{authorization.get('revoked_at', '') or '(active)'}` |",
+        ]
+    )
+    history = list(getattr(state, "human_authorizations", []) or [])
+    if history:
+        rows.append(f"| Recorded decisions | {len(history)} |")
+    return rows
+
+
+def build_summary(state: Any, audit_path: Any = None) -> str:
+    out_dir = Path(getattr(state, "out_dir", "output"))
+    audit = _count_audit(Path(audit_path) if audit_path else out_dir / "gate-audit.jsonl")
+    history = list(getattr(state, "action_history", []) or [])
+    finding_keys = list(getattr(state, "finding_keys", []) or [])
+
+    lines = [
+        MARKER,
+        "# Mission Control",
+        "",
+        f"- **Session:** `{getattr(state, 'session_id', '')}`",
+        f"- **Mission:** `{getattr(state, 'mission_id', '')}`",
+        f"- **Target:** `{getattr(state, 'target', '')}`",
+        f"- **Goal:** `{getattr(state, 'goal', '')}`",
+        f"- **Status:** `{getattr(state, 'status', '')}`",
+        f"- **Iterations:** {getattr(state, 'iteration', 0)}",
+        f"- **Findings:** {getattr(state, 'findings_count', 0)}",
+        f"- **Stop reason:** {getattr(state, 'stop_reason', '') or '(none)'}",
+        f"- **Pending approval:** `{getattr(state, 'pending_approval_id', '') or '(none)'}`",
+        f"- **Started:** `{getattr(state, 'started_at', '')}`",
+        f"- **Finished:** `{getattr(state, 'finished_at', '') or ''}`",
+        "",
+        "## Session & Scope",
+        "",
+    ]
+    lines.extend(_session_rows(state))
+    lines.extend(["", "## Human Authorization", ""])
+    lines.extend(_authorization_rows(state))
+    lines.extend(
+        [
+            "",
+            "## Gate Decisions",
+            "",
+            "| Status | Count |",
+            "|---|---|",
+        ]
+    )
+    if audit:
+        for status, count in sorted(audit.items()):
+            lines.append(f"| `{status}` | {count} |")
+    else:
+        lines.append("| none | 0 |")
+    lines.extend(
+        [
+            "",
+            "## OODA Timeline",
+            "",
+            "| # | Action | Status | Mode | Attempts | New findings | Duration | Note |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+    )
+    if history:
+        for index, item in enumerate(history, start=1):
+            note = item.get("error") or item.get("reason") or ""
+            lines.append(
+                f"| {index} | `{item.get('action_id', '')}` | "
+                f"`{item.get('status', '')}` | `{item.get('mode', '')}` | "
+                f"{item.get('attempts', 1)} | {item.get('new_findings', 0)} | "
+                f"{item.get('duration_ms', 0):.0f} ms | {note} |"
+            )
+    else:
+        lines.append("| - | none | - | - | - | 0 | - | - |")
+    notices = list(getattr(state, "operator_notices", []) or [])
+    lines.extend(["", "## Operator Notices", ""])
+    if notices:
+        for item in notices:
+            lines.append(
+                f"- `{item.get('action_id', '')}` [{item.get('mode', '')}/"
+                f"{item.get('impact_class', '')}]: {item.get('notice', '')}"
+            )
+    else:
+        lines.append("- none")
+    resistance = list(getattr(state, "resistance_observations", []) or [])
+    lines.extend(["", "## Resistance Observations", ""])
+    if resistance:
+        for item in resistance:
+            signal = item.get("signal", {}) or {}
+            notes = "; ".join(signal.get("notes", []) or [])
+            lines.append(
+                f"- `{item.get('action_id', '')}` status=`{item.get('status', '')}` "
+                f"attempts={item.get('attempts', 1)}: {notes or 'signal detected'}"
+            )
+    else:
+        lines.append("- none")
+    lines.extend(["", "## Finding Keys", ""])
+    if finding_keys:
+        for key in finding_keys:
+            lines.append(f"- `{key}`")
+    else:
+        lines.append("- none")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _append_text(path: Path, section: str) -> None:
+    if not path.exists():
+        return
+    text = path.read_text(errors="replace")
+    if MARKER in text:
+        return
+    path.write_text(text.rstrip() + "\n\n---\n\n" + section)
+
+
+def _append_html(path: Path, section: str) -> None:
+    if not path.exists():
+        return
+    text = path.read_text(errors="replace")
+    if HTML_MARKER in text:
+        return
+    safe = html.escape(section)
+    block = (
+        f"\n<section id=\"mission-control\">{HTML_MARKER}"
+        f"<h2>Mission Control</h2><pre>{safe}</pre></section>\n"
+    )
+    path.write_text(text.replace("</body>", block + "</body>"))
+
+
+def write_summary(out_dir: Any, state: Any, audit_path: Any = None) -> Path:
+    out = Path(out_dir)
+    mission_dir = out / "mission"
+    mission_dir.mkdir(parents=True, exist_ok=True)
+    section = build_summary(state, audit_path=audit_path or out / "gate-audit.jsonl")
+    summary_path = mission_dir / "summary.md"
+    summary_path.write_text(section)
+    _append_text(out / "report.md", section)
+    _append_text(out / "exec-summary.md", section)
+    _append_html(out / "report.html", section)
+    return summary_path

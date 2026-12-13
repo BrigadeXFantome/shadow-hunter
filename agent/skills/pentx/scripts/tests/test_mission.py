@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from action_executor import ActionResult
+from action_registry import ActionRegistry, ActionSpec
+from approval_api import ApprovalApiServer
+from approval_client import ApprovalApiClient
+from approvals import ApprovalLedger
+from mission import MissionController, MissionState
+from planner import Planner
+from risk_engine import RiskManager
+from risk_gate import GateAudit, GateStatus, OperatorGrant, RiskGate
+from session import SESSION_FILENAME, SessionStore
+
+
+def critical_findings(host="example.com"):
+    return [
+        {
+            "key": f"{host}:443:sqli:SQLi",
+            "host": host,
+            "port": 443,
+            "category": "sqli",
+            "name": "SQLi",
+            "severity": "Critical",
+            "status": "Confirmed",
+            "evidence": {},
+            "cvss": 9.8,
+            "capability": "sqli",
+        }
+    ]
+
+
+class FakeExecutor:
+    def __init__(self, add_finding=True, out_dir=None, target="https://example.com"):
+        self.add_finding = add_finding
+        self.out_dir = out_dir
+        self.target = target
+        self.rows = []
+        self.calls = []
+
+    def findings(self):
+        return list(self.rows)
+
+    def execute(self, spec):
+        self.calls.append(spec.action_id)
+        if spec.action_id == "report.generate" and self.out_dir is not None:
+            import report_gen
+
+            report_gen.run(out_dir=self.out_dir, target=self.target)
+        if spec.action_id == "vuln.assess" and self.add_finding:
+            self.rows = critical_findings("example.com")
+        return ActionResult(
+            action_id=spec.action_id,
+            status="completed",
+            findings_before=0,
+            findings_after=len(self.rows),
+            new_findings=1 if spec.action_id == "vuln.assess" and self.add_finding else 0,
+        )
+
+
+class ActionGateExecutor(FakeExecutor):
+    def __init__(self, gate, risk_action="PERSISTENCE", **kwargs):
+        super().__init__(**kwargs)
+        self.gate = gate
+        self.risk_action = risk_action
+
+    def execute(self, spec):
+        if spec.action_id != "exploit.validate":
+            return super().execute(spec)
+        self.calls.append(spec.action_id)
+        decision = self.gate.evaluate(
+            self.risk_action,
+            "RECON",
+            critical_findings(),
+            target="example.com",
+            interactive=False,
+        )
+        if not decision.allowed:
+            return ActionResult(
+                action_id=spec.action_id,
+                status="blocked",
+                reason="; ".join(decision.reasons),
+                decision=decision,
+            )
+        return ActionResult(
+            action_id=spec.action_id,
+            status="completed",
+            findings_before=len(self.rows),
+            findings_after=len(self.rows),
+        )
+
+
+class MissionTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.out = Path(self.tempdir.name)
+        self.manager = RiskManager()
+
+    def gate(self, ledger_root=None):
+        root = Path(ledger_root) if ledger_root is not None else self.out
+        return RiskGate(
+            manager=self.manager,
+            operator_grant=OperatorGrant(),
+            audit=GateAudit(root / "gate-audit.jsonl"),
+            approval_ledger_path=str(root / "mission" / "approvals.jsonl"),
+        )
+
+    @staticmethod
+    def persistence_registry():
+        registry = ActionRegistry()
+        registry.register(
+            ActionSpec(
+                "exploit.validate",
+                4,
+                "PERSISTENCE",
+                "Validate persistence capability",
+                requires_confirmed=True,
+            )
+        )
+        return registry
+
+    def controller(self, **overrides):
+        values = {
+            "target": "https://example.com",
+            "out_dir": self.out,
+            "goal": "RECON",
+            "gate": self.gate(),
+            "planner": Planner(ActionRegistry()),
+            "executor": FakeExecutor(),
+            "interactive": False,
+            "max_iterations": 8,
+            "approve_plan": True,
+        }
+        values.update(overrides)
+        controller = MissionController(**values)
+        if getattr(controller.executor, "out_dir", None) is None:
+            controller.executor.out_dir = controller.out_dir
+        return controller
+
+    def test_plan_approval_required_by_default(self):
+        controller = self.controller(goal="FOOTHOLD", approve_plan=None)
+        state = controller.run()
+
+        self.assertEqual(state.status, "awaiting_approval")
+        self.assertEqual(state.pending_action, "plan")
+        self.assertTrue(state.pending_approval_id)
+        self.assertEqual(controller.executor.calls, [])
+        self.assertTrue(controller.execution_path.exists())
+        self.assertFalse((controller.mission_dir / "contract.json").exists())
+        pending = controller.gate.approval_channel.get(state.pending_approval_id)
+        self.assertEqual(pending.kind, "plan")
+
+    def test_approved_plan_runs_full_chain_and_execution_manifest(self):
+        controller = self.controller(goal="FOOTHOLD")
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertEqual(
+            state.completed_actions,
+            [
+                "recon.surface",
+                "scan.discovery",
+                "vuln.assess",
+                "exploit.validate",
+                "report.generate",
+            ],
+        )
+        self.assertEqual(controller.executor.calls[-1], "report.generate")
+        self.assertEqual(state.iteration, 5)
+        self.assertTrue(controller.execution_path.exists())
+        self.assertFalse((controller.mission_dir / "contract.json").exists())
+        self.assertTrue(state.human_authorization)
+        self.assertTrue(state.session_id)
+
+        execution = json.loads(controller.execution_path.read_text())
+        self.assertEqual(execution["session_id"], state.session_id)
+        self.assertEqual(execution["mission_id"], state.mission_id)
+        self.assertEqual(execution["status"], "done")
+        self.assertIn("scope", execution)
+        self.assertTrue(execution["human_authorization"])
+
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("Mission Control", summary)
+        self.assertIn("Session & Scope", summary)
+        self.assertIn("Human Authorization", summary)
+        self.assertIn("OODA Timeline", summary)
+        self.assertNotIn("Trust Contract", summary)
+
+    def test_autonomy_full_runs_without_plan_approval(self):
+        controller = self.controller(approve_plan=None, autonomy="full")
+        self.assertEqual(controller.autonomy, "full")
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertIsNone(state.human_authorization)
+        self.assertEqual(controller.executor.calls[-1], "report.generate")
+
+    def test_resume_plan_with_explicit_approval_id(self):
+        controller = self.controller(approve_plan=None)
+        paused = controller.run()
+        approval_id = paused.pending_approval_id
+        self.assertTrue(approval_id)
+
+        ledger = ApprovalLedger(controller.gate.approval_channel.ledger.path)
+        ledger.decide(approval_id, "approve", actor="operator", source="unittest")
+
+        resumed = self.controller(
+            out_dir=paused.out_dir,
+            gate=self.gate(ledger_root=paused.out_dir),
+            approve_plan=None,
+            approval_id=approval_id,
+        ).run()
+
+        self.assertEqual(resumed.status, "done")
+        self.assertIn("exploit.validate", resumed.completed_actions)
+        self.assertEqual(resumed.pending_approval_id, "")
+        self.assertEqual(resumed.pending_action, "")
+        self.assertTrue(resumed.human_authorization)
+
+    def test_denied_plan_halts_mission(self):
+        controller = self.controller(approve_plan=None)
+        paused = controller.run()
+        approval_id = paused.pending_approval_id
+        ledger = ApprovalLedger(controller.gate.approval_channel.ledger.path)
+        ledger.decide(approval_id, "deny", actor="operator", source="unittest")
+
+        with self.assertRaises(ValueError):
+            self.controller(
+                out_dir=paused.out_dir,
+                gate=self.gate(ledger_root=paused.out_dir),
+                approve_plan=None,
+                approval_id=approval_id,
+            ).run()
+
+    def test_action_approval_pauses_and_resumes_via_cli_preapproval(self):
+        gate = self.gate()
+        executor = ActionGateExecutor(gate)
+        controller = self.controller(
+            gate=gate,
+            executor=executor,
+            registry=self.persistence_registry(),
+            planner=Planner(self.persistence_registry()),
+            approve_plan=None,
+            autonomy="full",
+        )
+        paused = controller.run()
+
+        self.assertEqual(paused.status, "awaiting_approval")
+        self.assertEqual(paused.pending_action, "exploit.validate")
+        self.assertNotIn("exploit.validate", paused.completed_actions)
+        self.assertTrue(paused.pending_approval_id)
+        self.assertEqual(paused.action_history[-1]["status"], "blocked")
+
+        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_executor = ActionGateExecutor(resumed_gate)
+        resumed_executor.rows = list(executor.rows)
+        resumed = self.controller(
+            out_dir=paused.out_dir,
+            gate=resumed_gate,
+            executor=resumed_executor,
+            registry=self.persistence_registry(),
+            planner=Planner(self.persistence_registry()),
+            approve_plan=None,
+            autonomy="full",
+            approve_actions=["PERSISTENCE"],
+        ).run()
+
+        self.assertEqual(resumed.status, "done")
+        self.assertIn("exploit.validate", resumed.completed_actions)
+        self.assertTrue(resumed.human_authorizations)
+        self.assertEqual(resumed.pending_approval_id, "")
+
+    def test_resume_action_with_explicit_approval_id(self):
+        gate = self.gate()
+        executor = ActionGateExecutor(gate)
+        paused = self.controller(
+            gate=gate,
+            executor=executor,
+            registry=self.persistence_registry(),
+            planner=Planner(self.persistence_registry()),
+            approve_plan=None,
+            autonomy="full",
+        ).run()
+        approval_id = paused.pending_approval_id
+        self.assertTrue(approval_id)
+
+        ledger = ApprovalLedger(gate.approval_channel.ledger.path)
+        ledger.decide(approval_id, "approve", actor="operator", source="unittest")
+
+        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_executor = ActionGateExecutor(resumed_gate)
+        resumed_executor.rows = list(executor.rows)
+        resumed = self.controller(
+            out_dir=paused.out_dir,
+            gate=resumed_gate,
+            executor=resumed_executor,
+            registry=self.persistence_registry(),
+            planner=Planner(self.persistence_registry()),
+            approve_plan=None,
+            autonomy="full",
+            approval_id=approval_id,
+        ).run()
+
+        self.assertEqual(resumed.status, "done")
+        self.assertIn("exploit.validate", resumed.completed_actions)
+        decision_ids = [
+            row.get("decision", {}).get("approval_id")
+            for row in resumed.action_history
+            if row.get("action_id") == "exploit.validate"
+        ]
+        self.assertIn(approval_id, decision_ids)
+
+    def test_wait_approval_plan_resumes_after_http_api_approval(self):
+        controller = self.controller(
+            approve_plan=None,
+            wait_approval=True,
+            approval_timeout=5,
+            approval_poll_interval=0.02,
+        )
+        api = ApprovalApiServer(
+            controller.gate.approval_channel.ledger,
+            port=0,
+            operator="e2e-operator",
+            source="unittest",
+        )
+        api.start()
+        self.addCleanup(api.stop)
+        client = ApprovalApiClient(api.url)
+        results = []
+        errors = []
+
+        def run_mission():
+            try:
+                results.append(controller.run())
+            except Exception as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=run_mission, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + 4
+        pending = []
+        while time.monotonic() < deadline and worker.is_alive():
+            pending = client.list(status="pending", kind="plan")
+            if pending:
+                break
+            time.sleep(0.02)
+        self.assertTrue(pending)
+        approval_id = pending[0]["approval_id"]
+        client.approve(approval_id, reason="approved over HTTP API")
+        worker.join(timeout=5)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].status, "done")
+        self.assertEqual(results[0].human_authorization["approval_id"], approval_id)
+        self.assertIn("exploit.validate", results[0].completed_actions)
+
+    def test_wait_approval_plan_denial_halts(self):
+        controller = self.controller(
+            approve_plan=None,
+            wait_approval=True,
+            approval_timeout=5,
+            approval_poll_interval=0.02,
+        )
+        ledger = ApprovalLedger(controller.gate.approval_channel.ledger.path)
+
+        def deny_when_pending():
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                pending = ledger.list(status="pending", kind="plan")
+                if pending:
+                    ledger.decide(
+                        pending[0].approval_id,
+                        "deny",
+                        actor="operator",
+                        source="unittest",
+                    )
+                    return
+                time.sleep(0.02)
+
+        worker = threading.Thread(target=deny_when_pending, daemon=True)
+        worker.start()
+        state = controller.run()
+        worker.join(timeout=3)
+
+        self.assertEqual(state.status, "halted")
+        self.assertIn("denied", state.stop_reason)
+
+    def test_wait_approval_plan_timeout_keeps_mission_paused(self):
+        controller = self.controller(
+            approve_plan=None,
+            wait_approval=True,
+            approval_timeout=1,
+            approval_poll_interval=0.05,
+        )
+        state = controller.run()
+
+        self.assertEqual(state.status, "awaiting_approval")
+        self.assertIn("timed out", state.stop_reason)
+        self.assertTrue(state.pending_approval_id)
+
+    def test_safe_mode_with_plan_approval_allows_exploit(self):
+        controller = self.controller(safe_mode=True)
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertIn("exploit.validate", state.completed_actions)
+        self.assertIn("report.generate", state.completed_actions)
+
+    def test_no_exploit_skips_exploit_even_with_plan_approval(self):
+        controller = self.controller(no_exploit=True)
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertNotIn("exploit.validate", state.completed_actions)
+        self.assertIn("report.generate", state.completed_actions)
+
+    def test_target_port_is_in_scope_context(self):
+        controller = self.controller(target_port=8443)
+        state = controller.run()
+
+        self.assertEqual(controller.context.base_url, "https://example.com:8443")
+        self.assertIn(8443, state.scope_context["ports"])
+        self.assertEqual(state.status, "done")
+
+    def test_scope_is_context_and_not_a_gate(self):
+        controller = self.controller(
+            super_audit=True,
+            scope=["example.com"],
+            excluded=["api.example.com"],
+        )
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertEqual(state.scope_context["scope"], ["example.com"])
+        self.assertEqual(state.scope_context["excluded"], ["api.example.com"])
+        self.assertEqual(controller.context.scope, ["example.com"])
+        self.assertTrue(controller.context.allows_host("api.example.com"))
+        decision = controller.gate.evaluate("PASSIVE", "RECON", target="api.example.com")
+        self.assertTrue(decision.allowed)
+
+    def test_session_manifest_is_created_and_can_be_reused(self):
+        controller = self.controller()
+        controller.run()
+        session_id = controller.session.session_id
+        workspace = controller.out_dir
+
+        self.assertTrue((workspace / SESSION_FILENAME).exists())
+        self.assertTrue((self.out / "sessions" / session_id / SESSION_FILENAME).exists())
+        self.assertEqual(controller.state_path, workspace / "mission" / "state.json")
+
+        resumed = self.controller(session_id=session_id)
+        state = resumed.run()
+        self.assertEqual(resumed.session.session_id, session_id)
+        self.assertEqual(resumed.out_dir, workspace)
+        self.assertEqual(state.status, "done")
+
+    def test_legacy_output_mission_adopts_output_as_workspace(self):
+        legacy_dir = self.out / "mission"
+        MissionState(
+            mission_id="legacy-1",
+            target="https://example.com",
+            goal="RECON",
+            out_dir=str(self.out),
+            status="done",
+            stop_reason="already done",
+        ).save(legacy_dir / "state.json")
+
+        controller = self.controller()
+        state = controller.run()
+
+        self.assertEqual(state.mission_id, "legacy-1")
+        self.assertEqual(controller.session.workspace, str(self.out))
+        self.assertEqual(controller.out_dir, self.out)
+
+    def test_state_round_trip_with_session_and_authorization(self):
+        path = self.out / "mission" / "state.json"
+        state = MissionState(
+            mission_id="m1",
+            target="https://example.com",
+            goal="RECON",
+            out_dir=str(self.out),
+            session_id="session-1",
+            completed_actions=["recon.surface"],
+            status="running",
+            scope_context={"scope": ["example.com"], "ports": [443]},
+            human_authorization={"approval_id": "approval-1", "scope": "mission"},
+            human_authorizations=[
+                {"approval_id": "approval-1", "authorization": {"scope": "mission"}}
+            ],
+        )
+
+        state.save(path)
+        loaded = MissionState.load(path)
+
+        self.assertEqual(loaded.mission_id, "m1")
+        self.assertEqual(loaded.session_id, "session-1")
+        self.assertEqual(loaded.completed_actions, ["recon.surface"])
+        self.assertEqual(loaded.scope_context["ports"], [443])
+        self.assertEqual(loaded.human_authorization["approval_id"], "approval-1")
+        self.assertEqual(len(loaded.human_authorizations), 1)
+        self.assertFalse((path.parent / "state.json.tmp").exists())
+
+    def test_session_store_lists_and_resolves_by_prefix(self):
+        controller = self.controller()
+        controller.run()
+        store = SessionStore(self.out / "sessions")
+        rows = store.list()
+        self.assertEqual(len(rows), 1)
+        resolved = store.resolve(controller.session.session_id[:8])
+        self.assertIsNotNone(resolved)
+        self.assertEqual(resolved.session_id, controller.session.session_id)
+        self.assertEqual(store.latest().session_id, controller.session.session_id)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+import json
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from risk_engine import RiskManager
+from risk_gate import (
+    ExecutionFeedback,
+    GateAudit,
+    GateBlocked,
+    GateStatus,
+    InvalidOperatorGrant,
+    OperatorGrant,
+    RiskGate,
+)
+
+
+def finding(cvss=0.0, host="example.com", status="Confirmed", category="sqli", name="SQLi"):
+    return {
+        "key": f"{host}:443:{category}:{name}",
+        "host": host,
+        "port": 443,
+        "category": category,
+        "name": name,
+        "severity": "High",
+        "status": status,
+        "evidence": {},
+        "cvss": cvss,
+    }
+
+
+class RiskGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.root = Path(self.tempdir.name)
+        self.audit_path = self.root / "gate-audit.jsonl"
+        self.ledger_path = self.root / "mission" / "approvals.jsonl"
+        self.manager = RiskManager()
+
+    def make_gate(self, grant=None, **kwargs):
+        if grant is None:
+            grant = OperatorGrant()
+        kwargs.setdefault("quick_approval_prompt", lambda request: True)
+        kwargs.setdefault("approval_ledger_path", str(self.ledger_path))
+        return RiskGate(
+            manager=self.manager,
+            operator_grant=grant,
+            audit=GateAudit(self.audit_path),
+            **kwargs,
+        )
+
+    def audit_records(self):
+        if not self.audit_path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self.audit_path.read_text().splitlines()
+            if line.strip()
+        ]
+
+    def critical_findings(self):
+        return [finding(9.8)]
+
+    def test_low_risk_executes_and_audits_canonical_verdict(self):
+        decision = self.make_gate().evaluate("PASSIVE", "RECON", target="example.com")
+
+        self.assertEqual(decision.status, GateStatus.ALLOW)
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.authorization_source, "auto")
+        self.assertEqual(decision.canonical_tier, "Low")
+        self.assertAlmostEqual(decision.level, 3.0, places=4)
+        self.assertEqual(decision.profile.tier, "Low")
+        self.assertEqual(decision.profile.concurrency, 6)
+
+        record = self.audit_records()[-1]
+        self.assertEqual(record["status"], "allow")
+        self.assertEqual(record["tier"], "Low")
+        self.assertEqual(record["authorization_source"], "auto")
+
+    def test_high_risk_allows_with_log_and_stricter_profile(self):
+        decision = self.make_gate().evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            [finding(8.2)],
+            target="example.com",
+        )
+
+        self.assertEqual(decision.status, GateStatus.ALLOW_LOG)
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.authorization_source, "auto")
+        self.assertEqual(decision.canonical_tier, "High")
+        self.assertAlmostEqual(decision.level, 7.0, places=4)
+        self.assertEqual(decision.profile.tier, "High")
+        self.assertEqual(decision.profile.concurrency, 2)
+        self.assertEqual(decision.profile.rate_limit, 2.0)
+        self.assertIn("high-risk action allowed with logging", decision.reasons)
+
+    def test_plan_approval_outranks_hard_deny_and_covers_subdomains(self):
+        gate = self.make_gate()
+        decision = gate.evaluate("DOS", "IMPACT", target="example.com")
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertFalse(decision.allowed)
+
+        payload = gate.approve_plan(
+            "example.com", "IMPACT", source="test", reason="lab"
+        )
+        self.assertEqual(payload["status"], "approved")
+        self.assertEqual(gate.human_authorization.scope, "mission")
+        self.assertTrue(gate.human_covers("DOS", "example.com", "IMPACT"))
+
+        allowed = gate.evaluate("DOS", "IMPACT", target="api.example.com")
+        self.assertTrue(allowed.allowed)
+        self.assertEqual(allowed.authorization_source, "human")
+        self.assertTrue(allowed.human_authority)
+        self.assertEqual(allowed.approval_id, payload["approval_id"])
+
+    def test_action_approval_is_action_and_target_bound(self):
+        gate = self.make_gate()
+        payload = gate.approve_action(
+            "EXPLOIT_RCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            source="test",
+        )
+        self.assertEqual(payload["status"], "approved")
+        self.assertTrue(gate.human_covers("EXPLOIT_RCE", "example.com", "DATA_EXFIL"))
+        self.assertFalse(gate.human_covers("PERSISTENCE", "example.com", "DATA_EXFIL"))
+
+        allowed = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertTrue(allowed.allowed)
+        self.assertEqual(allowed.authorization_source, "human")
+
+    def test_safe_mode_now_requests_a_human_instead_of_refusing(self):
+        gate = self.make_gate(safe_mode=True)
+        scan = gate.evaluate("SCAN", "RECON", target="example.com")
+        blocked = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            [finding(8.2)],
+            target="example.com",
+            interactive=False,
+        )
+
+        self.assertEqual(scan.status, GateStatus.ALLOW)
+        self.assertEqual(blocked.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(blocked.authorization_source, "approval_required")
+        self.assertTrue(blocked.approval_id)
+        self.assertIn("safe mode", " ".join(blocked.reasons).lower())
+
+    def test_scope_is_context_only_and_does_not_block(self):
+        gate = self.make_gate(grant=OperatorGrant(scope=["example.com"]))
+        decision = gate.evaluate("PASSIVE", "RECON", target="other.test")
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.authorization_source, "auto")
+
+    def test_invalid_and_expired_grants_are_rejected_at_construction(self):
+        with self.assertRaises(InvalidOperatorGrant):
+            self.make_gate(grant=OperatorGrant(cap="Medium", floor="High"))
+
+        with self.assertRaises(InvalidOperatorGrant):
+            self.make_gate(
+                grant=OperatorGrant(expires_at="2000-01-01T00:00:00Z")
+            )
+
+        with self.assertRaises(InvalidOperatorGrant):
+            self.make_gate(grant=OperatorGrant(expires_at="not-a-date"))
+
+    def test_grant_expiring_mid_run_requests_human(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        current = {"now": now}
+
+        def clock():
+            return current["now"]
+
+        gate = self.make_gate(
+            grant=OperatorGrant(
+                expires_at=(now + timedelta(minutes=5)).isoformat()
+            ),
+            clock=clock,
+        )
+        current["now"] = now + timedelta(hours=1)
+        decision = gate.evaluate("PASSIVE", "RECON", target="example.com")
+
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertTrue(decision.approval_id)
+        self.assertIn("grant", " ".join(decision.reasons).lower())
+
+    def test_critical_non_interactive_creates_pending_human_request(self):
+        def prompt(request):
+            self.fail("quick approval must not prompt in non-interactive mode")
+
+        gate = self.make_gate(
+            grant=OperatorGrant(quick_approval=True),
+            quick_approval_prompt=prompt,
+        )
+        decision = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(decision.authorization_source, "approval_required")
+        self.assertEqual(decision.canonical_tier, "Critical")
+        self.assertTrue(decision.approval_id)
+        request = gate.approval_channel.get(decision.approval_id)
+        self.assertIsNotNone(request)
+        self.assertEqual(request.kind, "action")
+
+    def test_quick_approval_accepts_critical_action(self):
+        requests = []
+
+        def prompt(request):
+            requests.append(request)
+            return True
+
+        gate = self.make_gate(
+            grant=OperatorGrant(quick_approval=True),
+            quick_approval_prompt=prompt,
+        )
+        decision = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=True,
+        )
+
+        self.assertEqual(decision.status, GateStatus.ALLOW_LOG)
+        self.assertEqual(decision.authorization_source, "human")
+        self.assertTrue(decision.allowed)
+        self.assertEqual(len(requests), 1)
+        summary = requests[0].summary()
+        self.assertIn("Goal: DATA_EXFIL", summary)
+        self.assertIn("Action: EXPLOIT_RCE", summary)
+
+    def test_quick_approval_decline_denies(self):
+        gate = self.make_gate(
+            grant=OperatorGrant(quick_approval=True),
+            quick_approval_prompt=lambda request: False,
+        )
+        decision = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=True,
+        )
+
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "human_denied")
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.approval_status, "denied")
+
+    def test_revoke_plan_removes_human_authority(self):
+        gate = self.make_gate()
+        payload = gate.approve_plan("example.com", "IMPACT", source="test")
+        self.assertTrue(
+            gate.human_covers("DOS", "example.com", "IMPACT")
+        )
+        gate.approval_channel.revoke(
+            payload["approval_id"], actor="operator", reason="stop"
+        )
+        self.assertFalse(
+            gate.human_covers("DOS", "example.com", "IMPACT")
+        )
+        decision = gate.evaluate("DOS", "IMPACT", target="example.com")
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+
+    def test_approved_request_expiry_does_not_refuse_execution(self):
+        gate = self.make_gate()
+        payload = gate.approve_action(
+            "EXPLOIT_RCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            expires_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+            source="test",
+        )
+        self.assertEqual(payload["status"], "approved")
+        decision = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.authorization_source, "human")
+
+    def test_require_raises_for_pending_human_decision(self):
+        gate = self.make_gate()
+
+        with self.assertRaises(GateBlocked) as captured:
+            gate.require("DOS", "IMPACT", target="example.com")
+
+        decision = captured.exception.decision
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(decision.canonical_tier, "Critical")
+        self.assertTrue(decision.verdict.denied)
+
+    def test_invalid_override_expiry_keeps_hard_deny_pending(self):
+        grant = OperatorGrant(
+            manual_overrides={
+                "DOS": {
+                    "reason": "lab",
+                    "expires_at": "not-a-date",
+                    "acknowledged": True,
+                }
+            }
+        )
+        decision = self.make_gate(grant=grant).evaluate(
+            "DOS", "IMPACT", target="example.com"
+        )
+
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertTrue(
+            any("invalid manual override expiry" in reason for reason in decision.reasons)
+        )
+
+    def test_persistence_requires_human_approval_not_hard_deny(self):
+        decision = self.make_gate().evaluate(
+            "PERSISTENCE", "PERSISTENCE", target="example.com"
+        )
+
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(decision.canonical_tier, "Critical")
+        self.assertFalse(decision.verdict.denied)
+        self.assertIn("approve action PERSISTENCE", decision.approval_hint)
+
+    def test_operator_cap_limits_profile_but_not_canonical_risk(self):
+        gate = self.make_gate(grant=OperatorGrant(cap="Low", floor="Low"))
+        decision = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            [finding(8.2)],
+            target="example.com",
+        )
+
+        self.assertEqual(decision.status, GateStatus.ALLOW_LOG)
+        self.assertEqual(decision.canonical_tier, "High")
+        self.assertAlmostEqual(decision.level, 2.9, places=4)
+        self.assertEqual(decision.profile.tier, "Low")
+
+    def test_operator_floor_raises_profile_but_not_authorization(self):
+        gate = self.make_gate(grant=OperatorGrant(cap="Critical", floor="High"))
+        decision = gate.evaluate("PASSIVE", "RECON", target="example.com")
+
+        self.assertEqual(decision.status, GateStatus.ALLOW)
+        self.assertEqual(decision.canonical_tier, "Low")
+        self.assertAlmostEqual(decision.level, 5.5, places=4)
+        self.assertEqual(decision.profile.tier, "Medium")
+
+    def test_resistance_feedback_reduces_profile(self):
+        gate = self.make_gate()
+        decision = gate.evaluate("PASSIVE", "RECON", target="example.com")
+        result = gate.record_feedback(
+            decision, ExecutionFeedback(success=False, status_code=403, waf_detected=True)
+        )
+        next_decision = gate.evaluate("PASSIVE", "RECON", target="example.com")
+
+        self.assertTrue(result["applied"])
+        self.assertAlmostEqual(result["factor"], 0.5, places=4)
+        self.assertAlmostEqual(next_decision.profile.autonomous_factor, 0.5, places=4)
+        self.assertEqual(next_decision.profile.concurrency, 3)
+        self.assertEqual(next_decision.profile.rate_limit, 5.0)
+
+    def test_adaptive_grant_is_normalized_to_assisted(self):
+        gate = self.make_gate(grant=OperatorGrant(autonomy="adaptive"))
+        self.assertEqual(gate.grant.autonomy, "assisted")
+
+    def test_approve_plan_with_specific_approval_id(self):
+        gate = self.make_gate()
+        decision = gate.request_plan_approval(
+            "example.com", "RECON", interactive=False
+        )
+        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        gate.approval_channel.decide(
+            decision.approval_id, "approve", actor="operator", source="test"
+        )
+        payload = gate.approve_plan(
+            "example.com",
+            "RECON",
+            approval_id=decision.approval_id,
+            source="test",
+        )
+        self.assertEqual(payload["approval_id"], decision.approval_id)
+        self.assertTrue(gate.human_covers("EXPLOIT_OTHER", "example.com", "RECON"))
+
+
+if __name__ == "__main__":
+    unittest.main()

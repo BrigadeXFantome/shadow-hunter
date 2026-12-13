@@ -21,6 +21,7 @@ try:
 except ImportError:
     BeautifulSoup = None
 from pentx_common import run_cmd, FindingsStore, http_request
+from run_context import ensure_context
 
 def have(t):
     out,_,_ = run_cmd(f"command -v {t}")
@@ -36,15 +37,21 @@ def _parse_target(target):
         return target, f"http://{target}"
 
 # ── SQLi via sqlmap ──
-def sqli_check(base_url, d):
+def sqli_check(base_url, d, profile=None):
     print(f"  3a. SQLi detection (sqlmap, safe --batch --level 2)...")
     sqlmap_dir = d/"sqlmap"; sqlmap_dir.mkdir(exist_ok=True)
     log = sqlmap_dir/"console.txt"
     if not have("sqlmap"):
         Path(sqlmap_dir/"no-tool.txt").write_text("sqlmap not installed")
         return
-    cmd = f"sqlmap -u '{base_url}' --batch --crawl=1 --level=2 --risk=1 --threads=4 --random-agent"
-    out,err,rc = run_cmd(cmd, timeout=420)
+    threads = max(1, int(getattr(profile, "concurrency", 4) or 4))
+    timeout = max(30, int(getattr(profile, "timeout", 60) or 60))
+    delay = 1.0 / max(0.1, float(getattr(profile, "rate_limit", 5.0) or 5.0))
+    cmd = (
+        f"sqlmap -u '{base_url}' --batch --crawl=1 --level=2 --risk=1 "
+        f"--threads {threads} --delay {delay:.2f} --random-agent"
+    )
+    out,err,rc = run_cmd(cmd, timeout=timeout * 7)
     log.write_text(out + "\n---STDERR---\n"+err)
     # parse
     inj_match = re.search(r'is vulnerable', out+err, re.I)
@@ -639,15 +646,27 @@ def exploit_chain_validation(store, d):
     print(f"      -> {len(chains)} exploit chains validated")
 
 # ── Main ──
-def run(target, out_dir=".", base_url=None, phase1_live=None):
+def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
+    context = ensure_context(
+        context, target=target, out_dir=out_dir, base_url=base_url, phase=3
+    )
+    auth = context.authorize_phase("VALIDATE", "Phase 3")
+    if not auth.allowed:
+        return None
+    profile = context.runtime_profile() or auth.profile
+    if profile is not None:
+        print(
+            f"[Phase 3] adaptive profile: tier={profile.tier} "
+            f"workers={profile.concurrency} rate={profile.rate_limit:.1f}/s"
+        )
     d = _get(Path(out_dir)/"phase3-vuln")
     store = FindingsStore(d)
     host, base = _parse_target(target)
-    base_url = base_url or base
+    base_url = base_url or context.base_url or base
     print(f"[Phase 3] Vuln Assessment + PoC — {base_url}")
 
     # pre-load existing findings to correlate (dedup via shared key)
-    sqli_check(base_url, d)
+    sqli_check(base_url, d, profile=profile)
     lfi_check(base_url, store)
     xss_check(base_url, store)
     ssrf_check(base_url, store)

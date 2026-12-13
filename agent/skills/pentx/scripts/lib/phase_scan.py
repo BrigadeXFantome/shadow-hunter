@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse, quote
 
 from pentx_common import run_cmd, FindingsStore, http_request, port_scan, dir_brute
+from run_context import ensure_context
 
 def have(tool):
     out, _, _ = run_cmd(f"command -v {tool}")
@@ -115,8 +116,11 @@ def parse_nmap(xml_path, store):
     print(f"      -> {count} nmap script findings parsed")
 
 # ── ffuf / dir brute ──
-def ffuf_scan(base_url, d, store):
+def ffuf_scan(base_url, d, store, profile=None):
     print(f"  2b. Web content fuzzing (ffuf / fallback)...")
+    threads = max(1, int(getattr(profile, "concurrency", 50) or 50))
+    wait = max(0.0, 1.0 / max(0.1, float(getattr(profile, "rate_limit", 50.0) or 50.0)))
+    request_timeout = max(3, int(getattr(profile, "timeout", 8) or 8))
     ffuf_dir = d/"ffuf"
     ffuf_dir.mkdir(exist_ok=True)
     results_path = ffuf_dir/"results.json"
@@ -142,13 +146,16 @@ def ffuf_scan(base_url, d, store):
         run_cmd(
             f"ffuf -u {base_url}/FUZZ -w {wl} "
             f"-mc 200,204,301,302,307,401,403,405,500 "
-            f"-t 50 -o {results_path} -of json "
+            f"-t {threads} -rate {max(1, int(round(1.0 / wait)))} "
+            f"-o {results_path} -of json "
             f"-H 'User-Agent: Pentx/1.0'",
             timeout=180,
             cwd=ffuf_dir)
     else:
         # Python fallback
-        found = dir_brute(base_url, threads=30, timeout=8)
+        found = dir_brute(
+            base_url, threads=threads, timeout=request_timeout
+        )
         Path(results_path).write_text(json.dumps({"results": [
             {"url":r["url"],"status":r["status"],"length":r["length"]} for r in found
         ]}, indent=2))
@@ -260,19 +267,33 @@ def correlate_services(store, phase1_live, host):
             f["status"] = "Confirmed"  # two sources agree = confirmed
 
 # ── Main phase runner ──
-def run(target, out_dir=".", base_url=None, phase1_live=None):
+def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
+    context = ensure_context(
+        context, target=target, out_dir=out_dir, base_url=base_url, phase=2
+    )
+    auth = context.authorize_phase("SCAN", "Phase 2")
+    if not auth.allowed:
+        return None
+    profile = context.runtime_profile() or auth.profile
+    if profile is not None:
+        print(
+            f"[Phase 2] adaptive profile: tier={profile.tier} "
+            f"workers={profile.concurrency} rate={profile.rate_limit:.1f}/s"
+        )
     d = _get_out(Path(out_dir)/"phase2-scan")
     store = FindingsStore(d)
     parsed = urlparse(target) if "://" in target else urlparse("http://"+target)
     host = parsed.hostname or target
-    base_url = base_url or (f"https://{host}" if str(target).startswith("https") else f"http://{host}")
+    base_url = base_url or context.base_url or (
+        f"https://{host}" if str(target).startswith("https") else f"http://{host}"
+    )
     print(f"[Phase 2] Scan — host={host}")
 
     port_range = "80,443,8080,8443,3000,5000,22,21,23,110,995,143,993,587,465,3389,5900,6379,27017,1433,3306,5432"
     xml_path = nmap_scan(host, port_range, d)
     parse_nmap(xml_path, store)
 
-    ffuf_scan(base_url, d, store)
+    ffuf_scan(base_url, d, store, profile=profile)
     nikto_scan(base_url, d)
 
     # ── Enhanced scanning with offensive methodology ──

@@ -86,12 +86,18 @@ critical or high-risk actions. `--approve-action ACTION` pre-approves a specific
 action. On target resistance (WAF, 403/429/503, auth challenge, latency), the
 action retries once with a reduced profile before the planner falls back.
 
+Planning is deterministic: technique cards map each action to its phase,
+priority, required signals and coverage domain, while the target profile and
+coverage matrix decide what remains applicable. Profile or policy exclusions
+are recorded as `not_applicable` rather than silently losing coverage.
+
 Default session artifacts:
 
 ```text
 output/sessions/<session-id>/
 ├── session.json
 ├── mission/{state.json,execution.json,summary.md,approvals.jsonl}
+├── mission/{target-profile.json,coverage.json}
 ├── gate-audit.jsonl
 ├── report.md
 ├── report.html
@@ -260,7 +266,9 @@ output/sessions/<session-id>/
 ├── mission/
 │   ├── state.json       # resumable mission state
 │   ├── execution.json   # human authorization + execution summary
-│   ├── summary.md       # session, scope, gate decisions and OODA timeline
+│   ├── target-profile.json # inferred services, technologies and capabilities
+│   ├── coverage.json    # per-domain technique coverage and blockers
+│   ├── summary.md       # session, scope, profile, coverage, gate decisions, OODA timeline
 │   └── approvals.jsonl  # append-only human decision journal
 ├── gate-audit.jsonl     # risk-gate audit trail
 ├── phase1-recon/        # recon assets, live hosts, nuclei, findings

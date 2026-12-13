@@ -49,6 +49,75 @@ def _session_rows(state: Any) -> List[str]:
     return rows
 
 
+def _profile_rows(state: Any) -> List[str]:
+    profile = getattr(state, "target_profile", {}) or {}
+    rows = ["| Field | Value |", "|---|---|"]
+    if not profile:
+        rows.append("| Inferred profile | pending |")
+        return rows
+    services = profile.get("services", []) or []
+    rendered_services = ", ".join(
+        f"{'https' if item.get('tls') else 'http'}://"
+        f"{item.get('host', '')}:{item.get('port', '')}"
+        for item in services
+        if isinstance(item, dict)
+    )
+    rows.extend(
+        [
+            f"| Target | `{profile.get('target', '')}` |",
+            f"| Host | `{profile.get('host', '')}` |",
+            f"| Services | {rendered_services or '(none)'} |",
+            f"| Technologies | {', '.join(profile.get('technologies', [])) or '(none)'} |",
+            f"| WAF | {', '.join(profile.get('waf', [])) or '(none)'} |",
+            f"| CDN | {', '.join(profile.get('cdn', [])) or '(none)'} |",
+            f"| Auth surfaces | {', '.join(profile.get('auth_surfaces', [])) or '(none)'} |",
+            f"| Capabilities | {', '.join(profile.get('capabilities', [])) or '(none)'} |",
+        ]
+    )
+    return rows
+
+
+def _coverage_rows(state: Any) -> List[str]:
+    coverage = getattr(state, "coverage", {}) or {}
+    entries = coverage.get("entries", []) or []
+    rows = [
+        "| Domain | Total | Covered | Pending | Blocked | N/A | Coverage |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    if not entries:
+        rows.append("| pending | 0 | 0 | 0 | 0 | 0 | 0% |")
+        return rows
+    domains: Dict[str, Dict[str, int]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        domain = str(entry.get("domain", "custom"))
+        bucket = domains.setdefault(
+            domain,
+            {"total": 0, "covered": 0, "pending": 0, "blocked": 0, "n/a": 0},
+        )
+        bucket["total"] += 1
+        status = str(entry.get("status", "uncovered"))
+        if status == "covered":
+            bucket["covered"] += 1
+        elif status == "not_applicable":
+            bucket["n/a"] += 1
+        elif status == "blocked":
+            bucket["blocked"] += 1
+        else:
+            bucket["pending"] += 1
+    for domain in sorted(domains):
+        bucket = domains[domain]
+        active = bucket["total"] - bucket["n/a"]
+        percent = (bucket["covered"] / active * 100) if active else 0.0
+        rows.append(
+            f"| `{domain}` | {bucket['total']} | {bucket['covered']} | "
+            f"{bucket['pending']} | {bucket['blocked']} | {bucket['n/a']} | "
+            f"{percent:.0f}% |"
+        )
+    return rows
+
+
 def _authorization_rows(state: Any) -> List[str]:
     authorization = getattr(state, "human_authorization", None) or {}
     rows = ["| Field | Value |", "|---|---|"]
@@ -98,6 +167,10 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
         "",
     ]
     lines.extend(_session_rows(state))
+    lines.extend(["", "## Target Profile", ""])
+    lines.extend(_profile_rows(state))
+    lines.extend(["", "## Coverage Matrix", ""])
+    lines.extend(_coverage_rows(state))
     lines.extend(["", "## Human Authorization", ""])
     lines.extend(_authorization_rows(state))
     lines.extend(

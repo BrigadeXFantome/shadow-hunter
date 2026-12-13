@@ -181,16 +181,33 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(state.human_authorization)
         self.assertTrue(state.session_id)
 
+        self.assertTrue(controller.profile_path.exists())
+        self.assertTrue(controller.coverage_path.exists())
+        profile = json.loads(controller.profile_path.read_text())
+        self.assertEqual(profile["host"], "example.com")
+        self.assertIn("sqli", profile["capabilities"])
+        self.assertEqual(state.target_profile["host"], "example.com")
+        coverage = json.loads(controller.coverage_path.read_text())
+        self.assertEqual(len(coverage["entries"]), 5)
+        self.assertTrue(
+            all(item["status"] == "covered" for item in coverage["entries"])
+        )
+        self.assertEqual(len(state.coverage["entries"]), 5)
+
         execution = json.loads(controller.execution_path.read_text())
         self.assertEqual(execution["session_id"], state.session_id)
         self.assertEqual(execution["mission_id"], state.mission_id)
         self.assertEqual(execution["status"], "done")
         self.assertIn("scope", execution)
         self.assertTrue(execution["human_authorization"])
+        self.assertEqual(execution["target_profile"]["host"], "example.com")
+        self.assertEqual(len(execution["coverage"]["entries"]), 5)
 
         summary = (controller.mission_dir / "summary.md").read_text()
         self.assertIn("Mission Control", summary)
         self.assertIn("Session & Scope", summary)
+        self.assertIn("Target Profile", summary)
+        self.assertIn("Coverage Matrix", summary)
         self.assertIn("Human Authorization", summary)
         self.assertIn("OODA Timeline", summary)
         self.assertNotIn("Trust Contract", summary)
@@ -423,6 +440,13 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(state.status, "done")
         self.assertNotIn("exploit.validate", state.completed_actions)
         self.assertIn("report.generate", state.completed_actions)
+        coverage = json.loads(controller.coverage_path.read_text())
+        exploit = {
+            item["technique_id"]: item
+            for item in coverage["entries"]
+        }["exploit.validate"]
+        self.assertEqual(exploit["status"], "not_applicable")
+        self.assertIn("no-exploit", exploit["reason"])
 
     def test_target_port_is_in_scope_context(self):
         controller = self.controller(target_port=8443)
@@ -497,6 +521,8 @@ class MissionTests(unittest.TestCase):
             human_authorizations=[
                 {"approval_id": "approval-1", "authorization": {"scope": "mission"}}
             ],
+            target_profile={"host": "example.com", "capabilities": ["sqli"]},
+            coverage={"entries": [{"technique_id": "recon.surface"}]},
         )
 
         state.save(path)
@@ -508,6 +534,8 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(loaded.scope_context["ports"], [443])
         self.assertEqual(loaded.human_authorization["approval_id"], "approval-1")
         self.assertEqual(len(loaded.human_authorizations), 1)
+        self.assertEqual(loaded.target_profile["host"], "example.com")
+        self.assertEqual(len(loaded.coverage["entries"]), 1)
         self.assertFalse((path.parent / "state.json.tmp").exists())
 
     def test_session_store_lists_and_resolves_by_prefix(self):

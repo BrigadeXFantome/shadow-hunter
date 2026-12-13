@@ -17,6 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from action_executor import ActionExecutor, ActionResult
 from approvals import ApprovalError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
+from coverage_matrix import CoverageMatrix
 from pentx_common import FindingsStore, PHASE_DIRECTORIES
 from planner import Planner
 from risk_engine import RiskManager
@@ -24,6 +25,8 @@ from risk_gate import GateStatus, RiskGate
 from run_context import RunContext
 from scope_context import ScopeContext
 from session import SESSION_FILENAME, SessionRecord, SessionStore
+from target_profile import TargetProfile
+from technique_card import catalog_for_registry
 
 
 DEFAULT_MAX_ITERATIONS = 5
@@ -102,6 +105,8 @@ class MissionState:
     budget_seconds: int = DEFAULT_BUDGET_SECONDS
     safe_mode: bool = False
     no_exploit: bool = False
+    target_profile: Dict[str, Any] = field(default_factory=dict)
+    coverage: Dict[str, Any] = field(default_factory=dict)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -137,6 +142,8 @@ class MissionState:
             "budget_seconds": self.budget_seconds,
             "safe_mode": self.safe_mode,
             "no_exploit": self.no_exploit,
+            "target_profile": dict(self.target_profile),
+            "coverage": dict(self.coverage),
             "metadata": dict(self.metadata),
         }
 
@@ -174,6 +181,8 @@ class MissionState:
             budget_seconds=int(raw.get("budget_seconds", DEFAULT_BUDGET_SECONDS)),
             safe_mode=bool(raw.get("safe_mode", False)),
             no_exploit=bool(raw.get("no_exploit", False)),
+            target_profile=dict(raw.get("target_profile", {}) or {}),
+            coverage=dict(raw.get("coverage", {}) or {}),
             metadata=dict(raw.get("metadata", {})),
         )
 
@@ -305,6 +314,11 @@ class MissionController:
             )
         self.registry = registry or ActionRegistry()
         self.planner = planner or Planner(self.registry)
+        self.cards = tuple(
+            getattr(self.planner, "cards", ()) or catalog_for_registry(self.registry)
+        )
+        self.profile: Optional[TargetProfile] = None
+        self.coverage: Optional[CoverageMatrix] = None
         if executor is not None:
             self.executor = executor
         else:
@@ -359,6 +373,8 @@ class MissionController:
         self.mission_dir = self.out_dir / "mission"
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
+        self.profile_path = self.mission_dir / "target-profile.json"
+        self.coverage_path = self.mission_dir / "coverage.json"
         self._started_monotonic: Optional[float] = None
 
     def _open_or_create_session(
@@ -418,6 +434,10 @@ class MissionController:
                 if state.target == self.target and state.goal == self.goal:
                     state.session_id = self.session.session_id
                     state.out_dir = str(self.out_dir)
+                    if state.target_profile:
+                        self.profile = TargetProfile.from_dict(state.target_profile)
+                    if state.coverage:
+                        self.coverage = CoverageMatrix.from_dict(state.coverage)
                     return state
             except Exception:
                 pass
@@ -488,6 +508,8 @@ class MissionController:
             "completed_actions": list(state.completed_actions),
             "findings_count": state.findings_count,
             "finding_keys": list(state.finding_keys),
+            "target_profile": dict(state.target_profile),
+            "coverage": dict(state.coverage),
             "pending_approval_id": state.pending_approval_id,
             "pending_action": state.pending_action,
         }
@@ -496,11 +518,31 @@ class MissionController:
         tmp.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str))
         os.replace(tmp, self.execution_path)
 
+    def _write_profile_artifacts(self, state: MissionState) -> None:
+        payloads = (
+            (self.profile_path, state.target_profile),
+            (self.coverage_path, state.coverage),
+        )
+        for path, payload in payloads:
+            if not payload:
+                continue
+            text = json.dumps(payload, indent=2, sort_keys=True, default=str)
+            if path.exists():
+                try:
+                    if path.read_text() == text:
+                        continue
+                except OSError:
+                    pass
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, path)
+
     def _save_state(self, state: MissionState) -> None:
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
         state.save(self.state_path)
         self._write_execution(state)
+        self._write_profile_artifacts(state)
         try:
             self.session_store.update_from_state(self.session, state)
             self.session_store.register(self.session)
@@ -652,6 +694,19 @@ class MissionController:
         print(f"  [MISSION] plan denied by human: {state.stop_reason}")
         return False
 
+    def _live_hosts(self) -> List[str]:
+        path = self.out_dir / "phase1-recon" / "live.txt"
+        if not path.exists():
+            return []
+        try:
+            return [
+                line.strip()
+                for line in path.read_text().splitlines()
+                if line.strip()
+            ]
+        except OSError:
+            return []
+
     def _observe(self, state: MissionState) -> List[Dict[str, Any]]:
         findings = self._findings()
         keys = sorted(
@@ -662,8 +717,42 @@ class MissionController:
         state.findings_count = len(findings)
         state.finding_keys = keys
         state.findings_hash = _findings_hash(findings)
+        profile = TargetProfile.infer(
+            self.target,
+            findings,
+            scope_context=state.scope_context,
+            live_hosts=self._live_hosts(),
+        )
+        state.target_profile = profile.to_dict()
+        self.profile = profile
+        self._sync_coverage(state)
         self._save_state(state)
         return findings
+
+    def _sync_coverage(self, state: MissionState) -> None:
+        coverage = (
+            CoverageMatrix.from_dict(state.coverage)
+            if state.coverage
+            else CoverageMatrix.from_cards(self.cards, self.profile)
+        )
+        coverage.ensure_cards(self.cards, self.profile)
+        if not self.no_exploit:
+            entry = coverage.entry_for_action("exploit.validate")
+            if (
+                entry is not None
+                and entry.status == "not_applicable"
+                and entry.reason == "no-exploit mission policy"
+            ):
+                coverage.mark(entry.technique_id, "uncovered", reason="")
+        coverage.sync_state(state, self.cards, self.profile)
+        if self.no_exploit:
+            coverage.mark_action(
+                "exploit.validate",
+                "not_applicable",
+                reason="no-exploit mission policy",
+            )
+        state.coverage = coverage.to_dict()
+        self.coverage = coverage
 
     def _feedback(self, state: MissionState, result: ActionResult) -> None:
         state.iteration += 1
@@ -671,6 +760,7 @@ class MissionController:
         state.pending_action = ""
         state.mark_completed(result.action_id)
         state.action_history.append(result.to_dict())
+        self._sync_coverage(state)
         state.findings_count = result.findings_after
         if result.new_findings > 0:
             state.no_new_rounds = 0
@@ -719,7 +809,12 @@ class MissionController:
             return False
         if state.no_new_rounds < self.stop_after_no_new:
             return False
-        return not self.planner.pending_core(state, findings)
+        return not self.planner.pending_core(
+            state,
+            findings,
+            self.profile,
+            self.coverage,
+        )
 
     def _generate_report(self, state: MissionState) -> Optional[ActionResult]:
         if "report.generate" in state.completed_actions:
@@ -928,7 +1023,12 @@ class MissionController:
                 break
 
             findings = self._observe(state)
-            spec = self.planner.next_action(state, findings)
+            spec = self.planner.next_action(
+                state,
+                findings,
+                self.profile,
+                self.coverage,
+            )
             if spec is None:
                 state.status = "done"
                 state.stop_reason = "no remaining actions"

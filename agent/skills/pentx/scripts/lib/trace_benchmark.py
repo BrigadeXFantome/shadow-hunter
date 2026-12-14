@@ -14,6 +14,33 @@ from skill_pack import SkillPackRegistry
 from target_profile import TargetProfile
 
 
+TRACE_VARIANTS = ("coverage", "linear")
+
+
+def normalize_variants(variants: Any) -> List[str]:
+    if variants is None:
+        return ["coverage"]
+    if isinstance(variants, str):
+        raw_items = variants.split(",")
+    else:
+        raw_items = list(variants)
+    selected: List[str] = []
+    for item in raw_items:
+        name = str(item).strip().lower()
+        if not name:
+            continue
+        if name not in TRACE_VARIANTS:
+            raise ValueError(
+                f"unknown trace variant: {name} "
+                f"(expected one of: {', '.join(TRACE_VARIANTS)})"
+            )
+        if name not in selected:
+            selected.append(name)
+    if not selected:
+        raise ValueError("at least one trace variant is required")
+    return selected
+
+
 @dataclass
 class TraceReplayStep:
     iteration: int
@@ -44,6 +71,7 @@ class TraceReplayStep:
 class TraceReplayReport:
     trace: str
     header: Dict[str, Any]
+    variant: str = "coverage"
     steps: List[TraceReplayStep] = field(default_factory=list)
 
     def summary(self) -> Dict[str, Any]:
@@ -57,6 +85,7 @@ class TraceReplayReport:
         coverage = self.steps[-1].coverage_percent if self.steps else 0.0
         return {
             "trace": self.trace,
+            "variant": self.variant,
             "target": str(self.header.get("target", "")),
             "goal": str(self.header.get("goal", "")),
             "skill_packs": [
@@ -88,6 +117,7 @@ class TraceReplayReport:
             f"- **Target:** `{summary['target']}`",
             f"- **Goal:** `{summary['goal']}`",
             f"- **Skill packs:** {', '.join(summary['skill_packs']) or '(none)'}",
+            f"- **Variant:** `{self.variant}`",
             "",
             "| Iteration | Recorded | Replayed | Match | Coverage | Result |",
             "|---|---|---|---|---|---|",
@@ -128,6 +158,153 @@ class TraceReplayReport:
 
 
 @dataclass
+class TraceVariantReport:
+    trace: str
+    header: Dict[str, Any]
+    variants: List[str] = field(default_factory=list)
+    reports: Dict[str, TraceReplayReport] = field(default_factory=dict)
+
+    def _iterations(self) -> List[int]:
+        iterations = set()
+        for name in self.variants:
+            report = self.reports.get(name)
+            if report is not None:
+                iterations.update(step.iteration for step in report.steps)
+        return sorted(iterations)
+
+    def _step(
+        self, variant: str, iteration: int
+    ) -> Optional[TraceReplayStep]:
+        report = self.reports.get(variant)
+        if report is None:
+            return None
+        for step in report.steps:
+            if step.iteration == iteration:
+                return step
+        return None
+
+    def summary(self) -> Dict[str, Any]:
+        first = self.reports.get(self.variants[0]) if self.variants else None
+        header = first.header if first is not None else self.header
+        return {
+            "trace": self.trace,
+            "target": str(header.get("target", "")),
+            "goal": str(header.get("goal", "")),
+            "skill_packs": [
+                str(item) for item in (header.get("skill_packs", []) or [])
+            ],
+            "variants": [
+                self.reports[name].summary()
+                for name in self.variants
+                if name in self.reports
+            ],
+        }
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "trace": self.trace,
+            "header": dict(self.header),
+            "summary": self.summary(),
+            "variants": [
+                self.reports[name].to_dict()
+                for name in self.variants
+                if name in self.reports
+            ],
+        }
+
+    def markdown(self) -> str:
+        summary = self.summary()
+        lines = [
+            "# Trace Variant Benchmark",
+            "",
+            f"- **Trace:** `{self.trace}`",
+            f"- **Target:** `{summary['target']}`",
+            f"- **Goal:** `{summary['goal']}`",
+            f"- **Skill packs:** {', '.join(summary['skill_packs']) or '(none)'}",
+            f"- **Variants:** {', '.join(self.variants)}",
+            "",
+        ]
+        header_cells = ["Iteration", "Recorded"] + [
+            f"`{name}`" for name in self.variants
+        ]
+        lines.append("| " + " | ".join(header_cells) + " |")
+        lines.append("|" + "---|" * len(header_cells))
+        for iteration in self._iterations():
+            recorded = ""
+            for name in self.variants:
+                step = self._step(name, iteration)
+                if step is not None and step.recorded_action:
+                    recorded = step.recorded_action
+                    break
+            cells = [
+                str(iteration),
+                f"`{recorded}`" if recorded else "(none)",
+            ]
+            for name in self.variants:
+                step = self._step(name, iteration)
+                if step is None:
+                    cells.append("-")
+                    continue
+                planned = (
+                    f"`{step.planned_action}`"
+                    if step.planned_action
+                    else "(none)"
+                )
+                outcome = "match" if step.match else "mismatch"
+                if step.error:
+                    outcome = f"{outcome}; error"
+                cells.append(f"{planned} ({outcome})")
+            lines.append("| " + " | ".join(cells) + " |")
+        lines.extend(
+            [
+                "",
+                "## Summary",
+                "",
+                "| Variant | Decisions | Matches | Mismatches | Match rate | Coverage | Terminal |",
+                "|---|---|---|---|---|---|---|",
+            ]
+        )
+        for row in summary["variants"]:
+            lines.append(
+                f"| `{row['variant']}` | {row['decisions']} | {row['matches']} | "
+                f"{row['mismatches']} | {row['match_rate']:.0f}% | "
+                f"{row['coverage_percent']:.0f}% | "
+                f"{'yes' if row['terminal'] else 'no'} |"
+            )
+        lines.extend(
+            [
+                "",
+                "## Action Sequences",
+                "",
+                "| Variant | Actions |",
+                "|---|---|",
+            ]
+        )
+        for name in self.variants:
+            report = self.reports[name]
+            sequence = " -> ".join(
+                f"`{step.planned_action or '(none)'}`" for step in report.steps
+            ) or "(none)"
+            lines.append(f"| `{name}` | {sequence} |")
+        errors_by_variant = [
+            (row["variant"], row["errors"])
+            for row in summary["variants"]
+            if row["errors"]
+        ]
+        if errors_by_variant:
+            lines.extend(["", "## Replay Errors", ""])
+            for name, errors in errors_by_variant:
+                lines.append(f"### `{name}`")
+                lines.append("")
+                for item in errors:
+                    lines.append(
+                        f"- iteration {item['iteration']}: {item['error']}"
+                    )
+                lines.append("")
+        return "\n".join(lines)
+
+
+@dataclass
 class _ReplayState:
     completed_actions: List[str] = field(default_factory=list)
     safe_mode: bool = False
@@ -157,17 +334,48 @@ class TraceBenchmarkRunner:
         self._registries[key] = (planner, registry)
         return planner, registry
 
-    def replay(self, path: Any) -> TraceReplayReport:
+    def replay(
+        self, path: Any, variant: str = "coverage"
+    ) -> TraceReplayReport:
+        selected = normalize_variants(variant)
+        if len(selected) != 1:
+            raise ValueError(
+                "replay() accepts exactly one variant; "
+                "use replay_variants() to compare variants"
+            )
+        name = selected[0]
+        return self.replay_variants(path, [name]).reports[name]
+
+    def replay_variants(
+        self, path: Any, variants: Any = None
+    ) -> TraceVariantReport:
+        selected = normalize_variants(variants)
         data = load_trace(path)
         planner, registry = self._planner(data.header)
-        steps = [
-            self._replay_decision(planner, registry, data, decision, index)
-            for index, decision in enumerate(data.decisions, start=1)
-        ]
-        return TraceReplayReport(
+        reports: Dict[str, TraceReplayReport] = {}
+        for variant in selected:
+            steps = [
+                self._replay_decision(
+                    planner,
+                    registry,
+                    data,
+                    decision,
+                    index,
+                    variant,
+                )
+                for index, decision in enumerate(data.decisions, start=1)
+            ]
+            reports[variant] = TraceReplayReport(
+                trace=str(data.path),
+                header=dict(data.header),
+                variant=variant,
+                steps=steps,
+            )
+        return TraceVariantReport(
             trace=str(data.path),
             header=dict(data.header),
-            steps=steps,
+            variants=list(selected),
+            reports=reports,
         )
 
     def _replay_decision(
@@ -177,6 +385,7 @@ class TraceBenchmarkRunner:
         data: TraceData,
         decision: Dict[str, Any],
         fallback_iteration: int,
+        variant: str = "coverage",
     ) -> TraceReplayStep:
         try:
             iteration = int(decision.get("iteration", fallback_iteration) or fallback_iteration)
@@ -216,7 +425,10 @@ class TraceBenchmarkRunner:
         error = ""
         planned_action = ""
         try:
-            planned = planner.next_action(state, findings, profile, coverage)
+            if variant == "linear":
+                planned = planner.next_action(state, findings)
+            else:
+                planned = planner.next_action(state, findings, profile, coverage)
             planned_action = str(getattr(planned, "action_id", "") or "")
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"

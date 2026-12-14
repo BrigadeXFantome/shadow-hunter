@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -220,6 +221,152 @@ class TraceBenchmarkTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             TraceBenchmarkRunner().replay(trace)
+
+    def _write_variant_trace(self):
+        def entries(recon_status, scan_status):
+            return {
+                "version": 1,
+                "entries": [
+                    {
+                        "technique_id": "recon.surface",
+                        "domain": "discovery",
+                        "action_id": "recon.surface",
+                        "status": recon_status,
+                    },
+                    {
+                        "technique_id": "scan.discovery",
+                        "domain": "discovery",
+                        "action_id": "scan.discovery",
+                        "status": scan_status,
+                    },
+                    {
+                        "technique_id": "vuln.assess",
+                        "domain": "validation",
+                        "action_id": "vuln.assess",
+                        "status": "uncovered",
+                    },
+                    {
+                        "technique_id": "exploit.validate",
+                        "domain": "exploitation",
+                        "action_id": "exploit.validate",
+                        "status": "uncovered",
+                    },
+                    {
+                        "technique_id": "report.generate",
+                        "domain": "reporting",
+                        "action_id": "report.generate",
+                        "status": "uncovered",
+                    },
+                ],
+            }
+
+        trace = self.out / "variants.jsonl"
+        rows = [
+            {
+                "version": 1,
+                "event": "header",
+                "target": "https://example.com",
+                "goal": "RECON",
+                "skill_packs": ["core"],
+            },
+            {
+                "version": 1,
+                "event": "decision",
+                "iteration": 1,
+                "action_id": "recon.surface",
+                "state": {"completed_actions": []},
+                "findings": [],
+                "profile": {},
+                "coverage": entries("uncovered", "uncovered"),
+            },
+            {
+                "version": 1,
+                "event": "decision",
+                "iteration": 2,
+                "action_id": "vuln.assess",
+                "state": {"completed_actions": ["recon.surface"]},
+                "findings": [],
+                "profile": {},
+                "coverage": entries("covered", "covered"),
+            },
+        ]
+        trace.write_text(
+            "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n"
+        )
+        return trace
+
+    def test_replay_variants_compare_coverage_and_linear(self):
+        trace = self._write_variant_trace()
+
+        report = TraceBenchmarkRunner().replay_variants(
+            trace, ["coverage", "linear"]
+        )
+
+        self.assertEqual(report.variants, ["coverage", "linear"])
+        coverage = report.reports["coverage"]
+        linear = report.reports["linear"]
+        self.assertEqual(coverage.summary()["variant"], "coverage")
+        self.assertEqual(coverage.summary()["matches"], 2)
+        self.assertEqual(linear.summary()["matches"], 1)
+        self.assertEqual(linear.summary()["mismatches"], 1)
+        self.assertEqual(coverage.steps[1].planned_action, "vuln.assess")
+        self.assertEqual(linear.steps[1].planned_action, "scan.discovery")
+        payload = report.to_dict()
+        self.assertEqual(
+            [item["summary"]["variant"] for item in payload["variants"]],
+            ["coverage", "linear"],
+        )
+        text = report.markdown()
+        self.assertIn("# Trace Variant Benchmark", text)
+        self.assertIn("| `coverage` |", text)
+        self.assertIn("mismatch", text)
+
+    def test_replay_accepts_single_variant(self):
+        controller, _ = self._run_mission()
+
+        report = TraceBenchmarkRunner().replay(
+            controller.trace_path, variant="linear"
+        )
+
+        self.assertEqual(report.variant, "linear")
+        self.assertEqual(report.summary()["matches"], 5)
+
+    def test_replay_rejects_unknown_variant(self):
+        trace = self._write_variant_trace()
+
+        with self.assertRaises(ValueError):
+            TraceBenchmarkRunner().replay(trace, variant="does-not-exist")
+        with self.assertRaises(ValueError):
+            TraceBenchmarkRunner().replay_variants(
+                trace, ["coverage", "does-not-exist"]
+            )
+
+    def test_cli_compares_trace_variants(self):
+        controller, _ = self._run_mission()
+        script = Path(__file__).resolve().parents[1] / "benchmark_planner.py"
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--trace",
+                str(controller.trace_path),
+                "--variants",
+                "coverage,linear",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(
+            [item["summary"]["variant"] for item in payload["variants"]],
+            ["coverage", "linear"],
+        )
+        self.assertEqual(payload["summary"]["target"], "https://example.com")
 
 
 if __name__ == "__main__":

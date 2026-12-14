@@ -296,7 +296,7 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 fast=False, skip_nmap=False, skip_nuclei=False, no_rea=False,
                 interactive=None, scope=None, excluded=None, ports=None,
                 target_port=None, wait_approval=False, approval_timeout=300,
-                approval_id=None):
+                approval_id=None, skill_packs=None):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
@@ -331,6 +331,7 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         wait_approval=wait_approval,
         approval_timeout=approval_timeout,
         approval_id=approval_id,
+        skill_packs=skill_packs,
     )
     return controller.run()
 
@@ -553,6 +554,11 @@ def main():
     parser.add_argument("--autonomy", choices=["assisted", "full"],
                         default="assisted",
                         help="Operator autonomy: assisted requires one human plan approval (default); full skips the plan approval and asks only for high-risk actions")
+    parser.add_argument("--skill-pack", action="append", default=[],
+                        metavar="PACK",
+                        help="Activate a technique pack (repeatable): web, api, cloud, infrastructure, all")
+    parser.add_argument("--list-skill-packs", action="store_true",
+                        help="List available technique packs and exit")
     parser.add_argument("--autonomous", action="store_true",
                         help="Allow future profile step-up after stable feedback (reductions are always applied)")
     # ── Safety / utility ──
@@ -604,6 +610,18 @@ def main():
 
     if args.list_sessions:
         print(format_sessions(store.list()))
+        return
+
+    if args.list_skill_packs:
+        from skill_pack import SkillPackRegistry
+
+        for pack in SkillPackRegistry().describe():
+            default = " [default]" if pack["default"] else ""
+            print(
+                f"{pack['pack_id']:<16} {pack['name']}{default}: "
+                f"{pack['description']} "
+                f"({len(pack['techniques'])} technique(s))"
+            )
         return
 
     if not args.target:
@@ -690,6 +708,7 @@ def main():
             wait_approval=args.wait_approval,
             approval_timeout=args.approval_timeout,
             approval_id=args.approval_id,
+            skill_packs=args.skill_pack,
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))

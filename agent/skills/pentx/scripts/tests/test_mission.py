@@ -212,6 +212,36 @@ class MissionTests(unittest.TestCase):
         self.assertIn("OODA Timeline", summary)
         self.assertNotIn("Trust Contract", summary)
 
+    def test_web_skill_pack_extends_coverage_without_duplicate_actions(self):
+        controller = self.controller(planner=None, skill_packs=["web"])
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertEqual(state.skill_packs, ["core", "web"])
+        self.assertEqual(
+            state.completed_actions,
+            [
+                "recon.surface",
+                "scan.discovery",
+                "vuln.assess",
+                "exploit.validate",
+                "report.generate",
+            ],
+        )
+        coverage = {
+            item["technique_id"]: item
+            for item in json.loads(controller.coverage_path.read_text())["entries"]
+        }
+        self.assertIn("web.http_surface", coverage)
+        self.assertIn("web.tls_posture", coverage)
+        self.assertEqual(coverage["web.http_surface"]["status"], "covered")
+        self.assertEqual(coverage["web.auth_flow"]["status"], "not_applicable")
+        execution = json.loads(controller.execution_path.read_text())
+        self.assertEqual(execution["skill_packs"], ["core", "web"])
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("Skill packs:", summary)
+        self.assertIn("core, web", summary)
+
     def test_autonomy_full_runs_without_plan_approval(self):
         controller = self.controller(approve_plan=None, autonomy="full")
         self.assertEqual(controller.autonomy, "full")
@@ -523,6 +553,7 @@ class MissionTests(unittest.TestCase):
             ],
             target_profile={"host": "example.com", "capabilities": ["sqli"]},
             coverage={"entries": [{"technique_id": "recon.surface"}]},
+            skill_packs=["core", "web"],
         )
 
         state.save(path)
@@ -536,6 +567,7 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(len(loaded.human_authorizations), 1)
         self.assertEqual(loaded.target_profile["host"], "example.com")
         self.assertEqual(len(loaded.coverage["entries"]), 1)
+        self.assertEqual(loaded.skill_packs, ["core", "web"])
         self.assertFalse((path.parent / "state.json.tmp").exists())
 
     def test_session_store_lists_and_resolves_by_prefix(self):

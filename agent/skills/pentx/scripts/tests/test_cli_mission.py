@@ -76,6 +76,7 @@ class CliMissionTests(unittest.TestCase):
                 wait_approval=True,
                 approval_timeout=42,
                 approval_id="approval-123",
+                skill_packs=["web"],
             )
 
         self.assertEqual(result, "state")
@@ -94,6 +95,7 @@ class CliMissionTests(unittest.TestCase):
         self.assertTrue(kwargs["wait_approval"])
         self.assertEqual(kwargs["approval_timeout"], 42)
         self.assertEqual(kwargs["approval_id"], "approval-123")
+        self.assertEqual(kwargs["skill_packs"], ["web"])
 
     def test_list_sessions_exits_without_target(self):
         root = self.out / "sessions"
@@ -110,6 +112,20 @@ class CliMissionTests(unittest.TestCase):
             pentx.main()
 
         self.assertIn(record.session_id, output.getvalue())
+
+    def test_list_skill_packs_exits_without_target(self):
+        output = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "--list-skill-packs"],
+        ), redirect_stdout(output):
+            pentx.main()
+
+        text = output.getvalue()
+        self.assertIn("core", text)
+        self.assertIn("web", text)
+        self.assertIn("cloud", text)
 
     def test_cli_approve_plan_and_action_propagation(self):
         fake_session = SimpleNamespace(

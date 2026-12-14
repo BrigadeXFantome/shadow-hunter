@@ -133,6 +133,27 @@ class CoverageMatrixTests(unittest.TestCase):
         self.assertNotIn("cloud.metadata", matrix.summary()["pending"])
         self.assertIn("vuln.assess", matrix.summary()["pending"])
 
+    def test_mark_action_does_not_override_not_applicable(self):
+        from target_profile import TargetProfile
+        from technique_card import TechniqueCard
+
+        shared = TechniqueCard(
+            technique_id="web.auth_flow",
+            name="Auth flow",
+            domain="web",
+            phase=3,
+            action_id="vuln.assess",
+            risk_action="VALIDATE",
+            target_signals=("auth",),
+        )
+        profile = TargetProfile(target="https://example.com", host="example.com")
+        matrix = CoverageMatrix.from_cards(DEFAULT_TECHNIQUE_CARDS + (shared,), profile)
+
+        matrix.mark_action("vuln.assess", "covered", reason="generic validation")
+
+        self.assertEqual(matrix.status_for_technique("vuln.assess"), "covered")
+        self.assertEqual(matrix.status_for_technique("web.auth_flow"), "not_applicable")
+
     def test_round_trip_and_save(self):
         matrix = CoverageMatrix.from_cards(DEFAULT_TECHNIQUE_CARDS)
         matrix.mark(

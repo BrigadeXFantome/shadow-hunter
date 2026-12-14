@@ -155,6 +155,7 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
         f"- **Mission:** `{getattr(state, 'mission_id', '')}`",
         f"- **Target:** `{getattr(state, 'target', '')}`",
         f"- **Goal:** `{getattr(state, 'goal', '')}`",
+        f"- **Skill packs:** {', '.join(getattr(state, 'skill_packs', []) or ['core'])}",
         f"- **Status:** `{getattr(state, 'status', '')}`",
         f"- **Iterations:** {getattr(state, 'iteration', 0)}",
         f"- **Findings:** {getattr(state, 'findings_count', 0)}",

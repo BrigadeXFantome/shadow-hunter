@@ -202,18 +202,25 @@ class CoverageMatrix:
         finding_keys: Optional[Sequence[str]] = None,
         attempts: Optional[int] = None,
     ) -> List[CoverageEntry]:
+        requested = _status(status)
         updated = []
         for entry in self.entries.values():
-            if entry.action_id == str(action_id):
-                updated.append(
-                    self._mark(
-                        entry,
-                        status,
-                        reason=reason,
-                        finding_keys=finding_keys,
-                        attempts=attempts,
-                    )
+            if entry.action_id != str(action_id):
+                continue
+            if (
+                entry.status == CoverageStatus.NOT_APPLICABLE.value
+                and requested != CoverageStatus.NOT_APPLICABLE.value
+            ):
+                continue
+            updated.append(
+                self._mark(
+                    entry,
+                    status,
+                    reason=reason,
+                    finding_keys=finding_keys,
+                    attempts=attempts,
                 )
+            )
         return updated
 
     def sync_state(

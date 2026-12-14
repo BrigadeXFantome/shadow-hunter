@@ -25,8 +25,8 @@ from risk_gate import GateStatus, RiskGate
 from run_context import RunContext
 from scope_context import ScopeContext
 from session import SESSION_FILENAME, SessionRecord, SessionStore
+from skill_pack import SkillPackRegistry
 from target_profile import TargetProfile
-from technique_card import catalog_for_registry
 
 
 DEFAULT_MAX_ITERATIONS = 5
@@ -107,6 +107,7 @@ class MissionState:
     no_exploit: bool = False
     target_profile: Dict[str, Any] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
+    skill_packs: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -144,6 +145,7 @@ class MissionState:
             "no_exploit": self.no_exploit,
             "target_profile": dict(self.target_profile),
             "coverage": dict(self.coverage),
+            "skill_packs": list(self.skill_packs),
             "metadata": dict(self.metadata),
         }
 
@@ -183,6 +185,9 @@ class MissionState:
             no_exploit=bool(raw.get("no_exploit", False)),
             target_profile=dict(raw.get("target_profile", {}) or {}),
             coverage=dict(raw.get("coverage", {}) or {}),
+            skill_packs=[
+                str(item) for item in (raw.get("skill_packs", []) or [])
+            ],
             metadata=dict(raw.get("metadata", {})),
         )
 
@@ -246,6 +251,7 @@ class MissionController:
         approval_timeout: int = 300,
         approval_poll_interval: float = 1.0,
         approval_id: Optional[str] = None,
+        skill_packs: Optional[Iterable[str]] = None,
     ):
         self.target = str(target)
         self.target_port = int(target_port) if target_port else None
@@ -313,10 +319,31 @@ class MissionController:
                 safe_mode=safe_mode,
             )
         self.registry = registry or ActionRegistry()
-        self.planner = planner or Planner(self.registry)
-        self.cards = tuple(
-            getattr(self.planner, "cards", ()) or catalog_for_registry(self.registry)
+        self.skill_pack_registry = SkillPackRegistry(self.registry)
+        if isinstance(skill_packs, str):
+            requested_packs = [skill_packs]
+        else:
+            requested_packs = [
+                str(item).strip()
+                for item in (skill_packs or [])
+                if str(item).strip()
+            ]
+        self._skill_packs_explicit = bool(requested_packs)
+        self.skill_packs = self.skill_pack_registry.resolve(
+            requested_packs or None
         )
+        self._planner_provided = planner is not None
+        if planner is not None:
+            self.planner = planner
+            self.cards = tuple(
+                getattr(planner, "cards", ())
+                or self.skill_pack_registry.cards_for(self.skill_packs)
+            )
+        else:
+            self.cards = tuple(
+                self.skill_pack_registry.cards_for(self.skill_packs)
+            )
+            self.planner = Planner(self.registry, cards=self.cards)
         self.profile: Optional[TargetProfile] = None
         self.coverage: Optional[CoverageMatrix] = None
         if executor is not None:
@@ -427,6 +454,14 @@ class MissionController:
         dirs = [self.out_dir / PHASE_DIRECTORIES[phase] for phase in (1, 2, 3, 4)]
         return FindingsStore.merge_dirs(dirs)
 
+    def _apply_skill_packs(self, pack_ids: Iterable[str]) -> None:
+        self.skill_packs = self.skill_pack_registry.resolve(pack_ids)
+        self.cards = tuple(
+            self.skill_pack_registry.cards_for(self.skill_packs)
+        )
+        if not self._planner_provided:
+            self.planner = Planner(self.registry, cards=self.cards)
+
     def _load_state(self) -> MissionState:
         if not self.fresh and self.resume and self.state_path.exists():
             try:
@@ -438,6 +473,15 @@ class MissionController:
                         self.profile = TargetProfile.from_dict(state.target_profile)
                     if state.coverage:
                         self.coverage = CoverageMatrix.from_dict(state.coverage)
+                    if self._skill_packs_explicit:
+                        state.skill_packs = list(self.skill_packs)
+                    elif state.skill_packs:
+                        try:
+                            self._apply_skill_packs(state.skill_packs)
+                        except ValueError:
+                            state.skill_packs = list(self.skill_packs)
+                    else:
+                        state.skill_packs = list(self.skill_packs)
                     return state
             except Exception:
                 pass
@@ -452,6 +496,7 @@ class MissionController:
             budget_seconds=self.budget_seconds,
             safe_mode=self.safe_mode,
             no_exploit=self.no_exploit,
+            skill_packs=list(self.skill_packs),
         )
 
     def _ensure_session_scope(self, state: MissionState) -> None:
@@ -510,6 +555,7 @@ class MissionController:
             "finding_keys": list(state.finding_keys),
             "target_profile": dict(state.target_profile),
             "coverage": dict(state.coverage),
+            "skill_packs": list(state.skill_packs),
             "pending_approval_id": state.pending_approval_id,
             "pending_action": state.pending_action,
         }

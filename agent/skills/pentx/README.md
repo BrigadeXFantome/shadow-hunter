@@ -170,7 +170,22 @@ human authorization (`--approve-plan`, `--approve-action`, or `--override` with
 a reason). `--no-exploit` and `--safe-mode` still apply; in safe mode an active
 action is routed to the human instead of being silently refused.
 
-### 4. Legacy Single-Phase Mode
+### 4. Skill Packs
+
+The `core` pack is always active. Additional packs add technique cards that are
+filtered by the inferred target profile and recorded in the coverage matrix.
+
+```bash
+python3 pentx.py https://target.com --skill-pack web
+python3 pentx.py https://target.com --skill-pack web --skill-pack api
+python3 pentx.py https://target.com --skill-pack all
+python3 pentx.py --list-skill-packs
+```
+
+Available packs: `web`, `api`, `cloud`, `infrastructure`, and `all`. Active
+packs are persisted in the mission state and shown in `summary.md`.
+
+### 5. Legacy Single-Phase Mode
 
 ```bash
 python3 pentx.py https://target.com --phase 1   # Recon only
@@ -179,7 +194,7 @@ python3 pentx.py https://target.com --phase 5   # Report only
 python3 pentx.py https://target.com --legacy-pipeline
 ```
 
-### 5. Fast Mode
+### 6. Fast Mode
 
 ```bash
 python3 pentx.py https://target.com --fast       # Skip nmap + nuclei
@@ -256,6 +271,23 @@ python3 lib/owscan_wrapper.py https://target.com:4280/ output/owscan
 
 ---
 
+## 🧪 Planner Benchmark
+
+Run the deterministic offline benchmark to compare phase-order planning with
+coverage-aware routing:
+
+```bash
+cd scripts
+python3 benchmark_planner.py
+python3 benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+```
+
+The benchmark uses synthetic targets and findings only. It reports redundant
+covered actions, terminal completion, and coverage per scenario without making
+network requests.
+
+---
+
 ## 📁 Output Structure
 
 Default mission mode writes to a durable session workspace:
@@ -264,7 +296,7 @@ Default mission mode writes to a durable session workspace:
 output/sessions/<session-id>/
 ├── session.json         # durable session manifest (resume/list)
 ├── mission/
-│   ├── state.json       # resumable mission state
+│   ├── state.json       # resumable mission state, active skill packs and coverage
 │   ├── execution.json   # human authorization + execution summary
 │   ├── target-profile.json # inferred services, technologies and capabilities
 │   ├── coverage.json    # per-domain technique coverage and blockers
@@ -342,6 +374,8 @@ Options:
   --super-audit       Require explicit --operator-scope
   --exclude HOST      Quarantine a host or domain (repeatable)
   --autonomy LEVEL    assisted (default) or full
+  --skill-pack PACK   Activate a technique pack (repeatable): web, api, cloud, infrastructure, all
+  --list-skill-packs  List available technique packs and exit
   --approve-plan      Approve the mission plan non-interactively
   --approve-action A  Pre-approve one action (repeatable)
   --wait-approval     Wait for an external approval decision

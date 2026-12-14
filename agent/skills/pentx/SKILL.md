@@ -47,6 +47,19 @@ Pre-approve one action with `--approve-action ACTION`. On resistance (WAF,
 403/429/503, auth challenge, latency), the action retries once with a reduced
 profile before the planner falls back.
 
+Technique packs extend the default `core` mission without changing the human
+approval model:
+
+```bash
+python3 pentx.py https://target.example.com --skill-pack web --skill-pack api
+python3 pentx.py --list-skill-packs
+```
+
+Available packs are `web`, `api`, `cloud`, `infrastructure`, and `all`. The
+planner routes through technique cards, filters them by target profile, and
+records applicable, covered, blocked and not-applicable techniques in
+`mission/coverage.json`.
+
 Use `--super-audit --operator-scope <host|domain>` only when explicit operator
 scope must override inference. Third-party assets are quarantined.
 
@@ -161,9 +174,11 @@ python3 pentx.py https://target.example.com
 This runs the OODA mission loop in a durable session and writes to
 `output/sessions/<session-id>/`:
 - `session.json` — durable session manifest (list/resume)
-- `mission/state.json` — resumable mission state
+- `mission/state.json` — resumable mission state, skill packs and coverage
 - `mission/execution.json` — human authorization and execution summary
-- `mission/summary.md` — session, scope, gate decisions and OODA timeline
+- `mission/target-profile.json` — inferred services, technologies and capabilities
+- `mission/coverage.json` — per-domain technique coverage and blockers
+- `mission/summary.md` — session, profile, coverage, gate decisions and OODA timeline
 - `mission/approvals.jsonl` — append-only human decision journal
 - `gate-audit.jsonl` — risk-gate audit trail
 - `report.html` — executive summary + detailed PoC cards
@@ -202,7 +217,16 @@ python3 pentx.py https://target.com:4280/
 python3 pentx.py https://target.com --fast
 ```
 
-### 7. Run owscan separately
+### 7. Run the planner benchmark
+```bash
+cd scripts
+python3 benchmark_planner.py
+python3 benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+```
+
+Offline and deterministic; compares phase order with coverage-aware routing.
+
+### 8. Run owscan separately
 ```bash
 # Direct PHP execution
 php tools/owscan/owscan.php -u https://target.com:4280/
@@ -307,9 +331,11 @@ output/
 ├── sessions/<session-id>/    # default mission workspace
 │   ├── session.json          # durable session manifest
 │   ├── mission/
-│   │   ├── state.json        # resumable state
+│   │   ├── state.json        # resumable state, skill packs, coverage
 │   │   ├── execution.json    # human authorization + execution summary
-│   │   ├── summary.md        # session, scope, gate decisions, OODA timeline
+│   │   ├── target-profile.json # inferred services, technologies, capabilities
+│   │   ├── coverage.json     # per-domain technique coverage and blockers
+│   │   ├── summary.md        # session, profile, coverage, gate decisions, OODA timeline
 │   │   └── approvals.jsonl   # append-only human decision journal
 │   ├── gate-audit.jsonl
 │   ├── phase1-recon/         # recon assets, live hosts, nuclei, findings
@@ -330,8 +356,15 @@ output/
 - `scripts/pentx.py` — main orchestrator and CLI (mission or legacy phases)
 - `scripts/approval_server.py` — loopback approval API launcher
 - `scripts/approval_cli.py` — operator CLI for approvals
+- `scripts/benchmark_planner.py` — deterministic planner benchmark CLI
 - `scripts/tools_check.sh` — tool availability check
 - `scripts/lib/mission.py` — mission controller, durable state and execution summary
+- `scripts/lib/target_profile.py` — inferred target profile
+- `scripts/lib/technique_card.py` — technique cards and default catalogue
+- `scripts/lib/skill_pack.py` — selectable web/api/cloud/infrastructure packs
+- `scripts/lib/coverage_matrix.py` — per-domain coverage and blockers
+- `scripts/lib/skill_router.py` — deterministic technique routing
+- `scripts/lib/benchmark.py` — offline linear-versus-coverage benchmark
 - `scripts/lib/session.py` — durable session store (create/list/resolve/resume)
 - `scripts/lib/scope_context.py` — non-blocking scope arbitration context
 - `scripts/lib/risk_gate.py` — human-authority risk gate and approvals

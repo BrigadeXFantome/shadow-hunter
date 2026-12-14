@@ -62,6 +62,19 @@ Use the pentx CLI as the single entry point. See `skills/pentx/SKILL.md` and
 `skills/pentx/README.md` for the full reference. Do not reimplement pipeline
 phases in the prompt.
 
+## Development
+
+Before committing, run from `agent/skills/pentx/scripts`:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
+python3 benchmark_planner.py
+python3 pentx.py --list-skill-packs
+```
+
+CI runs the same checks on Python 3.11-3.14. Tests must stay hermetic and must
+not require nmap, nuclei or other host security tools.
+
 ## Output
 
 Reports and evidence are the deliverable: `report.html`, `report.md`,

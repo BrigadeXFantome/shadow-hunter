@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, developshadow]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        working-directory: agent/skills/pentx/scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile Python sources
+        run: python -m compileall -q lib tests
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -q
+      - name: Run planner benchmark
+        run: python benchmark_planner.py
+      - name: Verify benchmark JSON output
+        run: python benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+      - name: Verify skill-pack CLI
+        run: python pentx.py --list-skill-packs

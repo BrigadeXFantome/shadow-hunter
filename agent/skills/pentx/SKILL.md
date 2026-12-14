@@ -186,6 +186,8 @@ This runs the OODA mission loop in a durable session and writes to
 - `report.md` — full technical report
 - `exec-summary.md` — leadership summary
 - `findings-merged.json` — machine-readable findings
+- `findings.csv` — spreadsheet export
+- `findings.sarif` — SARIF 2.1.0 export for CI/CD
 - `poc-full/*.txt` — individual PoC artifacts
 
 The default `assisted` model requires one plan approval. For non-interactive
@@ -274,9 +276,10 @@ breakdown, useful for targeted reruns or debugging.
 
 ### Phase 5 — Reporting
 **Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
-**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, poc-full/}`
+**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
 - Merges all findings, dedups, classifies Confirmed/Potential/Info.
 - Full technical report + executive summary + detailed PoC for each finding.
+- CSV and SARIF 2.1.0 exports for spreadsheets and CI/CD.
 
 > See `references/methodology.md` for the detailed methodology, PoC template, and
 > severity/CVSS guidance.
@@ -347,6 +350,8 @@ output/
 │   ├── report.md             # Full technical Markdown report
 │   ├── exec-summary.md       # Leadership summary
 │   ├── findings-merged.json  # Machine-readable findings
+│   ├── findings.csv          # Spreadsheet export
+│   ├── findings.sarif        # SARIF 2.1.0 export for CI/CD
 │   └── poc-full/             # Per-finding PoC .txt artifacts
 └── ...                       # legacy single-phase output
 ```

@@ -102,7 +102,9 @@ output/sessions/<session-id>/
 ├── report.md
 ├── report.html
 ├── exec-summary.md
-└── findings-merged.json
+├── findings-merged.json
+├── findings.csv
+└── findings.sarif
 ```
 
 Sessions are durable and easy to revisit:

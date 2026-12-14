@@ -227,6 +227,7 @@ python3 benchmark_planner.py
 python3 benchmark_planner.py --json --output /tmp/pentx-benchmark.json
 python3 benchmark_planner.py --trace output/sessions/<session-id>
 python3 benchmark_planner.py --trace output/sessions/<session-id> --variants coverage,linear
+python3 benchmark_planner.py --trace output/sessions/<session-id> --packs recorded,core,web
 ```
 
 Offline and deterministic; compares phase order with coverage-aware routing.
@@ -234,6 +235,10 @@ The `--trace` mode replays `mission/trace.jsonl` decisions and reports match
 rate, coverage and execution results per iteration. `--variants coverage,linear`
 compares the coverage-aware planner with the phase-ordered linear planner on the
 same trace and reports matches, mismatches, coverage and errors per variant.
+`--packs` compares skill-pack profiles (`recorded`, `all`, pack names or `+`
+combinations such as `core+web`); combined with `--variants`, it crosses each
+planner with each pack profile. Recorded actions missing from a profile's
+registry are reported as replay errors.
 
 ### 8. Run owscan separately
 ```bash
@@ -380,7 +385,7 @@ output/
 - `scripts/lib/skill_router.py` — deterministic technique routing
 - `scripts/lib/benchmark.py` — offline linear-versus-coverage benchmark
 - `scripts/lib/mission_trace.py` — append-only mission decision trace
-- `scripts/lib/trace_benchmark.py` — recorded-trace planner replay and variant comparison
+- `scripts/lib/trace_benchmark.py` — recorded-trace planner replay, variant and pack ablation
 - `scripts/lib/session.py` — durable session store (create/list/resolve/resume)
 - `scripts/lib/scope_context.py` — non-blocking scope arbitration context
 - `scripts/lib/risk_gate.py` — human-authority risk gate and approvals

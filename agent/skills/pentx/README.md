@@ -317,6 +317,19 @@ planner without profile or coverage context. The comparison report shows each
 variant's planned action per iteration (match/mismatch), action sequence, match
 rate, coverage, terminal status and replay errors.
 
+Use `--packs` to compare skill-pack profiles on the same trace (pack ablation):
+
+```bash
+python3 benchmark_planner.py --trace output/sessions/<session-id> --packs recorded,core,web
+python3 benchmark_planner.py --trace output/sessions/<session-id> --variants coverage,linear --packs recorded,core
+```
+
+`recorded` replays with the packs from the trace header, `all` uses every
+built-in pack, and other profiles are pack names or `+` combinations such as
+`core+web`. When both options are set, each planner variant is crossed with
+each pack profile. Recorded actions missing from a profile's registry appear as
+explicit replay errors.
+
 ---
 
 ## 📁 Output Structure

@@ -39,6 +39,7 @@ def _session_rows(state: Any) -> List[str]:
         f"| Mission | `{getattr(state, 'mission_id', '')}` |",
         f"| Workspace | `{workspace}` |",
         f"| Execution manifest | `{Path(workspace) / 'mission' / 'execution.json'}` |",
+        f"| Decision trace | `{Path(workspace) / 'mission' / 'trace.jsonl'}` |",
         f"| Goal | `{getattr(state, 'goal', '')}` |",
         f"| Scope | {', '.join(scope.get('scope', [])) or '(none)'} |",
         f"| Excluded | {', '.join(scope.get('excluded', [])) or '(none)'} |",

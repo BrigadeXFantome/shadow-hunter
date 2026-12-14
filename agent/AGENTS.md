@@ -27,7 +27,8 @@ requests but never overrides an approved human decision.
   `output/sessions/<id>/`. List with `--list-sessions`, resume with
   `--session ID|prefix|path|last`, start new work with `--fresh`. Keep
   `session.json`, `mission/state.json`, `mission/execution.json`,
-  `mission/summary.md` and `mission/approvals.jsonl` intact for audit.
+  `mission/trace.jsonl`, `mission/summary.md` and `mission/approvals.jsonl`
+  intact for audit and planner replay.
 - **Evidence only.** Report findings with evidence and a reproducible PoC;
   never invent findings or severity.
 

@@ -12,7 +12,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "lib"))
 
 from benchmark import BenchmarkRunner, default_scenarios
-from trace_benchmark import TraceBenchmarkRunner
+from trace_benchmark import (
+    TRACE_VARIANTS,
+    TraceBenchmarkRunner,
+    normalize_variants,
+)
 
 
 def main() -> int:
@@ -32,10 +36,25 @@ def main() -> int:
         "--trace",
         help="Replay a mission trace.jsonl file or session directory",
     )
+    parser.add_argument(
+        "--variants",
+        help=(
+            "Comma-separated planner variants to compare on a recorded trace: "
+            f"{','.join(TRACE_VARIANTS)} (default: coverage)"
+        ),
+    )
     args = parser.parse_args()
+    if args.variants and not args.trace:
+        print("--variants requires --trace", file=sys.stderr)
+        return 2
     if args.trace:
         try:
-            report = TraceBenchmarkRunner().replay(args.trace)
+            variants = normalize_variants(args.variants or ["coverage"])
+            runner = TraceBenchmarkRunner()
+            if len(variants) == 1:
+                report = runner.replay(args.trace, variant=variants[0])
+            else:
+                report = runner.replay_variants(args.trace, variants)
         except (OSError, ValueError) as exc:
             print(f"trace replay failed: {exc}", file=sys.stderr)
             return 2

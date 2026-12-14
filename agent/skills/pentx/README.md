@@ -304,11 +304,18 @@ a recorded trace to compare the current planner with the real decisions:
 ```bash
 python3 benchmark_planner.py --trace output/sessions/<session-id>
 python3 benchmark_planner.py --trace output/sessions/<session-id>/mission/trace.jsonl --json
+python3 benchmark_planner.py --trace output/sessions/<session-id> --variants coverage,linear
 ```
 
 The replay report shows recorded versus replayed actions, match rate, coverage
 and execution result per iteration. It works offline and supports the built-in
 skill packs.
+
+Use `--variants` to compare planner variants against the same trace. `coverage`
+is the default coverage-aware planner; `linear` replays the phase-ordered
+planner without profile or coverage context. The comparison report shows each
+variant's planned action per iteration (match/mismatch), action sequence, match
+rate, coverage, terminal status and replay errors.
 
 ---
 

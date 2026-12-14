@@ -18,6 +18,7 @@ from action_executor import ActionExecutor, ActionResult
 from approvals import ApprovalError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
+from mission_trace import TRACE_FILENAME, MissionTrace
 from pentx_common import FindingsStore, PHASE_DIRECTORIES
 from planner import Planner
 from risk_engine import RiskManager
@@ -404,6 +405,8 @@ class MissionController:
         self.execution_path = self.mission_dir / "execution.json"
         self.profile_path = self.mission_dir / "target-profile.json"
         self.coverage_path = self.mission_dir / "coverage.json"
+        self.trace_path = self.mission_dir / TRACE_FILENAME
+        self.trace: Optional[MissionTrace] = None
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
 
@@ -626,6 +629,58 @@ class MissionController:
             self.session_store.register(self.session)
         except Exception as exc:
             print(f"  [MISSION] session update failed: {type(exc).__name__}: {exc}")
+
+    def _ensure_trace(self, state: MissionState) -> Optional[MissionTrace]:
+        if self.trace is not None:
+            return self.trace
+        try:
+            self.trace = MissionTrace(
+                self.trace_path,
+                target=state.target,
+                goal=state.goal,
+                mission_id=state.mission_id,
+                session_id=state.session_id,
+                skill_packs=state.skill_packs,
+                actions=[spec.action_id for spec in self.registry.all()],
+            )
+        except Exception as exc:
+            print(f"  [TRACE] disabled: {type(exc).__name__}: {exc}")
+            return None
+        return self.trace
+
+    def _trace_decision(
+        self,
+        state: MissionState,
+        findings: List[Dict[str, Any]],
+        action: ActionSpec,
+        iteration: int,
+    ) -> None:
+        trace = self._ensure_trace(state)
+        if trace is None:
+            return
+        try:
+            trace.decision(
+                iteration=iteration,
+                state=state,
+                findings=findings,
+                action=action,
+            )
+        except Exception as exc:
+            print(f"  [TRACE] decision write failed: {type(exc).__name__}: {exc}")
+
+    def _trace_result(
+        self,
+        state: MissionState,
+        result: ActionResult,
+        iteration: int,
+    ) -> None:
+        trace = self._ensure_trace(state)
+        if trace is None:
+            return
+        try:
+            trace.result(iteration=iteration, result=result, state=state)
+        except Exception as exc:
+            print(f"  [TRACE] result write failed: {type(exc).__name__}: {exc}")
 
     @staticmethod
     def _authorization_id(payload: Any) -> str:
@@ -868,6 +923,7 @@ class MissionController:
                 }
             )
         self._save_state(state)
+        self._trace_result(state, result, state.iteration)
         print(
             f"  [OODA {state.iteration}] {result.action_id}: {result.status} "
             f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
@@ -903,6 +959,7 @@ class MissionController:
         result = self.executor.execute(spec)
         if result.blocked:
             state.action_history.append(result.to_dict())
+            self._trace_result(state, result, state.iteration + 1)
             decision = getattr(result.decision, "status", None)
             state.status = (
                 "awaiting_approval"
@@ -1113,10 +1170,13 @@ class MissionController:
                 state.stop_reason = "no remaining actions"
                 break
 
+            iteration = state.iteration + 1
+            self._trace_decision(state, findings, spec, iteration)
             result = self.executor.execute(spec)
 
             if result.blocked:
                 state.action_history.append(result.to_dict())
+                self._trace_result(state, result, iteration)
                 decision = getattr(result.decision, "status", None)
                 state.status = (
                     "awaiting_approval"

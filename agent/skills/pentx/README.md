@@ -298,6 +298,18 @@ The benchmark uses synthetic targets and findings only. It reports redundant
 covered actions, terminal completion, and coverage per scenario without making
 network requests.
 
+Every mission also records its OODA decisions in `mission/trace.jsonl`. Replay
+a recorded trace to compare the current planner with the real decisions:
+
+```bash
+python3 benchmark_planner.py --trace output/sessions/<session-id>
+python3 benchmark_planner.py --trace output/sessions/<session-id>/mission/trace.jsonl --json
+```
+
+The replay report shows recorded versus replayed actions, match rate, coverage
+and execution result per iteration. It works offline and supports the built-in
+skill packs.
+
 ---
 
 ## 📁 Output Structure
@@ -312,6 +324,7 @@ output/sessions/<session-id>/
 │   ├── execution.json   # human authorization + execution summary
 │   ├── target-profile.json # inferred services, technologies and capabilities
 │   ├── coverage.json    # per-domain technique coverage and blockers
+│   ├── trace.jsonl      # append-only OODA decision and result trace
 │   ├── summary.md       # session, scope, profile, coverage, gate decisions, OODA timeline
 │   └── approvals.jsonl  # append-only human decision journal
 ├── gate-audit.jsonl     # risk-gate audit trail

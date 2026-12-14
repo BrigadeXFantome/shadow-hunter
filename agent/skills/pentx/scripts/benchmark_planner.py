@@ -12,11 +12,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR / "lib"))
 
 from benchmark import BenchmarkRunner, default_scenarios
+from trace_benchmark import TraceBenchmarkRunner
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Compare phase-order and coverage-aware planners offline"
+        description="Compare planners or replay a recorded mission trace offline"
     )
     parser.add_argument(
         "--json",
@@ -27,8 +28,19 @@ def main() -> int:
         "--output",
         help="Write the report to this path instead of stdout",
     )
+    parser.add_argument(
+        "--trace",
+        help="Replay a mission trace.jsonl file or session directory",
+    )
     args = parser.parse_args()
-    report = BenchmarkRunner().compare(default_scenarios())
+    if args.trace:
+        try:
+            report = TraceBenchmarkRunner().replay(args.trace)
+        except (OSError, ValueError) as exc:
+            print(f"trace replay failed: {exc}", file=sys.stderr)
+            return 2
+    else:
+        report = BenchmarkRunner().compare(default_scenarios())
     text = (
         json.dumps(report.to_dict(), indent=2, sort_keys=True)
         if args.json

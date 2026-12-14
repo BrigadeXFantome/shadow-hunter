@@ -225,9 +225,12 @@ python3 pentx.py https://target.com --fast
 cd scripts
 python3 benchmark_planner.py
 python3 benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+python3 benchmark_planner.py --trace output/sessions/<session-id>
 ```
 
 Offline and deterministic; compares phase order with coverage-aware routing.
+The `--trace` mode replays `mission/trace.jsonl` decisions and reports match
+rate, coverage and execution results per iteration.
 
 ### 8. Run owscan separately
 ```bash
@@ -339,6 +342,7 @@ output/
 │   │   ├── execution.json    # human authorization + execution summary
 │   │   ├── target-profile.json # inferred services, technologies, capabilities
 │   │   ├── coverage.json     # per-domain technique coverage and blockers
+│   │   ├── trace.jsonl       # append-only OODA decision and result trace
 │   │   ├── summary.md        # session, profile, coverage, gate decisions, OODA timeline
 │   │   └── approvals.jsonl   # append-only human decision journal
 │   ├── gate-audit.jsonl
@@ -372,6 +376,8 @@ output/
 - `scripts/lib/coverage_matrix.py` — per-domain coverage and blockers
 - `scripts/lib/skill_router.py` — deterministic technique routing
 - `scripts/lib/benchmark.py` — offline linear-versus-coverage benchmark
+- `scripts/lib/mission_trace.py` — append-only mission decision trace
+- `scripts/lib/trace_benchmark.py` — recorded-trace planner replay
 - `scripts/lib/session.py` — durable session store (create/list/resolve/resume)
 - `scripts/lib/scope_context.py` — non-blocking scope arbitration context
 - `scripts/lib/risk_gate.py` — human-authority risk gate and approvals

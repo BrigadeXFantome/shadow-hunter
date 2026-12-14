@@ -79,6 +79,21 @@ class TraceBenchmarkTests(unittest.TestCase):
         state = controller.run()
         return controller, state
 
+    def _run_web_mission(self):
+        controller = MissionController(
+            target="https://example.com",
+            out_dir=self.out,
+            goal="RECON",
+            executor=FakeExecutor(),
+            planner=None,
+            interactive=False,
+            approve_plan=True,
+            max_iterations=8,
+            skill_packs=["web"],
+        )
+        state = controller.run()
+        return controller, state
+
     def _read_trace(self, path):
         return [
             json.loads(line)
@@ -149,18 +164,7 @@ class TraceBenchmarkTests(unittest.TestCase):
         self.assertEqual(report.steps[0].planned_action, "recon.surface")
 
     def test_replay_preserves_skill_pack_actions(self):
-        controller = MissionController(
-            target="https://example.com",
-            out_dir=self.out,
-            goal="RECON",
-            executor=FakeExecutor(),
-            planner=None,
-            interactive=False,
-            approve_plan=True,
-            max_iterations=8,
-            skill_packs=["web"],
-        )
-        state = controller.run()
+        controller, state = self._run_web_mission()
 
         self.assertEqual(state.status, "done")
         report = TraceBenchmarkRunner().replay(controller.trace_path)
@@ -367,6 +371,153 @@ class TraceBenchmarkTests(unittest.TestCase):
             ["coverage", "linear"],
         )
         self.assertEqual(payload["summary"]["target"], "https://example.com")
+
+    def test_replay_pack_profiles_compare(self):
+        controller, _ = self._run_mission()
+
+        report = TraceBenchmarkRunner().replay_variants(
+            controller.trace_path,
+            ["coverage"],
+            packs="recorded,core,web",
+        )
+
+        self.assertEqual(report.variants, ["recorded", "core", "web"])
+        recorded = report.reports["recorded"].summary()
+        core = report.reports["core"].summary()
+        web = report.reports["web"].summary()
+        self.assertEqual(recorded["pack_profile"], "recorded")
+        self.assertEqual(core["pack_profile"], "core")
+        self.assertEqual(recorded["skill_packs"], ["core"])
+        self.assertEqual(web["skill_packs"], ["core", "web"])
+        self.assertEqual(recorded["matches"], 5)
+        self.assertEqual(core["matches"], 5)
+        self.assertEqual(web["matches"], 2)
+        payload = report.to_dict()
+        self.assertEqual(
+            [item["label"] for item in payload["variants"]],
+            ["recorded", "core", "web"],
+        )
+        self.assertEqual(
+            payload["variants"][2]["summary"]["skill_packs"],
+            ["core", "web"],
+        )
+        text = report.markdown()
+        self.assertIn("## Run Configuration", text)
+        self.assertIn("| `web` | `coverage` | core, web |", text)
+
+    def test_replay_accepts_combined_pack_profile(self):
+        controller, _ = self._run_mission()
+
+        report = TraceBenchmarkRunner().replay(
+            controller.trace_path, packs="core+web"
+        )
+        summary = report.summary()
+
+        self.assertEqual(report.pack_profile, "core+web")
+        self.assertEqual(summary["skill_packs"], ["core", "web"])
+        self.assertEqual(summary["matches"], 2)
+        self.assertEqual(
+            TraceBenchmarkRunner()
+            .replay(controller.trace_path, packs=["core", "web"])
+            .pack_profile,
+            "core+web",
+        )
+        self.assertEqual(
+            TraceBenchmarkRunner()
+            .replay(controller.trace_path, packs=["recorded"])
+            .pack_profile,
+            "recorded",
+        )
+
+    def test_replay_pack_profile_reports_missing_actions(self):
+        controller, _ = self._run_web_mission()
+
+        report = TraceBenchmarkRunner().replay(
+            controller.trace_path, packs="core"
+        )
+        summary = report.summary()
+
+        self.assertEqual(report.pack_profile, "core")
+        self.assertEqual(summary["skill_packs"], ["core"])
+        self.assertEqual(summary["recorded_skill_packs"], ["core", "web"])
+        errors = [item["error"] for item in summary["errors"]]
+        self.assertTrue(
+            any("web.http_surface" in error for error in errors)
+        )
+        self.assertLess(summary["matches"], summary["decisions"])
+
+    def test_replay_pack_and_planner_variants_cross_product(self):
+        controller, _ = self._run_mission()
+
+        report = TraceBenchmarkRunner().replay_variants(
+            controller.trace_path,
+            ["coverage", "linear"],
+            packs="recorded,core",
+        )
+
+        self.assertEqual(
+            report.variants,
+            [
+                "coverage@recorded",
+                "coverage@core",
+                "linear@recorded",
+                "linear@core",
+            ],
+        )
+        self.assertEqual(
+            report.reports["linear@core"].pack_profile,
+            "core",
+        )
+
+    def test_replay_rejects_invalid_pack_profiles(self):
+        controller, _ = self._run_mission()
+
+        with self.assertRaises(ValueError):
+            TraceBenchmarkRunner().replay(
+                controller.trace_path, packs="recorded,core"
+            )
+        with self.assertRaises(ValueError):
+            TraceBenchmarkRunner().replay_variants(
+                controller.trace_path, packs="does-not-exist"
+            )
+
+    def test_cli_compares_pack_profiles(self):
+        controller, _ = self._run_mission()
+        script = Path(__file__).resolve().parents[1] / "benchmark_planner.py"
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--trace",
+                str(controller.trace_path),
+                "--packs",
+                "recorded,core,web",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(
+            [item["label"] for item in payload["variants"]],
+            ["recorded", "core", "web"],
+        )
+        self.assertEqual(
+            payload["variants"][2]["summary"]["skill_packs"],
+            ["core", "web"],
+        )
+
+        missing_trace = subprocess.run(
+            [sys.executable, str(script), "--packs", "core"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(missing_trace.returncode, 2)
 
 
 if __name__ == "__main__":

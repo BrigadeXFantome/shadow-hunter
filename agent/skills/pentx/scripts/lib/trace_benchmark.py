@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from action_registry import ActionRegistry
 from coverage_matrix import CoverageMatrix
@@ -15,6 +15,7 @@ from target_profile import TargetProfile
 
 
 TRACE_VARIANTS = ("coverage", "linear")
+RECORDED_PACK_PROFILE = "recorded"
 
 
 def normalize_variants(variants: Any) -> List[str]:
@@ -38,6 +39,40 @@ def normalize_variants(variants: Any) -> List[str]:
             selected.append(name)
     if not selected:
         raise ValueError("at least one trace variant is required")
+    return selected
+
+
+def normalize_pack_profiles(
+    profiles: Any,
+) -> List[Tuple[str, Optional[List[str]]]]:
+    if profiles is None:
+        return [(RECORDED_PACK_PROFILE, None)]
+    if isinstance(profiles, str):
+        raw_items = profiles.split(",")
+    else:
+        raw_items = list(profiles)
+    selected: List[Tuple[str, Optional[List[str]]]] = []
+    seen = set()
+    for item in raw_items:
+        spec = str(item).strip().lower()
+        if not spec:
+            continue
+        if spec == RECORDED_PACK_PROFILE:
+            label = RECORDED_PACK_PROFILE
+            pack_ids: Optional[List[str]] = None
+        else:
+            label = spec
+            parts = [part.strip() for part in spec.split("+")]
+            if any(not part for part in parts):
+                raise ValueError(f"invalid skill pack profile: {item}")
+            pack_ids = parts
+        key = tuple(pack_ids) if pack_ids is not None else None
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append((label, pack_ids))
+    if not selected:
+        raise ValueError("at least one skill pack profile is required")
     return selected
 
 
@@ -73,6 +108,15 @@ class TraceReplayReport:
     header: Dict[str, Any]
     variant: str = "coverage"
     steps: List[TraceReplayStep] = field(default_factory=list)
+    pack_profile: str = RECORDED_PACK_PROFILE
+    skill_packs: Optional[List[str]] = None
+
+    def used_skill_packs(self) -> List[str]:
+        if self.skill_packs is not None:
+            return [str(item) for item in self.skill_packs]
+        return [
+            str(item) for item in (self.header.get("skill_packs", []) or [])
+        ]
 
     def summary(self) -> Dict[str, Any]:
         decisions = len(self.steps)
@@ -83,14 +127,17 @@ class TraceReplayReport:
             if step.error
         ]
         coverage = self.steps[-1].coverage_percent if self.steps else 0.0
+        recorded_packs = [
+            str(item) for item in (self.header.get("skill_packs", []) or [])
+        ]
         return {
             "trace": self.trace,
             "variant": self.variant,
+            "pack_profile": self.pack_profile,
             "target": str(self.header.get("target", "")),
             "goal": str(self.header.get("goal", "")),
-            "skill_packs": [
-                str(item) for item in (self.header.get("skill_packs", []) or [])
-            ],
+            "skill_packs": self.used_skill_packs(),
+            "recorded_skill_packs": recorded_packs,
             "decisions": decisions,
             "matches": matches,
             "mismatches": decisions - matches,
@@ -116,12 +163,22 @@ class TraceReplayReport:
             f"- **Trace:** `{self.trace}`",
             f"- **Target:** `{summary['target']}`",
             f"- **Goal:** `{summary['goal']}`",
-            f"- **Skill packs:** {', '.join(summary['skill_packs']) or '(none)'}",
             f"- **Variant:** `{self.variant}`",
-            "",
-            "| Iteration | Recorded | Replayed | Match | Coverage | Result |",
-            "|---|---|---|---|---|---|",
+            f"- **Pack profile:** `{self.pack_profile}`",
+            f"- **Skill packs:** {', '.join(summary['skill_packs']) or '(none)'}",
         ]
+        if summary["skill_packs"] != summary["recorded_skill_packs"]:
+            lines.append(
+                "- **Recorded skill packs:** "
+                f"{', '.join(summary['recorded_skill_packs']) or '(none)'}"
+            )
+        lines.extend(
+            [
+                "",
+                "| Iteration | Recorded | Replayed | Match | Coverage | Result |",
+                "|---|---|---|---|---|---|",
+            ]
+        )
         for step in self.steps:
             recorded = f"`{step.recorded_action}`" if step.recorded_action else "(none)"
             planned = f"`{step.planned_action}`" if step.planned_action else "(none)"
@@ -194,7 +251,7 @@ class TraceVariantReport:
                 str(item) for item in (header.get("skill_packs", []) or [])
             ],
             "variants": [
-                self.reports[name].summary()
+                {"label": name, **self.reports[name].summary()}
                 for name in self.variants
                 if name in self.reports
             ],
@@ -206,7 +263,7 @@ class TraceVariantReport:
             "header": dict(self.header),
             "summary": self.summary(),
             "variants": [
-                self.reports[name].to_dict()
+                {"label": name, **self.reports[name].to_dict()}
                 for name in self.variants
                 if name in self.reports
             ],
@@ -220,7 +277,8 @@ class TraceVariantReport:
             f"- **Trace:** `{self.trace}`",
             f"- **Target:** `{summary['target']}`",
             f"- **Goal:** `{summary['goal']}`",
-            f"- **Skill packs:** {', '.join(summary['skill_packs']) or '(none)'}",
+            "- **Recorded skill packs:** "
+            f"{', '.join(summary['skill_packs']) or '(none)'}",
             f"- **Variants:** {', '.join(self.variants)}",
             "",
         ]
@@ -266,10 +324,24 @@ class TraceVariantReport:
         )
         for row in summary["variants"]:
             lines.append(
-                f"| `{row['variant']}` | {row['decisions']} | {row['matches']} | "
+                f"| `{row['label']}` | {row['decisions']} | {row['matches']} | "
                 f"{row['mismatches']} | {row['match_rate']:.0f}% | "
                 f"{row['coverage_percent']:.0f}% | "
                 f"{'yes' if row['terminal'] else 'no'} |"
+            )
+        lines.extend(
+            [
+                "",
+                "## Run Configuration",
+                "",
+                "| Run | Planner | Skill packs |",
+                "|---|---|---|",
+            ]
+        )
+        for row in summary["variants"]:
+            lines.append(
+                f"| `{row['label']}` | `{row['variant']}` | "
+                f"{', '.join(row['skill_packs']) or '(none)'} |"
             )
         lines.extend(
             [
@@ -287,7 +359,7 @@ class TraceVariantReport:
             ) or "(none)"
             lines.append(f"| `{name}` | {sequence} |")
         errors_by_variant = [
-            (row["variant"], row["errors"])
+            (row["label"], row["errors"])
             for row in summary["variants"]
             if row["errors"]
         ]
@@ -317,25 +389,87 @@ class TraceBenchmarkRunner:
     def __init__(self) -> None:
         self._registries: Dict[tuple, tuple] = {}
 
-    def _planner(self, header: Dict[str, Any]):
-        packs = tuple(
-            str(item) for item in (header.get("skill_packs", []) or []) if str(item)
-        )
-        key = packs or ("core",)
+    def _planner(
+        self,
+        header: Dict[str, Any],
+        packs: Optional[List[str]] = None,
+    ):
+        if packs is None:
+            requested = [
+                str(item)
+                for item in (header.get("skill_packs", []) or [])
+                if str(item)
+            ]
+            key = tuple(requested) or ("core",)
+        else:
+            requested = [str(item) for item in packs]
+            key = ("override",) + tuple(requested)
         cached = self._registries.get(key)
         if cached is not None:
             return cached
         base = ActionRegistry()
         pack_registry = SkillPackRegistry(base)
-        resolved = pack_registry.resolve(list(key))
+        resolved = pack_registry.resolve(requested)
         registry = ActionRegistry(base.all() + pack_registry.actions_for(resolved))
         cards = pack_registry.cards_for(resolved)
         planner = Planner(registry, cards=cards)
-        self._registries[key] = (planner, registry)
-        return planner, registry
+        self._registries[key] = (planner, registry, resolved)
+        return planner, registry, resolved
+
+    @staticmethod
+    def _single_profile(
+        packs: Any,
+    ) -> Tuple[str, Optional[List[str]]]:
+        if packs is None:
+            return RECORDED_PACK_PROFILE, None
+        if isinstance(packs, str):
+            profiles = normalize_pack_profiles(packs)
+            if len(profiles) != 1:
+                raise ValueError(
+                    "replay() accepts exactly one skill pack profile; "
+                    "use replay_variants() to compare pack profiles"
+                )
+            return profiles[0]
+        pack_ids = [str(item).strip().lower() for item in packs]
+        if pack_ids == [RECORDED_PACK_PROFILE]:
+            return RECORDED_PACK_PROFILE, None
+        if not pack_ids or any(not item for item in pack_ids):
+            raise ValueError("invalid skill pack profile")
+        return "+".join(pack_ids), pack_ids
+
+    def _replay_report(
+        self,
+        data: TraceData,
+        variant: str,
+        profile_label: str,
+        pack_ids: Optional[List[str]],
+    ) -> TraceReplayReport:
+        planner, registry, resolved = self._planner(data.header, pack_ids)
+        steps = [
+            self._replay_decision(
+                planner,
+                registry,
+                data,
+                decision,
+                index,
+                variant,
+            )
+            for index, decision in enumerate(data.decisions, start=1)
+        ]
+        return TraceReplayReport(
+            trace=str(data.path),
+            header=dict(data.header),
+            variant=variant,
+            steps=steps,
+            pack_profile=profile_label,
+            skill_packs=list(resolved),
+        )
 
     def replay(
-        self, path: Any, variant: str = "coverage"
+        self,
+        path: Any,
+        variant: str = "coverage",
+        packs: Any = None,
     ) -> TraceReplayReport:
         selected = normalize_variants(variant)
         if len(selected) != 1:
@@ -343,38 +477,37 @@ class TraceBenchmarkRunner:
                 "replay() accepts exactly one variant; "
                 "use replay_variants() to compare variants"
             )
-        name = selected[0]
-        return self.replay_variants(path, [name]).reports[name]
+        profile_label, pack_ids = self._single_profile(packs)
+        data = load_trace(path)
+        return self._replay_report(data, selected[0], profile_label, pack_ids)
 
     def replay_variants(
-        self, path: Any, variants: Any = None
+        self,
+        path: Any,
+        variants: Any = None,
+        packs: Any = None,
     ) -> TraceVariantReport:
-        selected = normalize_variants(variants)
+        selected_variants = normalize_variants(variants)
+        profiles = normalize_pack_profiles(packs)
         data = load_trace(path)
-        planner, registry = self._planner(data.header)
         reports: Dict[str, TraceReplayReport] = {}
-        for variant in selected:
-            steps = [
-                self._replay_decision(
-                    planner,
-                    registry,
-                    data,
-                    decision,
-                    index,
-                    variant,
+        labels: List[str] = []
+        for variant in selected_variants:
+            for profile_label, pack_ids in profiles:
+                if len(profiles) == 1:
+                    label = variant
+                elif len(selected_variants) == 1:
+                    label = profile_label
+                else:
+                    label = f"{variant}@{profile_label}"
+                reports[label] = self._replay_report(
+                    data, variant, profile_label, pack_ids
                 )
-                for index, decision in enumerate(data.decisions, start=1)
-            ]
-            reports[variant] = TraceReplayReport(
-                trace=str(data.path),
-                header=dict(data.header),
-                variant=variant,
-                steps=steps,
-            )
+                labels.append(label)
         return TraceVariantReport(
             trace=str(data.path),
             header=dict(data.header),
-            variants=list(selected),
+            variants=labels,
             reports=reports,
         )
 

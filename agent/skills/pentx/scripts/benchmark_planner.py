@@ -15,6 +15,7 @@ from benchmark import BenchmarkRunner, default_scenarios
 from trace_benchmark import (
     TRACE_VARIANTS,
     TraceBenchmarkRunner,
+    normalize_pack_profiles,
     normalize_variants,
 )
 
@@ -43,18 +44,38 @@ def main() -> int:
             f"{','.join(TRACE_VARIANTS)} (default: coverage)"
         ),
     )
+    parser.add_argument(
+        "--packs",
+        help=(
+            "Compare skill-pack profiles on a recorded trace: comma-separated "
+            "recorded, all, pack names or + combinations "
+            "(e.g. recorded,core,web,core+web)"
+        ),
+    )
     args = parser.parse_args()
     if args.variants and not args.trace:
         print("--variants requires --trace", file=sys.stderr)
         return 2
+    if args.packs and not args.trace:
+        print("--packs requires --trace", file=sys.stderr)
+        return 2
     if args.trace:
         try:
             variants = normalize_variants(args.variants or ["coverage"])
+            profiles = normalize_pack_profiles(args.packs)
             runner = TraceBenchmarkRunner()
-            if len(variants) == 1:
-                report = runner.replay(args.trace, variant=variants[0])
+            if len(variants) == 1 and len(profiles) == 1:
+                report = runner.replay(
+                    args.trace,
+                    variant=variants[0],
+                    packs=args.packs,
+                )
             else:
-                report = runner.replay_variants(args.trace, variants)
+                report = runner.replay_variants(
+                    args.trace,
+                    variants,
+                    packs=args.packs,
+                )
         except (OSError, ValueError) as exc:
             print(f"trace replay failed: {exc}", file=sys.stderr)
             return 2

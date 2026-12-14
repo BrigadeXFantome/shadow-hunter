@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from action_registry import ActionRegistry
+from action_registry import ActionRegistry, ActionSpec
 from technique_card import TechniqueCard, catalog_for_registry
 
 
@@ -67,9 +67,9 @@ _WEB_CARDS = (
         "web.http_surface",
         "HTTP surface review",
         "web",
-        2,
-        "scan.discovery",
-        "SCAN",
+        3,
+        "web.http_surface",
+        "VALIDATE",
         signals=("web",),
         skills=("web", "http"),
         priority=96,
@@ -78,8 +78,8 @@ _WEB_CARDS = (
         "web.tls_posture",
         "TLS and transport posture",
         "web",
-        2,
-        "scan.discovery",
+        3,
+        "web.tls_posture",
         "SCAN",
         signals=("tls",),
         skills=("web", "tls"),
@@ -90,7 +90,7 @@ _WEB_CARDS = (
         "Authentication flow validation",
         "web",
         3,
-        "vuln.assess",
+        "web.auth_flow",
         "VALIDATE",
         signals=("auth",),
         skills=("web", "authentication"),
@@ -103,8 +103,8 @@ _API_CARDS = (
         "api.schema",
         "API schema and endpoint discovery",
         "api",
-        2,
-        "scan.discovery",
+        1,
+        "api.schema",
         "SCAN",
         signals=("api",),
         skills=("api", "enumeration"),
@@ -115,7 +115,7 @@ _API_CARDS = (
         "API authorization validation",
         "api",
         3,
-        "vuln.assess",
+        "api.authz",
         "VALIDATE",
         signals=("api",),
         skills=("api", "authorization"),
@@ -129,7 +129,7 @@ _CLOUD_CARDS = (
         "Cloud provider and metadata exposure",
         "cloud",
         1,
-        "recon.surface",
+        "cloud.metadata",
         "SCAN",
         signals=("tech:aws", "tech:azure", "tech:gcp"),
         skills=("cloud", "recon"),
@@ -140,7 +140,7 @@ _CLOUD_CARDS = (
         "Cloud storage exposure",
         "cloud",
         2,
-        "scan.discovery",
+        "cloud.storage",
         "SCAN",
         signals=("tech:aws", "tech:azure", "tech:gcp"),
         skills=("cloud", "storage"),
@@ -154,22 +154,22 @@ _INFRA_CARDS = (
         "Remote access service review",
         "infrastructure",
         2,
-        "scan.discovery",
+        "infra.remote_access",
         "SCAN",
         signals=("port:22", "port:445", "port:3389", "port:5985"),
         skills=("infrastructure", "remote-access"),
-        priority=87,
+        priority=94,
     ),
     _card(
         "infra.network_services",
         "Network service inventory",
         "infrastructure",
         2,
-        "scan.discovery",
+        "infra.network_services",
         "SCAN",
         signals=("service:ssh", "service:smb", "service:rdp", "service:winrm"),
         skills=("infrastructure", "services"),
-        priority=85,
+        priority=95,
     ),
 )
 
@@ -189,28 +189,28 @@ def built_in_packs(registry: Optional[ActionRegistry] = None) -> Tuple[SkillPack
         SkillPack(
             pack_id="web",
             name="Web application",
-            description="HTTP surface, TLS and authentication technique cards",
+            description="Executable HTTP surface, TLS and authentication techniques",
             cards=_WEB_CARDS,
             tags=("web",),
         ),
         SkillPack(
             pack_id="api",
             name="API",
-            description="API schema, endpoint and authorization technique cards",
+            description="Executable API schema, endpoint and authorization techniques",
             cards=_API_CARDS,
             tags=("api",),
         ),
         SkillPack(
             pack_id="cloud",
             name="Cloud",
-            description="Cloud provider, metadata and storage technique cards",
+            description="Executable cloud provider, metadata and storage techniques",
             cards=_CLOUD_CARDS,
             tags=("cloud",),
         ),
         SkillPack(
             pack_id="infrastructure",
             name="Infrastructure",
-            description="Remote access and network service technique cards",
+            description="Executable remote access and network service techniques",
             cards=_INFRA_CARDS,
             tags=("infrastructure",),
         ),
@@ -281,11 +281,34 @@ class SkillPackRegistry:
             for card in pack.cards:
                 if card.technique_id in seen:
                     continue
-                if card.action_id not in self.registry:
-                    continue
                 seen.add(card.technique_id)
                 cards.append(card)
         return cards
+
+    def actions_for(
+        self,
+        pack_ids: Optional[Iterable[Any]] = None,
+    ) -> List[ActionSpec]:
+        actions: Dict[str, ActionSpec] = {}
+        for pack_id in self.resolve(pack_ids):
+            pack = self._packs[pack_id]
+            for card in pack.cards:
+                action_id = card.action_id
+                if action_id in self.registry or action_id in actions:
+                    continue
+                actions[action_id] = ActionSpec(
+                    action_id=action_id,
+                    phase=int(card.phase),
+                    risk_action=card.risk_action,
+                    description=card.name,
+                    terminal=bool(card.terminal),
+                    requires_confirmed=bool(card.requires_confirmed),
+                    metadata={
+                        "technique_id": card.technique_id,
+                        "skill_pack": pack_id,
+                    },
+                )
+        return list(actions.values())
 
     def describe(self) -> List[Dict[str, Any]]:
         return [self._packs[pack_id].to_dict() for pack_id in self.ids()]

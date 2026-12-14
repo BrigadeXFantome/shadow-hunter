@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from action_registry import ActionRegistry, ActionSpec
 from skill_pack import SkillPack, SkillPackRegistry
-from technique_card import TechniqueCard
 
 
 class SkillPackTests(unittest.TestCase):
@@ -77,27 +76,18 @@ class SkillPackTests(unittest.TestCase):
 
         self.assertEqual(packs.resolve([]), ["special"])
 
-    def test_cards_for_skips_actions_missing_from_registry(self):
-        registry = ActionRegistry(
-            [ActionSpec("custom.action", 1, "SCAN", "Custom action")]
-        )
-        missing = TechniqueCard(
-            technique_id="missing.card",
-            name="Missing action",
-            domain="custom",
-            phase=1,
-            action_id="missing.action",
-            risk_action="SCAN",
-        )
-        packs = SkillPackRegistry(
-            registry,
-            [
-                SkillPack("core", "Core", "Empty core"),
-                SkillPack("web", "Web", "Missing action", cards=(missing,)),
-            ],
-        )
+    def test_actions_for_exposes_dedicated_pack_actions(self):
+        actions = {
+            action.action_id: action
+            for action in self.packs.actions_for(["web"])
+        }
 
-        self.assertEqual(packs.cards_for(["web"]), [])
+        self.assertEqual(
+            set(actions),
+            {"web.http_surface", "web.tls_posture", "web.auth_flow"},
+        )
+        self.assertEqual(actions["web.http_surface"].phase, 3)
+        self.assertNotIn("recon.surface", actions)
 
     def test_describe_exposes_default_and_techniques(self):
         rows = self.packs.describe()

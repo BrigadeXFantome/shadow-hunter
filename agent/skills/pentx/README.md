@@ -172,8 +172,10 @@ action is routed to the human instead of being silently refused.
 
 ### 4. Skill Packs
 
-The `core` pack is always active. Additional packs add technique cards that are
-filtered by the inferred target profile and recorded in the coverage matrix.
+The `core` pack is always active. Additional packs register executable
+technique actions that are filtered by the inferred target profile. When a pack
+action is applicable, the generic core phase skips overlapping checks to avoid
+duplicate probes; every technique remains visible in the coverage matrix.
 
 ```bash
 python3 pentx.py https://target.com --skill-pack web
@@ -182,8 +184,16 @@ python3 pentx.py https://target.com --skill-pack all
 python3 pentx.py --list-skill-packs
 ```
 
-Available packs: `web`, `api`, `cloud`, `infrastructure`, and `all`. Active
-packs are persisted in the mission state and shown in `summary.md`.
+Available packs:
+
+| Pack | Executable techniques |
+|---|---|
+| `web` | HTTP surface, TLS posture, authentication flow |
+| `api` | API schema discovery, API authorization |
+| `cloud` | Cloud metadata, cloud storage exposure |
+| `infrastructure` | Network services, remote access |
+
+Active packs are persisted in the mission state and shown in `summary.md`.
 
 ### 5. Legacy Single-Phase Mode
 

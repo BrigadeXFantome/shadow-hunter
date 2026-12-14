@@ -25,6 +25,11 @@ from urllib.parse import urlparse, quote
 from pentx_common import run_cmd, FindingsStore, http_request, port_scan, dir_brute
 from run_context import ensure_context
 
+DEFAULT_PORT_RANGE = (
+    "80,443,8080,8443,3000,5000,22,21,23,110,995,143,993,587,465,"
+    "3389,5900,6379,27017,1433,3306,5432"
+)
+
 def have(tool):
     out, _, _ = run_cmd(f"command -v {tool}")
     return bool(out.strip())
@@ -267,7 +272,8 @@ def correlate_services(store, phase1_live, host):
             f["status"] = "Confirmed"  # two sources agree = confirmed
 
 # ── Main phase runner ──
-def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
+def run(target, out_dir=".", base_url=None, phase1_live=None, context=None,
+        skip_nmap=False):
     context = ensure_context(
         context, target=target, out_dir=out_dir, base_url=base_url, phase=2
     )
@@ -289,9 +295,9 @@ def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
     )
     print(f"[Phase 2] Scan — host={host}")
 
-    port_range = "80,443,8080,8443,3000,5000,22,21,23,110,995,143,993,587,465,3389,5900,6379,27017,1433,3306,5432"
-    xml_path = nmap_scan(host, port_range, d)
-    parse_nmap(xml_path, store)
+    if not skip_nmap:
+        xml_path = nmap_scan(host, DEFAULT_PORT_RANGE, d)
+        parse_nmap(xml_path, store)
 
     ffuf_scan(base_url, d, store, profile=profile)
     nikto_scan(base_url, d)

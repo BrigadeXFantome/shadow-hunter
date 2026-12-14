@@ -14,6 +14,7 @@ from action_registry import ActionRegistry, ActionSpec
 from approval_api import ApprovalApiServer
 from approval_client import ApprovalApiClient
 from approvals import ApprovalLedger
+from coverage_matrix import CoverageEntry, CoverageMatrix
 from mission import MissionController, MissionState
 from planner import Planner
 from risk_engine import RiskManager
@@ -45,6 +46,14 @@ class FakeExecutor:
         self.target = target
         self.rows = []
         self.calls = []
+        self.technique_actions = set()
+        self.registry = None
+
+    def set_registry(self, registry):
+        self.registry = registry
+
+    def set_technique_actions(self, action_ids):
+        self.technique_actions = set(action_ids or ())
 
     def findings(self):
         return list(self.rows)
@@ -223,11 +232,14 @@ class MissionTests(unittest.TestCase):
             [
                 "recon.surface",
                 "scan.discovery",
+                "web.http_surface",
+                "web.tls_posture",
                 "vuln.assess",
                 "exploit.validate",
                 "report.generate",
             ],
         )
+        self.assertIsNotNone(controller.registry.get("web.http_surface"))
         coverage = {
             item["technique_id"]: item
             for item in json.loads(controller.coverage_path.read_text())["entries"]
@@ -241,6 +253,44 @@ class MissionTests(unittest.TestCase):
         summary = (controller.mission_dir / "summary.md").read_text()
         self.assertIn("Skill packs:", summary)
         self.assertIn("core, web", summary)
+
+    def test_blocked_pack_action_does_not_suppress_core_checks(self):
+        controller = self.controller(planner=None, skill_packs=["web"])
+        coverage = CoverageMatrix(
+            entries={
+                "web.http_surface": CoverageEntry(
+                    "web.http_surface",
+                    "web",
+                    "web.http_surface",
+                    status="blocked",
+                )
+            }
+        )
+
+        controller.coverage = coverage
+        controller._refresh_technique_actions()
+        self.assertNotIn("web.http_surface", controller.executor.technique_actions)
+
+        coverage.entries["web.http_surface"].status = "uncovered"
+        controller._refresh_technique_actions()
+        self.assertIn("web.http_surface", controller.executor.technique_actions)
+
+    def test_all_skill_packs_register_executable_actions(self):
+        controller = self.controller(planner=None, skill_packs=["all"])
+
+        self.assertIsNone(ActionRegistry().get("web.http_surface"))
+        for action_id in (
+            "web.http_surface",
+            "web.tls_posture",
+            "web.auth_flow",
+            "api.schema",
+            "api.authz",
+            "cloud.metadata",
+            "cloud.storage",
+            "infra.remote_access",
+            "infra.network_services",
+        ):
+            self.assertIsNotNone(controller.registry.get(action_id))
 
     def test_autonomy_full_runs_without_plan_approval(self):
         controller = self.controller(approve_plan=None, autonomy="full")

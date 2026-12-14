@@ -150,6 +150,8 @@ class TechniqueCard:
         if text == "cdn":
             return bool(getattr(profile, "cdn", []))
         if text == "tls":
+            if str(getattr(profile, "scheme", "")).lower() == "https":
+                return True
             services = list(getattr(profile, "services", []) or [])
             return any(
                 bool(getattr(item, "tls", False))

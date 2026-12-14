@@ -318,8 +318,8 @@ class MissionController:
                 gate=gate,
                 safe_mode=safe_mode,
             )
-        self.registry = registry or ActionRegistry()
-        self.skill_pack_registry = SkillPackRegistry(self.registry)
+        self.base_registry = registry or ActionRegistry()
+        self.skill_pack_registry = SkillPackRegistry(self.base_registry)
         if isinstance(skill_packs, str):
             requested_packs = [skill_packs]
         else:
@@ -332,6 +332,8 @@ class MissionController:
         self.skill_packs = self.skill_pack_registry.resolve(
             requested_packs or None
         )
+        self._pack_actions: Dict[str, ActionSpec] = {}
+        self._rebuild_registry()
         self._planner_provided = planner is not None
         if planner is not None:
             self.planner = planner
@@ -403,6 +405,7 @@ class MissionController:
         self.profile_path = self.mission_dir / "target-profile.json"
         self.coverage_path = self.mission_dir / "coverage.json"
         self._started_monotonic: Optional[float] = None
+        self._refresh_technique_actions()
 
     def _open_or_create_session(
         self,
@@ -454,13 +457,42 @@ class MissionController:
         dirs = [self.out_dir / PHASE_DIRECTORIES[phase] for phase in (1, 2, 3, 4)]
         return FindingsStore.merge_dirs(dirs)
 
+    def _rebuild_registry(self) -> None:
+        specs = self.skill_pack_registry.actions_for(self.skill_packs)
+        self._pack_actions = {spec.action_id: spec for spec in specs}
+        self.registry = ActionRegistry(
+            self.base_registry.all() + list(self._pack_actions.values())
+        )
+
     def _apply_skill_packs(self, pack_ids: Iterable[str]) -> None:
         self.skill_packs = self.skill_pack_registry.resolve(pack_ids)
+        self._rebuild_registry()
         self.cards = tuple(
             self.skill_pack_registry.cards_for(self.skill_packs)
         )
         if not self._planner_provided:
             self.planner = Planner(self.registry, cards=self.cards)
+        if hasattr(self.executor, "set_registry"):
+            self.executor.set_registry(self.registry)
+        self._refresh_technique_actions()
+
+    def _refresh_technique_actions(self) -> None:
+        if not hasattr(self.executor, "set_technique_actions"):
+            return
+        if not self._pack_actions:
+            self.executor.set_technique_actions(())
+            return
+        actionable = set()
+        if self.coverage is not None:
+            for entry in self.coverage.entries.values():
+                if (
+                    entry.action_id in self._pack_actions
+                    and entry.status not in ("not_applicable", "blocked")
+                ):
+                    actionable.add(entry.action_id)
+        else:
+            actionable = set(self._pack_actions)
+        self.executor.set_technique_actions(actionable)
 
     def _load_state(self) -> MissionState:
         if not self.fresh and self.resume and self.state_path.exists():
@@ -1069,6 +1101,7 @@ class MissionController:
                 break
 
             findings = self._observe(state)
+            self._refresh_technique_actions()
             spec = self.planner.next_action(
                 state,
                 findings,

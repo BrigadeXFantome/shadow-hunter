@@ -78,7 +78,8 @@ def whois_lookup(host):
     return {"host": host, "method": "socket", "note": "whois tool not installed; use nmap/dns records instead"}
 
 # ── Main phase runner ──
-def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False, context=None):
+def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
+        context=None, skip_cloud_metadata=False, skip_api_discovery=False):
     context = ensure_context(
         context, target=target, out_dir=out_dir, base_url=base_url, phase=1
     )
@@ -153,16 +154,18 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False, co
     enhanced_httpx_probes(d, assets, base_url)
 
     # ── Cloud service enumeration & metadata ──
-    print("  1c. Cloud service enumeration & metadata...")
-    cloud_metadata(d, assets, base_url)
+    if not skip_cloud_metadata:
+        print("  1c. Cloud service enumeration & metadata...")
+        cloud_metadata(d, assets, base_url)
 
     # ── Historical data mining (Wayback, GitHub, etc.) ──
     print("  1d. Historical data mining...")
     historical_mining(d, domain, assets, base_url)
 
     # ── API endpoint discovery via JS analysis ──
-    print("  1e. API endpoint discovery via JS analysis...")
-    api_discovery(d, base_url, assets)
+    if not skip_api_discovery:
+        print("  1e. API endpoint discovery via JS analysis...")
+        api_discovery(d, base_url, assets)
 
     # ── 1e-r. REA deep JavaScript/bundle reverse engineering ──
     print("  1e-r. REA deep JavaScript bundle analysis...")

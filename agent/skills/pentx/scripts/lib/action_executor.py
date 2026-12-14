@@ -85,6 +85,7 @@ class ActionExecutor:
         skip_nmap: bool = False,
         skip_nuclei: bool = False,
         no_rea: bool = False,
+        technique_actions: Optional[Any] = None,
     ):
         self.target = target
         self.out_dir = Path(out_dir)
@@ -98,6 +99,17 @@ class ActionExecutor:
         self.skip_nmap = bool(skip_nmap or fast)
         self.skip_nuclei = bool(skip_nuclei or fast)
         self.no_rea = bool(no_rea)
+        self.set_technique_actions(technique_actions)
+
+    def set_registry(self, registry: ActionRegistry) -> None:
+        self.registry = registry
+
+    def set_technique_actions(self, action_ids: Any = None) -> None:
+        self.technique_actions = {
+            str(item).strip()
+            for item in (action_ids or [])
+            if str(item).strip()
+        }
 
     def findings(self) -> List[Dict[str, Any]]:
         dirs = [
@@ -128,6 +140,11 @@ class ActionExecutor:
                 return "exploitation disabled by --no-exploit"
             if self.safe_mode and not self._human_covers("EXPLOIT_OTHER"):
                 return "safe mode (no human authorization)"
+        if (
+            spec.action_id in {"infra.network_services", "infra.remote_access"}
+            and self.skip_nmap
+        ):
+            return "nmap scan skipped by flags"
         return ""
 
     def _human_covers(self, action: str) -> bool:
@@ -140,7 +157,29 @@ class ActionExecutor:
         except Exception:
             return False
 
+    def _skip_checks(self) -> set:
+        skipped = set()
+        if "web.http_surface" in self.technique_actions:
+            skipped.update({"security_headers", "weak_auth", "auth_bypass"})
+        if "web.tls_posture" in self.technique_actions:
+            skipped.add("tls")
+        if "web.auth_flow" in self.technique_actions:
+            skipped.update({"jwt", "token", "csrf"})
+        if "api.authz" in self.technique_actions:
+            skipped.update({"privilege", "graphql"})
+        return skipped
+
     def _run_phase(self, spec: ActionSpec):
+        from technique_actions import run_technique, supported_actions
+
+        if spec.action_id in supported_actions():
+            return run_technique(
+                spec.action_id,
+                self.target,
+                self.out_dir,
+                self.base_url,
+                self.context,
+            )
         if spec.action_id == "recon.surface":
             import phase_recon
 
@@ -150,6 +189,8 @@ class ActionExecutor:
                 base_url=self.base_url,
                 no_rea=self.no_rea,
                 context=self.context.for_phase(1),
+                skip_cloud_metadata="cloud.metadata" in self.technique_actions,
+                skip_api_discovery="api.schema" in self.technique_actions,
             )
         if spec.action_id == "scan.discovery":
             import phase_scan
@@ -161,6 +202,10 @@ class ActionExecutor:
                 base_url=self.base_url,
                 phase1_live=str(live_path) if live_path.exists() else None,
                 context=self.context.for_phase(2),
+                skip_nmap=(
+                    self.skip_nmap
+                    or "infra.network_services" in self.technique_actions
+                ),
             )
         if spec.action_id == "vuln.assess":
             import phase_vuln
@@ -170,6 +215,7 @@ class ActionExecutor:
                 out_dir=self.out_dir,
                 base_url=self.base_url,
                 context=self.context.for_phase(3),
+                skip_checks=self._skip_checks(),
             )
         if spec.action_id == "exploit.validate":
             import phase_exploit

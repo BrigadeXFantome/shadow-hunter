@@ -55,10 +55,11 @@ python3 pentx.py https://target.example.com --skill-pack web --skill-pack api
 python3 pentx.py --list-skill-packs
 ```
 
-Available packs are `web`, `api`, `cloud`, `infrastructure`, and `all`. The
-planner routes through technique cards, filters them by target profile, and
-records applicable, covered, blocked and not-applicable techniques in
-`mission/coverage.json`.
+Available packs are `web`, `api`, `cloud`, `infrastructure`, and `all`. Packs
+register executable technique actions; when an action is applicable, the
+generic core phase skips its overlapping checks to avoid duplicate probes. The
+planner routes through technique cards and records applicable, covered, blocked
+and not-applicable techniques in `mission/coverage.json`.
 
 Use `--super-audit --operator-scope <host|domain>` only when explicit operator
 scope must override inference. Third-party assets are quarantined.
@@ -362,6 +363,7 @@ output/
 - `scripts/lib/target_profile.py` — inferred target profile
 - `scripts/lib/technique_card.py` — technique cards and default catalogue
 - `scripts/lib/skill_pack.py` — selectable web/api/cloud/infrastructure packs
+- `scripts/lib/technique_actions.py` — executable pack technique handlers
 - `scripts/lib/coverage_matrix.py` — per-domain coverage and blockers
 - `scripts/lib/skill_router.py` — deterministic technique routing
 - `scripts/lib/benchmark.py` — offline linear-versus-coverage benchmark

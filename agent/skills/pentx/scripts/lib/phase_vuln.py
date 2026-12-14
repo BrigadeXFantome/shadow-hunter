@@ -646,7 +646,8 @@ def exploit_chain_validation(store, d):
     print(f"      -> {len(chains)} exploit chains validated")
 
 # ── Main ──
-def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
+def run(target, out_dir=".", base_url=None, phase1_live=None, context=None,
+        skip_checks=None):
     context = ensure_context(
         context, target=target, out_dir=out_dir, base_url=base_url, phase=3
     )
@@ -665,23 +666,33 @@ def run(target, out_dir=".", base_url=None, phase1_live=None, context=None):
     base_url = base_url or context.base_url or base
     print(f"[Phase 3] Vuln Assessment + PoC — {base_url}")
 
+    skipped = {str(item) for item in (skip_checks or ())}
     # pre-load existing findings to correlate (dedup via shared key)
     sqli_check(base_url, d, profile=profile)
     lfi_check(base_url, store)
     xss_check(base_url, store)
     ssrf_check(base_url, store)
-    security_headers(base_url, store)
-    tls_check(base_url, store)
-    _weak_auth_checks(base_url, store)
+    if "security_headers" not in skipped:
+        security_headers(base_url, store)
+    if "tls" not in skipped:
+        tls_check(base_url, store)
+    if "weak_auth" not in skipped:
+        _weak_auth_checks(base_url, store)
     # NEW: Offensive methodology checks
-    auth_bypass_checks(base_url, store, d)
-    privilege_escalation_checks(base_url, store)
+    if "auth_bypass" not in skipped:
+        auth_bypass_checks(base_url, store, d)
+    if "privilege" not in skipped:
+        privilege_escalation_checks(base_url, store)
     race_condition_checks(base_url, store, d)
-    jwt_analysis(base_url, store, d)
+    if "jwt" not in skipped:
+        jwt_analysis(base_url, store, d)
     business_logic_checks(base_url, store)
-    graphql_rpc_checks(base_url, store, d)
-    token_security_checks(base_url, store)
-    csrf_checks(base_url, store, d)
+    if "graphql" not in skipped:
+        graphql_rpc_checks(base_url, store, d)
+    if "token" not in skipped:
+        token_security_checks(base_url, store)
+    if "csrf" not in skipped:
+        csrf_checks(base_url, store, d)
 
     # ── 3-rea. Validate REA-discovered JS endpoints & sources ──
     print("  3-rea. REA endpoint validation...")

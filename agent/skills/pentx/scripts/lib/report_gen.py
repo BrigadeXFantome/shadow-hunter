@@ -4,15 +4,28 @@ report_gen.py — Phase 5: Consolidated VAPT Reporting
   - Merges findings across all phases (JSONL files in output/*/findings.jsonl)
   - Deduplicates by key, keeps highest severity / Confirmed status
   - Generates: output/report.md (technical), output/report.html (exec + tech),
-               output/exec-summary.md (leadership), output/poc-*-full.txt
+               output/exec-summary.md (leadership), output/findings.csv,
+               output/findings.sarif, output/poc-*-full.txt
   - Categorizes: Confirmed / Potential / Informational
 """
 
-import sys, json, glob, re, os
+import sys, json, glob, re, os, csv, io
 from pathlib import Path
 from datetime import datetime, timezone
 
 SEV_ORDER = {"Critical":0,"High":1,"Medium":2,"Low":3,"Info":4}
+SARIF_LEVEL = {
+    "Critical": "error",
+    "High": "error",
+    "Medium": "warning",
+    "Low": "note",
+    "Info": "note",
+}
+CSV_FIELDS = (
+    "key", "host", "port", "category", "name", "severity", "status",
+    "confidence", "capability", "cvss", "source_action", "phases",
+    "description", "remediation", "references", "evidence",
+)
 
 def load_all(findings_dirs):
     merged = {}
@@ -47,6 +60,148 @@ def _phase_of(d):
     for p in ["phase1","phase2","phase3","phase4"]:
         if p in s: return p
     return "?"
+
+def _sorted_findings(findings):
+    return sorted(
+        findings,
+        key=lambda f: (
+            SEV_ORDER.get(f.get("severity"), 9),
+            str(f.get("host", "")),
+            int(f.get("port", 0) or 0),
+            str(f.get("name", "")),
+        ),
+    )
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        return [str(item) for item in value if str(item)]
+    return [str(value)]
+
+
+def build_csv(findings):
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=CSV_FIELDS,
+        extrasaction="ignore",
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    for finding in _sorted_findings(findings):
+        writer.writerow({
+            "key": finding.get("key", ""),
+            "host": finding.get("host", ""),
+            "port": finding.get("port", ""),
+            "category": finding.get("category", ""),
+            "name": finding.get("name", ""),
+            "severity": finding.get("severity", ""),
+            "status": finding.get("status", ""),
+            "confidence": finding.get("confidence", ""),
+            "capability": finding.get("capability", ""),
+            "cvss": finding.get("cvss", 0),
+            "source_action": finding.get("source_action", ""),
+            "phases": ",".join(sorted(_as_list(finding.get("phases")))),
+            "description": finding.get("description", ""),
+            "remediation": finding.get("remediation", ""),
+            "references": " | ".join(_as_list(finding.get("references"))),
+            "evidence": json.dumps(
+                finding.get("evidence") or {},
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        })
+    return buffer.getvalue()
+
+
+def _sarif_rule_id(finding):
+    raw = "/".join(
+        part for part in (
+            str(finding.get("category", "")).strip(),
+            str(finding.get("name", "")).strip(),
+        )
+        if part
+    )
+    slug = re.sub(r"[^A-Za-z0-9._/-]+", "-", raw).strip("-/")
+    return f"pentx/{slug or 'finding'}"
+
+
+def build_sarif(findings, target=""):
+    rules = {}
+    results = []
+    for finding in _sorted_findings(findings):
+        rule_id = _sarif_rule_id(finding)
+        severity = str(finding.get("severity", "Info"))
+        if rule_id not in rules:
+            rule = {
+                "id": rule_id,
+                "name": str(finding.get("name") or finding.get("category") or "Finding"),
+                "shortDescription": {
+                    "text": str(
+                        finding.get("description")
+                        or finding.get("name")
+                        or "PentX finding"
+                    )
+                },
+                "properties": {
+                    "category": str(finding.get("category", "")),
+                },
+            }
+            links = [
+                item for item in _as_list(finding.get("references"))
+                if item.startswith(("http://", "https://"))
+            ]
+            if links:
+                rule["helpUri"] = links[0]
+            rules[rule_id] = rule
+        host = str(finding.get("host") or target or "target")
+        results.append({
+            "ruleId": rule_id,
+            "level": SARIF_LEVEL.get(severity, "note"),
+            "message": {
+                "text": str(
+                    finding.get("description")
+                    or f"{finding.get('name', 'Finding')} on {host}:{finding.get('port', 0)}"
+                )
+            },
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": host},
+                    "region": {"startLine": 1},
+                }
+            }],
+            "properties": {
+                "severity": severity,
+                "status": str(finding.get("status", "")),
+                "confidence": finding.get("confidence", 0.0),
+                "cvss": finding.get("cvss", 0),
+                "category": str(finding.get("category", "")),
+                "source_action": str(finding.get("source_action", "")),
+                "port": int(finding.get("port", 0) or 0),
+            },
+        })
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "pentx",
+                    "rules": list(rules.values()),
+                }
+            },
+            "results": results,
+            "properties": {
+                "target": str(target or ""),
+                "generatedAt": datetime.now(timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+            },
+        }],
+    }
+
 
 def severity_counts(findings):
     c={}
@@ -180,15 +335,14 @@ def build_exec_summary(findings, target):
     lines.append("3. Implement security headers, input validation, and egress filtering.\n")
     return "".join(lines)
 
-def run(out_dir="output"):
+def run(out_dir="output", target=""):
     out=Path(out_dir)
     dirs=sorted(glob.glob(str(out/"*")), key=os.path.getmtime)
     # only load phase* dirs
     phase_dirs=[d for d in dirs if Path(d).name.startswith("phase")]
     findings=load_all(phase_dirs)
     if not findings:
-        print("[!] No findings found. Run phases 1-4 first.")
-        return
+        print("[!] No findings found; generating an empty mission report.")
     # write full poc files
     poc_dir=out/"poc-full"; poc_dir.mkdir(parents=True,exist_ok=True)
     for f in findings:
@@ -201,9 +355,8 @@ def run(out_dir="output"):
                           f"--- REQUEST ---\n{f.get('poc_request','')}\n\n"
                           f"--- RESPONSE ---\n{f.get('poc_response','')[:5000]}\n")
 
-    md=build_markdown(findings, target="", out_dir=out)
-    # target from findings
-    tgt = findings[0]["host"] if findings else "target"
+    tgt = target or (findings[0]["host"] if findings else "target")
+    md=build_markdown(findings, target=tgt, out_dir=out)
     md = md.replace("— ", f"— {tgt} ")
     html=build_html(findings, tgt, out, md)
     Path(out/"report.md").write_text(md)
@@ -211,7 +364,12 @@ def run(out_dir="output"):
     Path(out/"exec-summary.md").write_text(build_exec_summary(findings, tgt))
     Path(out/"findings-merged.json").write_text(json.dumps(
         [{**f, "phases":list(f.get("phases",[]))} for f in findings], indent=2))
+    Path(out/"findings.csv").write_text(build_csv(findings))
+    Path(out/"findings.sarif").write_text(
+        json.dumps(build_sarif(findings, tgt), indent=2)
+    )
     print(f"[Phase 5] Report generated: {out/'report.html'}, {out/'report.md'}, {out/'exec-summary.md'}")
+    print(f"           Exports: {out/'findings.csv'}, {out/'findings.sarif'}")
     print(f"           Total findings: {len(findings)}  (Confirmed: {status_counts(findings).get('Confirmed',0)})")
 
 if __name__=="__main__":

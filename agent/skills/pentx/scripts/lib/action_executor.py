@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Unified phase/action executor for the pentx mission controller."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from action_registry import ActionRegistry, ActionSpec
+from execution_policy import (
+    AdaptiveDirective,
+    ExecutionMode,
+    ResistanceSignal,
+    is_irreversible,
+    reduce_profile,
+)
+from pentx_common import (
+    FindingsStore,
+    PHASE_DIRECTORIES,
+    clear_http_profile,
+    http_observation_recorder,
+    set_http_profile,
+)
+from risk_gate import ExecutionFeedback, GateBlocked
+
+
+@dataclass
+class ActionResult:
+    action_id: str
+    status: str
+    findings_before: int = 0
+    findings_after: int = 0
+    new_findings: int = 0
+    duration_ms: float = 0.0
+    error: Optional[str] = None
+    reason: str = ""
+    decision: Any = None
+    attempts: int = 1
+    mode: str = ""
+    impact_class: str = ""
+    resistance: Optional[Dict[str, Any]] = None
+    directive: Optional[Dict[str, Any]] = None
+
+    @property
+    def blocked(self) -> bool:
+        return self.status in ("blocked", "awaiting_approval", "halted")
+
+    def to_dict(self) -> Dict[str, Any]:
+        payload = {
+            "action_id": self.action_id,
+            "status": self.status,
+            "findings_before": self.findings_before,
+            "findings_after": self.findings_after,
+            "new_findings": self.new_findings,
+            "duration_ms": round(self.duration_ms, 3),
+            "error": self.error,
+            "reason": self.reason,
+            "attempts": self.attempts,
+            "mode": self.mode,
+            "impact_class": self.impact_class,
+            "resistance": self.resistance,
+            "directive": self.directive,
+        }
+        decision = getattr(self.decision, "to_dict", None)
+        if callable(decision):
+            payload["decision"] = decision()
+        return payload
+
+
+class ActionExecutor:
+    def __init__(
+        self,
+        target: str,
+        out_dir: Any,
+        base_url: str,
+        context: Any,
+        gate: Any = None,
+        registry: Optional[ActionRegistry] = None,
+        *,
+        safe_mode: bool = False,
+        no_exploit: bool = False,
+        fast: bool = False,
+        skip_nmap: bool = False,
+        skip_nuclei: bool = False,
+        no_rea: bool = False,
+        technique_actions: Optional[Any] = None,
+    ):
+        self.target = target
+        self.out_dir = Path(out_dir)
+        self.base_url = base_url
+        self.context = context
+        self.gate = gate
+        self.registry = registry or ActionRegistry()
+        self.safe_mode = bool(safe_mode)
+        self.no_exploit = bool(no_exploit)
+        self.fast = bool(fast)
+        self.skip_nmap = bool(skip_nmap or fast)
+        self.skip_nuclei = bool(skip_nuclei or fast)
+        self.no_rea = bool(no_rea)
+        self.set_technique_actions(technique_actions)
+
+    def set_registry(self, registry: ActionRegistry) -> None:
+        self.registry = registry
+
+    def set_technique_actions(self, action_ids: Any = None) -> None:
+        self.technique_actions = {
+            str(item).strip()
+            for item in (action_ids or [])
+            if str(item).strip()
+        }
+
+    def findings(self) -> List[Dict[str, Any]]:
+        dirs = [
+            self.out_dir / PHASE_DIRECTORIES[phase]
+            for phase in (1, 2, 3, 4)
+        ]
+        return FindingsStore.merge_dirs(dirs)
+
+    @staticmethod
+    def _keys(findings: List[Dict[str, Any]]) -> set:
+        return {str(item.get("key", "")) for item in findings if item.get("key")}
+
+    def _gate_action(self, spec: ActionSpec):
+        phase_context = self.context.for_phase(spec.phase)
+        return phase_context.authorize_phase(
+            spec.risk_action,
+            f"Phase {spec.phase}",
+            phase=spec.phase,
+        )
+
+    def _skip_reason(self, spec: ActionSpec) -> str:
+        if spec.action_id == "scan.discovery" and self.skip_nmap:
+            return "nmap scan skipped by flags"
+        if spec.action_id == "vuln.assess" and self.skip_nuclei:
+            return "vulnerability assessment skipped by flags"
+        if spec.action_id == "exploit.validate":
+            if self.no_exploit:
+                return "exploitation disabled by --no-exploit"
+            if self.safe_mode and not self._human_covers("EXPLOIT_OTHER"):
+                return "safe mode (no human authorization)"
+        if (
+            spec.action_id in {"infra.network_services", "infra.remote_access"}
+            and self.skip_nmap
+        ):
+            return "nmap scan skipped by flags"
+        return ""
+
+    def _human_covers(self, action: str) -> bool:
+        if self.gate is None:
+            return False
+        try:
+            return bool(
+                self.gate.human_covers(action, self.target, self.context.goal)
+            )
+        except Exception:
+            return False
+
+    def _skip_checks(self) -> set:
+        skipped = set()
+        if "web.http_surface" in self.technique_actions:
+            skipped.update({"security_headers", "weak_auth", "auth_bypass"})
+        if "web.tls_posture" in self.technique_actions:
+            skipped.add("tls")
+        if "web.auth_flow" in self.technique_actions:
+            skipped.update({"jwt", "token", "csrf"})
+        if "api.authz" in self.technique_actions:
+            skipped.update({"privilege", "graphql"})
+        return skipped
+
+    def _run_phase(self, spec: ActionSpec):
+        from technique_actions import run_technique, supported_actions
+
+        if spec.action_id in supported_actions():
+            return run_technique(
+                spec.action_id,
+                self.target,
+                self.out_dir,
+                self.base_url,
+                self.context,
+            )
+        if spec.action_id == "recon.surface":
+            import phase_recon
+
+            return phase_recon.run(
+                self.target,
+                out_dir=self.out_dir,
+                base_url=self.base_url,
+                no_rea=self.no_rea,
+                context=self.context.for_phase(1),
+                skip_cloud_metadata="cloud.metadata" in self.technique_actions,
+                skip_api_discovery="api.schema" in self.technique_actions,
+            )
+        if spec.action_id == "scan.discovery":
+            import phase_scan
+
+            live_path = self.out_dir / "phase1-recon" / "live.txt"
+            return phase_scan.run(
+                self.target,
+                out_dir=self.out_dir,
+                base_url=self.base_url,
+                phase1_live=str(live_path) if live_path.exists() else None,
+                context=self.context.for_phase(2),
+                skip_nmap=(
+                    self.skip_nmap
+                    or "infra.network_services" in self.technique_actions
+                ),
+            )
+        if spec.action_id == "vuln.assess":
+            import phase_vuln
+
+            return phase_vuln.run(
+                self.target,
+                out_dir=self.out_dir,
+                base_url=self.base_url,
+                context=self.context.for_phase(3),
+                skip_checks=self._skip_checks(),
+            )
+        if spec.action_id == "exploit.validate":
+            import phase_exploit
+
+            return phase_exploit.run(
+                self.target,
+                out_dir=self.out_dir,
+                base_url=self.base_url,
+                gate=self.gate,
+                goal=self.context.goal,
+                context=self.context.for_phase(4),
+            )
+        if spec.action_id == "report.generate":
+            import report_gen
+
+            return report_gen.run(out_dir=self.out_dir, target=self.target)
+        raise ValueError(f"unknown action: {spec.action_id}")
+
+    def execute(self, spec: ActionSpec) -> ActionResult:
+        before = self.findings()
+        before_keys = self._keys(before)
+        started = time.monotonic()
+
+        skip_reason = self._skip_reason(spec)
+        if skip_reason:
+            return ActionResult(
+                action_id=spec.action_id,
+                status="skipped",
+                findings_before=len(before),
+                findings_after=len(before),
+                reason=skip_reason,
+            )
+
+        auth = self._gate_action(spec)
+        if not auth.allowed:
+            status = "skipped" if auth.skipped else "blocked"
+            return ActionResult(
+                action_id=spec.action_id,
+                status=status,
+                findings_before=len(before),
+                findings_after=len(before),
+                reason=auth.reason or "gate blocked action",
+                decision=auth.decision,
+            )
+
+        directive = getattr(auth.decision, "directive", None)
+        if directive is None and auth.decision is not None:
+            directive = AdaptiveDirective(
+                mode=getattr(auth.decision, "mode", ExecutionMode.EXECUTE),
+                profile=getattr(auth.decision, "profile", None),
+                impact_class=getattr(auth.decision, "impact_class", None),
+                constraints={"apply_profile": True},
+            )
+        retry_budget = int(getattr(directive, "retry_budget", 0) or 0)
+        impact = getattr(directive, "impact_class", None)
+        if (
+            directive is not None
+            and getattr(directive, "profile", None) is not None
+            and spec.phase <= 4
+            and not is_irreversible(impact)
+        ):
+            retry_budget = max(1, retry_budget)
+        current = directive
+        error = None
+        signal = ResistanceSignal()
+        attempts = 0
+        had_reduction = False
+        last_detected = None
+        blocked_decision = None
+        for attempt in range(1 + max(0, retry_budget)):
+            attempts = attempt + 1
+            self.context.set_directive(current)
+            apply_profile = bool(
+                (getattr(current, "constraints", {}) or {}).get("apply_profile")
+            ) if current is not None else False
+            set_http_profile(
+                getattr(current, "profile", None) if apply_profile else None
+            )
+            recorder = http_observation_recorder()
+            try:
+                with recorder:
+                    self._run_phase(spec)
+                error = None
+            except GateBlocked as exc:
+                blocked_decision = exc.decision
+                error = None
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+            finally:
+                clear_http_profile()
+            signal = ResistanceSignal.from_http_observations(
+                recorder.rows,
+                error=error,
+            )
+            if signal.detected:
+                last_detected = signal
+            if blocked_decision is not None:
+                break
+            if signal.requires_reduction:
+                had_reduction = True
+            if error or not signal.requires_reduction:
+                break
+            if attempt >= retry_budget:
+                break
+            reduced = reduce_profile(getattr(current, "profile", None))
+            current = AdaptiveDirective(
+                mode=ExecutionMode.EXECUTE_ADAPTIVE,
+                profile=reduced,
+                impact_class=getattr(current, "impact_class", None),
+                constraints={
+                    "phase": spec.phase,
+                    "apply_profile": True,
+                    "max_attempts": 1,
+                    "dry_run": bool(getattr(reduced, "dry_run", False)),
+                },
+                retry_budget=0,
+                reasons=list(getattr(current, "reasons", []))
+                + ["retrying with a reduced profile after target resistance"],
+                operator_notice=(
+                    f"Resistance detected on {spec.action_id}; "
+                    "retry with reduced profile"
+                ),
+                resistance=signal,
+            )
+            print(
+                f"  [ADAPT] {spec.action_id}: resistance detected "
+                f"({', '.join(signal.notes) or 'signal'}); retrying with reduced profile"
+            )
+
+        duration_ms = (time.monotonic() - started) * 1000.0
+        after = self.findings()
+        if blocked_decision is not None:
+            return ActionResult(
+                action_id=spec.action_id,
+                status="blocked",
+                findings_before=len(before),
+                findings_after=len(after),
+                new_findings=0,
+                duration_ms=duration_ms,
+                reason="; ".join(blocked_decision.reasons[-3:]),
+                decision=blocked_decision,
+                attempts=attempts,
+                mode=getattr(
+                    getattr(blocked_decision, "mode", None), "value", ""
+                ),
+                impact_class=getattr(
+                    getattr(blocked_decision, "impact_class", None), "value", ""
+                ),
+                resistance=last_detected.to_dict() if last_detected else None,
+            )
+        after_keys = self._keys(after)
+        new_keys = after_keys - before_keys
+        status = "error" if error else ("resisted" if signal.requires_reduction else "completed")
+        if not error and had_reduction and not signal.requires_reduction:
+            status = "adapted"
+        reason = ""
+        if error:
+            reason = error
+        elif signal.notes:
+            reason = "; ".join(signal.notes)
+        if status == "adapted":
+            reason = "resistance handled with a reduced profile"
+
+        if self.gate is not None and auth.decision is not None:
+            feedback = ExecutionFeedback(
+                success=error is None,
+                latency_ms=duration_ms,
+                status_code=signal.status_codes[-1] if signal.status_codes else None,
+                waf_detected=signal.waf_detected,
+                error=error,
+            )
+            self.gate.record_feedback(auth.decision, feedback)
+
+        return ActionResult(
+            action_id=spec.action_id,
+            status=status,
+            findings_before=len(before),
+            findings_after=len(after),
+            new_findings=len(new_keys),
+            duration_ms=duration_ms,
+            error=error,
+            reason=reason,
+            decision=auth.decision,
+            attempts=attempts,
+            mode=getattr(getattr(current, "mode", None), "value", ""),
+            impact_class=getattr(getattr(current, "impact_class", None), "value", ""),
+            resistance=(
+                last_detected.to_dict()
+                if last_detected is not None
+                else (signal.to_dict() if signal.detected else None)
+            ),
+            directive=current.to_dict() if current is not None and hasattr(current, "to_dict") else None,
+        )

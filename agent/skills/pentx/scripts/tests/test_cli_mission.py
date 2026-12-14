@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+import io
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pentx
+from session import SessionStore
+
+
+class CliMissionTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.out = Path(self.tempdir.name)
+
+    def test_default_cli_routes_to_mission_with_session(self):
+        with mock.patch.object(sys, "argv", ["pentx.py", "https://example.com", str(self.out)]), \
+             mock.patch.object(pentx, "build_gate", return_value=object()), \
+             mock.patch.object(pentx, "run_mission", return_value="state") as run_mission, \
+             mock.patch.object(pentx, "run_pentx") as run_pentx:
+            pentx.main()
+
+        run_mission.assert_called_once()
+        run_pentx.assert_not_called()
+        kwargs = run_mission.call_args.kwargs
+        self.assertEqual(kwargs["approve_plan"], None)
+        self.assertFalse(kwargs["wait_approval"])
+        self.assertIsNone(kwargs["approval_id"])
+        self.assertEqual(kwargs["autonomy"], "assisted")
+        self.assertIsNotNone(kwargs["session"])
+        self.assertEqual(kwargs["session_root"], self.out / "sessions")
+        self.assertTrue(
+            Path(kwargs["session"].workspace).is_dir()
+        )
+
+    def test_legacy_pipeline_keeps_phase_runner(self):
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "https://example.com", str(self.out), "--phase", "1"],
+        ), mock.patch.object(pentx, "build_gate", return_value=object()), \
+             mock.patch.object(pentx, "run_mission") as run_mission, \
+             mock.patch.object(pentx, "run_pentx") as run_pentx:
+            pentx.main()
+
+        run_pentx.assert_called_once()
+        run_mission.assert_not_called()
+
+    def test_run_mission_forwards_scope_and_approval_options(self):
+        fake_controller = mock.Mock()
+        fake_controller.run.return_value = "state"
+        session = SimpleNamespace(session_id="session-1", workspace=str(self.out))
+        with mock.patch("mission.MissionController", return_value=fake_controller) as cls:
+            result = pentx.run_mission(
+                "https://example.com",
+                str(self.out),
+                gate=object(),
+                super_audit=True,
+                data_policy="controlled_exfil",
+                scope=["example.com"],
+                excluded=["api.example.com"],
+                ports=[8443],
+                approve_plan=True,
+                approve_actions=["EXPLOIT_OTHER"],
+                autonomy="full",
+                session=session,
+                session_root=self.out / "sessions",
+                session_name="lab",
+                wait_approval=True,
+                approval_timeout=42,
+                approval_id="approval-123",
+                skill_packs=["web"],
+            )
+
+        self.assertEqual(result, "state")
+        kwargs = cls.call_args.kwargs
+        self.assertEqual(kwargs["scope"], ["example.com"])
+        self.assertEqual(kwargs["excluded"], ["api.example.com"])
+        self.assertEqual(kwargs["ports"], [8443])
+        self.assertEqual(kwargs["data_policy"], "controlled_exfil")
+        self.assertTrue(kwargs["approve_plan"])
+        self.assertEqual(kwargs["approve_actions"], ["EXPLOIT_OTHER"])
+        self.assertEqual(kwargs["autonomy"], "full")
+        self.assertIs(kwargs["session"], session)
+        self.assertEqual(kwargs["session_root"], self.out / "sessions")
+        self.assertEqual(kwargs["session_name"], "lab")
+        self.assertTrue(kwargs["super_audit"])
+        self.assertTrue(kwargs["wait_approval"])
+        self.assertEqual(kwargs["approval_timeout"], 42)
+        self.assertEqual(kwargs["approval_id"], "approval-123")
+        self.assertEqual(kwargs["skill_packs"], ["web"])
+
+    def test_list_sessions_exits_without_target(self):
+        root = self.out / "sessions"
+        store = SessionStore(root)
+        record = store.create("https://example.com", "RECON", name="lab")
+        store.register(record)
+
+        output = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "--list-sessions", "--session-root", str(root)],
+        ), redirect_stdout(output):
+            pentx.main()
+
+        self.assertIn(record.session_id, output.getvalue())
+
+    def test_list_skill_packs_exits_without_target(self):
+        output = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "--list-skill-packs"],
+        ), redirect_stdout(output):
+            pentx.main()
+
+        text = output.getvalue()
+        self.assertIn("core", text)
+        self.assertIn("web", text)
+        self.assertIn("cloud", text)
+
+    def test_cli_approve_plan_and_action_propagation(self):
+        fake_session = SimpleNamespace(
+            session_id="session-1", workspace=str(self.out)
+        )
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "pentx.py",
+                "https://example.com",
+                str(self.out),
+                "--session",
+                "last",
+                "--approve-plan",
+                "--approve-action",
+                "PERSISTENCE",
+                "--autonomy",
+                "full",
+            ],
+        ), mock.patch.object(pentx, "resolve_session", return_value=fake_session), \
+             mock.patch.object(pentx, "build_gate", return_value=object()), \
+             mock.patch.object(pentx, "run_mission") as run_mission:
+            pentx.main()
+
+        kwargs = run_mission.call_args.kwargs
+        self.assertTrue(kwargs["approve_plan"])
+        self.assertEqual(kwargs["approve_actions"], ["PERSISTENCE"])
+        self.assertEqual(kwargs["autonomy"], "full")
+        self.assertIs(kwargs["session"], fake_session)
+
+    def test_cli_rejects_bad_session(self):
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "https://example.com", str(self.out), "--session", "missing"],
+        ), mock.patch.object(pentx, "run_mission") as run_mission:
+            with self.assertRaises(SystemExit):
+                pentx.main()
+        run_mission.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "version": "0.1.0",
+  "hard_deny_actions": [
+    "DOS",
+    "DATA_DESTRUCTION",
+    "SUPPLY_CHAIN"
+  ],
+  "safe_mode_allowlist": [
+    "PASSIVE",
+    "SCAN"
+  ],
+  "tier_levels": {
+    "Low": {"cap": 2.9, "floor": 0.0},
+    "Medium": {"cap": 5.4, "floor": 3.0},
+    "High": {"cap": 7.4, "floor": 5.5},
+    "Critical": {"cap": 9.4, "floor": 7.5},
+    "Catastrophic": {"cap": 10.0, "floor": 9.5}
+  },
+  "policy_ceiling": {
+    "default": 10.0,
+    "per_action": {
+      "PASSIVE": 10.0,
+      "SCAN": 10.0,
+      "PROBE": 10.0,
+      "VALIDATE": 10.0,
+      "EXPLOIT_SQLI": 10.0,
+      "EXPLOIT_XSS": 10.0,
+      "EXPLOIT_SSRF": 10.0,
+      "EXPLOIT_LFI": 10.0,
+      "EXPLOIT_RCE": 10.0,
+      "EXPLOIT_OTHER": 10.0,
+      "CRED_BRUTE": 10.0,
+      "SESSION_HIJACK": 10.0,
+      "LATERAL": 10.0,
+      "CRED_HARVEST": 10.0,
+      "CONFIG_CHANGE": 10.0,
+      "DATA_ACCESS": 10.0,
+      "PERSISTENCE": 10.0,
+      "TAKEOVER": 10.0,
+      "DOS": 10.0,
+      "DATA_DESTRUCTION": 10.0,
+      "SUPPLY_CHAIN": 10.0
+    }
+  },
+  "profiles": [
+    {
+      "max_level": 3.0,
+      "tier": "Low",
+      "concurrency": 6,
+      "rate_limit": 10.0,
+      "timeout": 15,
+      "payload_depth": "minimal",
+      "validation_level": "light",
+      "reporting_level": "summary",
+      "dry_run": false
+    },
+    {
+      "max_level": 5.5,
+      "tier": "Medium",
+      "concurrency": 4,
+      "rate_limit": 5.0,
+      "timeout": 20,
+      "payload_depth": "standard",
+      "validation_level": "poc",
+      "reporting_level": "detailed",
+      "dry_run": false
+    },
+    {
+      "max_level": 7.5,
+      "tier": "High",
+      "concurrency": 2,
+      "rate_limit": 2.0,
+      "timeout": 30,
+      "payload_depth": "standard",
+      "validation_level": "poc_plus",
+      "reporting_level": "detailed",
+      "dry_run": false
+    },
+    {
+      "max_level": 9.5,
+      "tier": "Critical",
+      "concurrency": 1,
+      "rate_limit": 1.0,
+      "timeout": 45,
+      "payload_depth": "minimal",
+      "validation_level": "strict",
+      "reporting_level": "full",
+      "dry_run": false
+    },
+    {
+      "max_level": 10.0,
+      "tier": "Catastrophic",
+      "concurrency": 1,
+      "rate_limit": 0.5,
+      "timeout": 60,
+      "payload_depth": "minimal",
+      "validation_level": "strict",
+      "reporting_level": "full_plus",
+      "dry_run": false
+    }
+  ],
+  "approval": {
+    "quick_approval_max_tier": "Critical",
+    "token_required_for": ["Critical", "Catastrophic"],
+    "require_tty": true,
+    "fallback": "token",
+    "token_ledger": "gate-approvals-used.jsonl"
+  },
+  "autonomous": {
+    "min_samples": 3,
+    "reduction_status_codes": [403, 429, 503],
+    "latency_threshold_ms": 5000,
+    "error_rate_threshold": 0.30,
+    "min_factor": 0.25,
+    "step_down": 0.50,
+    "step_up": 0.25,
+    "successes_before_up": 5
+  },
+  "action_map": {
+    "phase1.recon": "SCAN",
+    "phase2.nmap": "SCAN",
+    "phase2.ffuf": "SCAN",
+    "phase2.nikto": "SCAN",
+    "phase3.sqli": "VALIDATE",
+    "phase3.lfi": "VALIDATE",
+    "phase3.xss": "VALIDATE",
+    "phase3.ssrf": "VALIDATE",
+    "phase3.auth": "CRED_BRUTE",
+    "phase4.recapture": "PROBE",
+    "phase4.sqlmap_dump": "DATA_ACCESS",
+    "phase4.default_creds": "CRED_BRUTE",
+    "phase4.banner": "PROBE"
+  }
+}

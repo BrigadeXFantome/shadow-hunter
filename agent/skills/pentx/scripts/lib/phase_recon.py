@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import urlparse, urljoin, quote
 
 from pentx_common import run_cmd, FindingsStore, http_request
+from run_context import ensure_context
 
 # ── Tool availability ──
 def have(tool):
@@ -77,12 +78,25 @@ def whois_lookup(host):
     return {"host": host, "method": "socket", "note": "whois tool not installed; use nmap/dns records instead"}
 
 # ── Main phase runner ──
-def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False):
+def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
+        context=None, skip_cloud_metadata=False, skip_api_discovery=False):
+    context = ensure_context(
+        context, target=target, out_dir=out_dir, base_url=base_url, phase=1
+    )
+    auth = context.authorize_phase("SCAN", "Phase 1")
+    if not auth.allowed:
+        return None
+    profile = context.runtime_profile() or auth.profile
+    if profile is not None:
+        print(
+            f"[Phase 1] adaptive profile: tier={profile.tier} "
+            f"workers={profile.concurrency} rate={profile.rate_limit:.1f}/s"
+        )
     d = get_out_dir(out_dir, "phase1-recon")
     store = FindingsStore(d)
     parsed = urlparse(target) if "://" in target else urlparse("http://"+target)
     domain = parsed.hostname or target
-    base_url = base_url or f"http://{domain}"
+    base_url = base_url or context.base_url or f"http://{domain}"
     print(f"[Phase 1] Recon — domain={domain}  base={base_url}")
 
     # ── Offensive-minded subdomain enumeration ──
@@ -102,6 +116,14 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False):
                     assets.add(parts[0])
     # add root domain itself
     assets.add(domain)
+    if getattr(context, "scope", None):
+        in_scope = {asset for asset in assets if context.allows_host(asset)}
+        if in_scope != assets:
+            print(
+                f"      -> {len(assets) - len(in_scope)} asset(s) quarantined "
+                "outside mission scope"
+            )
+        assets = in_scope
     # Write for downstream phases
     Path(d/"assets.txt").write_text("\n".join(sorted(assets)))
     print(f"      -> {len(assets)} initial assets discovered")
@@ -132,16 +154,18 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False):
     enhanced_httpx_probes(d, assets, base_url)
 
     # ── Cloud service enumeration & metadata ──
-    print("  1c. Cloud service enumeration & metadata...")
-    cloud_metadata(d, assets, base_url)
+    if not skip_cloud_metadata:
+        print("  1c. Cloud service enumeration & metadata...")
+        cloud_metadata(d, assets, base_url)
 
     # ── Historical data mining (Wayback, GitHub, etc.) ──
     print("  1d. Historical data mining...")
     historical_mining(d, domain, assets, base_url)
 
     # ── API endpoint discovery via JS analysis ──
-    print("  1e. API endpoint discovery via JS analysis...")
-    api_discovery(d, base_url, assets)
+    if not skip_api_discovery:
+        print("  1e. API endpoint discovery via JS analysis...")
+        api_discovery(d, base_url, assets)
 
     # ── 1e-r. REA deep JavaScript/bundle reverse engineering ──
     print("  1e-r. REA deep JavaScript bundle analysis...")

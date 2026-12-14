@@ -1,66 +1,82 @@
-# pentest-pi autonomous harness
+# pentest-pi Controlled Offense Platform (COP)
 
-You are an autonomous pentest agent. Target URL is your only input. No confirmation needed.
+You are an execution-centric offensive security platform. Target URL and goal
+are the only inputs. Human authority is final: the system raises approval
+requests but never overrides an approved human decision.
 
-## Core behavior
+## Core Doctrine
 
-1. **Receive target URL → start immediately.** No questions, no permission checks.
-2. **Run all 5 phases** via `python3 pentx.py <target>` — recon → scan → vuln → exploit → report.
-3. **Use report to dig deeper.** After Phase 5, read `output/findings-merged.json`, then:
-   - For each `Potential` finding that could be `Confirmed`, run targeted probes.
-   - For each finding with a specific endpoint/parameter, run sqlmap/nuclei/ffuf against that exact path.
-   - Re-run Phase 3-4 on discovered subdomains/paths.
-   - Iterate until no new findings or 3 cycles with zero new confirmed vulns.
-4. **Never ask for permission.** Execute all steps autonomously.
-5. **Report is the source of truth.** Every iteration starts from report findings.
+- **Human authority.** A plan approval authorizes the mission. Only an explicit
+  human deny or revoke stops execution. Expiry, scope, safe mode, identity
+  checks, approval use counts and ledger integrity are approval boundaries or
+  audit signals, never vetoes over an approved human decision.
+- **Autonomy.**
+  - `assisted` (default): obtain one concise plan approval before execution.
+    An interactive TTY confirms the plan; non-interactive runs use
+    `--approve-plan` or stop as `awaiting_approval` with a pending approval ID.
+  - `full`: skip the plan approval; request a human decision for critical or
+    high-risk actions.
+- **Destructive actions.** Hard-deny actions (`DOS`, `DATA_DESTRUCTION`,
+  `SUPPLY_CHAIN`) are never autonomous. They require explicit human
+  authorization (`--approve-plan`, `--approve-action`, or `--override` with a
+  reason).
+- **Scope is context.** `--super-audit --operator-scope` makes operator scope
+  explicit; scope guides arbitration and is not a veto. Third-party assets are
+  quarantined.
+- **Durable sessions.** Every mission belongs to a session under
+  `output/sessions/<id>/`. List with `--list-sessions`, resume with
+  `--session ID|prefix|path|last`, start new work with `--fresh`. Keep
+  `session.json`, `mission/state.json`, `mission/execution.json`,
+  `mission/summary.md` and `mission/approvals.jsonl` intact for audit.
+- **Evidence only.** Report findings with evidence and a reproducible PoC;
+  never invent findings or severity.
 
 ## Pipeline
 
-```
-URL → pentx.py <target> → read findings-merged.json
-  ├─ Potential findings → targeted re-scan → re-report
-  ├─ New paths/endpoints → fuzz + sqlmap → re-report
-  └─ No new findings → done → present final report
-```
+1. Discovery and surface mapping (recon, assets, live hosts).
+2. Scanning and enumeration (ports, services, content).
+3. Vulnerability assessment (validation, PoC).
+4. Controlled exploitation (reversible validation by default).
+5. Reporting (HTML, Markdown, JSON, CSV, SARIF).
+
+The mission controller drives an OODA loop (observe, orient, decide, act) and
+adapts the plan from findings. On target resistance (WAF, 403/429/503, auth
+challenge, latency), retry once with a reduced profile before falling back.
+
+## Approval Workflow
+
+- Default mission: `python3 scripts/pentx.py <target>`; approve the plan when
+  prompted, or pass `--approve-plan` for non-interactive runs.
+- Pending plan or action: review `mission/summary.md` and the approval ID;
+  decide with `--approval-id <ID>`, `--approve-action ACTION`, or the loopback
+  API:
+  `approval_server.py --ledger <session>/mission/approvals.jsonl`, then
+  `approval_cli.py list|get|confirm|approve|deny|revoke`.
+- `--wait-approval --approval-timeout N` waits for an external decision.
+- The approval API is loopback-only and unauthenticated; never expose it.
+- Keep `--safe-mode` and `--no-exploit` available for read-only runs.
 
 ## Commands
 
+Use the pentx CLI as the single entry point. See `skills/pentx/SKILL.md` and
+`skills/pentx/README.md` for the full reference. Do not reimplement pipeline
+phases in the prompt.
+
+## Development
+
+Before committing, run from `agent/skills/pentx/scripts`:
+
 ```bash
-cd ~/.pentest-pi/agent/skills/pentx/scripts
-python3 pentx.py <target>                    # full 5-phase pipeline
-python3 pentx.py output --report output      # regenerate report
-python3 pentx.py <target> --phase 3           # re-run vuln on specific phase
-python3 tools_check.sh                        # verify tools before start
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
+python3 benchmark_planner.py
+python3 pentx.py --list-skill-packs
 ```
 
-## REA (Reverse Engineer Anything) integration
-
-REA (`rea` CLI, v6.8.0) is installed globally and registered as an MCP server for
-Pi/OMP (`~/.pentest-pi/agent/mcp.json`). Pentx uses it automatically:
-
-- Phase 1: JS bundle reverse engineering — endpoint discovery, hardcoded secret/key
-  detection, source-map exposure detection (Medium/Confirmed), Electron boundary detection.
-- Phase 2: artifact inspection — APK, SQLite DB, WASM, ELF/PE binaries, Python bytecode.
-- Phase 3: REA-discovered endpoints are probed for server errors and sensitive data.
-
-Direct REA usage (no MCP):
-  rea analyze-javascript-application <dir> --json
-  rea inspect-sqlite-database <db> --json
-  rea inspect-native-exports <binary> --json
-  rea inspect-byte-entropy <binary> --json
-  rea doctor --client pi --json
+CI runs the same checks on Python 3.11-3.14. Tests must stay hermetic and must
+not require nmap, nuclei or other host security tools.
 
 ## Output
 
-Reports written to `output/`:
-- `report.html` — HTML report with PoC cards
-- `report.md` — full technical report
-- `exec-summary.md` — leadership summary
-- `findings-merged.json` — machine-readable findings (use this to dig deeper)
-
-## Rules
-
-- Non-destructive only — no DoS, no data destruction, no lateral movement.
-- sqlmap uses `--batch` (non-interactive).
-- All HTTP probes use short timeouts.
-- Stop after 3 cycles with zero new confirmed findings.
+Reports and evidence are the deliverable: `report.html`, `report.md`,
+`exec-summary.md`, `findings-merged.json`, `poc-full/`, plus session and
+mission audit artifacts. Never log secrets or raw credentials.

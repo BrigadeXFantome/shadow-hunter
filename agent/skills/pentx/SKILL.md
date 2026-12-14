@@ -16,9 +16,82 @@ penetration testing** in order and produces a detailed report with
 
 ---
 
-## Autonomous Mode (fully autonomous)
+## Execution-Centric Mission Mode (default-first)
 
-Run all 5 phases without user confirmation. Target URL is the only input needed. Execute immediately, produce report, then use report findings to dig deeper — repeat until no new findings or diminishing returns.
+Target URL and objective are the only inputs. Pentx opens a durable session and
+runs an OODA loop: observe findings, orient, choose the next action, execute,
+then feed results back.
+
+- `assisted` (default): one concise plan approval is requested before execution.
+  In a TTY the operator confirms the plan; non-interactive runs use
+  `--approve-plan`, or the mission stops cleanly as `awaiting_approval` with a
+  pending approval ID. Once approved, all mission actions are authorized.
+- `full`: the plan approval is skipped; critical or high-risk actions ask for a
+  human decision.
+
+Human authority is final. A denied or revoked approval stops the mission; on the
+other hand, expiry, scope, safe mode, approval use counts and ledger integrity
+never override an approved human decision. Scope is an arbitration context, not
+a veto. Hard-deny actions (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) require
+explicit human authorization (`--approve-plan`, `--approve-action`, or
+`--override` with a reason).
+
+Durable sessions: each mission belongs to a session under
+`output/sessions/<id>/`. Use `--list-sessions` to list them, `--session
+ID|prefix|path|last` to resume, `--fresh` for a new one, `--session-root DIR`
+for a custom registry, and `--session-name NAME` for a readable label. Without
+`--session`, Pentx resumes the matching session (same target and goal) or the
+legacy `output/session.json` / `output/mission/state.json` workspace.
+
+Pre-approve one action with `--approve-action ACTION`. On resistance (WAF,
+403/429/503, auth challenge, latency), the action retries once with a reduced
+profile before the planner falls back.
+
+Technique packs extend the default `core` mission without changing the human
+approval model:
+
+```bash
+python3 pentx.py https://target.example.com --skill-pack web --skill-pack api
+python3 pentx.py --list-skill-packs
+```
+
+Available packs are `web`, `api`, `cloud`, `infrastructure`, and `all`. Packs
+register executable technique actions; when an action is applicable, the
+generic core phase skips its overlapping checks to avoid duplicate probes. The
+planner routes through technique cards and records applicable, covered, blocked
+and not-applicable techniques in `mission/coverage.json`.
+
+Use `--super-audit --operator-scope <host|domain>` only when explicit operator
+scope must override inference. Third-party assets are quarantined.
+
+### External approval API
+
+Approvals can be reviewed over a loopback HTTP API while the mission waits:
+
+```bash
+python3 approval_server.py \
+  --ledger output/sessions/<session-id>/mission/approvals.jsonl
+python3 pentx.py https://target.example.com --wait-approval --approval-timeout 600
+```
+
+Endpoints: `GET /v1/health`, `GET /v1/approvals`, `GET /v1/approvals/{id}`,
+`POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
+The API is unauthenticated and loopback-only (`127.0.0.1`, `localhost`, `::1`):
+the operator at the machine is the authority. Expiry, use counts and ledger
+chain integrity are audit-only and cannot refuse an approved human decision.
+
+Operator commands:
+
+```bash
+python3 approval_cli.py list --status pending
+python3 approval_cli.py confirm <ID> --reason "..."
+python3 approval_cli.py deny <ID> --reason "..."
+python3 approval_cli.py revoke <ID> --reason "..."
+python3 pentx.py https://target.example.com --approval-id <ID>
+```
+
+`--approval-id` verifies the pending plan or action, target and mission, then
+resumes. Pending, denied and revoked approvals are rejected.
 
 ---
 
@@ -94,24 +167,43 @@ bash tools_check.sh
 # python3 lib/tool_manager.py status
 ```
 
-### 2. Run the full 5-phase pipeline
+### 2. Run the default mission
 ```bash
 python3 pentx.py https://target.example.com
 ```
 
-This runs **all 5 phases** and writes to `output/`:
-- `output/report.html`   — executive summary + detailed PoC cards
-- `output/report.md`     — full technical report
-- `output/exec-summary.md`— leadership summary
-- `output/findings-merged.json` — machine-readable findings
-- `output/poc-full/*.txt` — individual PoC artifacts
+This runs the OODA mission loop in a durable session and writes to
+`output/sessions/<session-id>/`:
+- `session.json` — durable session manifest (list/resume)
+- `mission/state.json` — resumable mission state, skill packs and coverage
+- `mission/execution.json` — human authorization and execution summary
+- `mission/target-profile.json` — inferred services, technologies and capabilities
+- `mission/coverage.json` — per-domain technique coverage and blockers
+- `mission/summary.md` — session, profile, coverage, gate decisions and OODA timeline
+- `mission/approvals.jsonl` — append-only human decision journal
+- `gate-audit.jsonl` — risk-gate audit trail
+- `report.html` — executive summary + detailed PoC cards
+- `report.md` — full technical report
+- `exec-summary.md` — leadership summary
+- `findings-merged.json` — machine-readable findings
+- `findings.csv` — spreadsheet export
+- `findings.sarif` — SARIF 2.1.0 export for CI/CD
+- `poc-full/*.txt` — individual PoC artifacts
 
-### 3. Run a single phase
+The default `assisted` model requires one plan approval. For non-interactive
+runs use `--approve-plan`; otherwise the mission stops as `awaiting_approval`.
+List and resume sessions with `--list-sessions` and `--session last`.
+
+### 3. Run legacy single-phase mode
 ```bash
 python3 pentx.py https://target.example.com --phase 1   # recon only
 python3 pentx.py https://target.example.com --phase 3   # vuln assessment
 python3 pentx.py output                                  # regenerate report
+python3 pentx.py https://target.example.com --legacy-pipeline
 ```
+
+Legacy single-phase runs write directly to `output/` and do not create a
+session manifest.
 
 ### 4. Skip active exploitation (read-only assessment)
 ```bash
@@ -128,7 +220,16 @@ python3 pentx.py https://target.com:4280/
 python3 pentx.py https://target.com --fast
 ```
 
-### 7. Run owscan separately
+### 7. Run the planner benchmark
+```bash
+cd scripts
+python3 benchmark_planner.py
+python3 benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+```
+
+Offline and deterministic; compares phase order with coverage-aware routing.
+
+### 8. Run owscan separately
 ```bash
 # Direct PHP execution
 php tools/owscan/owscan.php -u https://target.com:4280/
@@ -141,7 +242,9 @@ python3 lib/owscan_wrapper.py https://target.com:4280/ output/owscan
 
 ## Phase-by-Phase Workflow (for the agent)
 
-The agent should invoke `/skill:pentx` or run these commands directly, in order.
+For the default mission, run `python3 pentx.py <target>` and let the mission
+controller drive the OODA loop. The commands below are the legacy single-phase
+breakdown, useful for targeted reruns or debugging.
 
 ### Phase 1 — Reconnaissance & Asset Inventory
 **Command:** `python3 pentx.py <target> --phase 1`
@@ -173,9 +276,10 @@ The agent should invoke `/skill:pentx` or run these commands directly, in order.
 
 ### Phase 5 — Reporting
 **Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
-**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, poc-full/}`
+**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
 - Merges all findings, dedups, classifies Confirmed/Potential/Info.
 - Full technical report + executive summary + detailed PoC for each finding.
+- CSV and SARIF 2.1.0 exports for spreadsheets and CI/CD.
 
 > See `references/methodology.md` for the detailed methodology, PoC template, and
 > severity/CVSS guidance.
@@ -211,31 +315,78 @@ PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt`.
 ---
 
 ## Safety Rules
-- **Non-destructive only.** No DoS, no data destruction, no lateral movement.
+- **Human authority.** The plan approval is the human authorization. Only an
+  explicit deny or revoke stops the mission; no system check can veto an
+  approved human decision.
+- **No autonomous destructive actions.** DoS, data destruction and supply-chain
+  actions are hard-deny and require explicit human authorization or `--override`.
+- **Scope is context.** `--operator-scope` guides arbitration; it is not a veto.
+- **Read-only options.** `--no-exploit` and `--safe-mode` still apply; safe mode
+  routes active actions to the human for a decision instead of silently refusing.
 - sqlmap runs with `--batch` (non-interactive).
 - All HTTP probes use short timeouts; stop on impact.
+- **No secrets in reports or logs.**
 
 ---
 
 ## Output Structure
 ```
 output/
-├── phase1-recon/        # recon assets, live hosts, nuclei, findings
-├── phase2-scan/         # nmap xml, ffuf, nikto, findings
-├── phase3-vuln/         # sqli, lfi/xss/ssrf/header/tls PoCs + findings
-├── phase4-exploit/      # poc artifacts, banner verification
-├── report.html          # HTML report (exec + PoC cards)
-├── report.md            # Full technical Markdown report
-├── exec-summary.md      # Leadership summary
-├── findings-merged.json # Machine-readable findings
-└── poc-full/            # Per-finding PoC .txt artifacts
+├── sessions/<session-id>/    # default mission workspace
+│   ├── session.json          # durable session manifest
+│   ├── mission/
+│   │   ├── state.json        # resumable state, skill packs, coverage
+│   │   ├── execution.json    # human authorization + execution summary
+│   │   ├── target-profile.json # inferred services, technologies, capabilities
+│   │   ├── coverage.json     # per-domain technique coverage and blockers
+│   │   ├── summary.md        # session, profile, coverage, gate decisions, OODA timeline
+│   │   └── approvals.jsonl   # append-only human decision journal
+│   ├── gate-audit.jsonl
+│   ├── phase1-recon/         # recon assets, live hosts, nuclei, findings
+│   ├── phase2-scan/          # nmap xml, ffuf, nikto, findings
+│   ├── phase3-vuln/          # sqli, lfi/xss/ssrf/header/tls PoCs + findings
+│   ├── phase4-exploit/       # poc artifacts, banner verification
+│   ├── report.html           # HTML report (exec + PoC cards)
+│   ├── report.md             # Full technical Markdown report
+│   ├── exec-summary.md       # Leadership summary
+│   ├── findings-merged.json  # Machine-readable findings
+│   ├── findings.csv          # Spreadsheet export
+│   ├── findings.sarif        # SARIF 2.1.0 export for CI/CD
+│   └── poc-full/             # Per-finding PoC .txt artifacts
+└── ...                       # legacy single-phase output
 ```
 
 ---
 
 ## Files in this skill
-- `scripts/pentx.py` — main orchestrator (run all phases)
+- `scripts/pentx.py` — main orchestrator and CLI (mission or legacy phases)
+- `scripts/approval_server.py` — loopback approval API launcher
+- `scripts/approval_cli.py` — operator CLI for approvals
+- `scripts/benchmark_planner.py` — deterministic planner benchmark CLI
 - `scripts/tools_check.sh` — tool availability check
+- `scripts/lib/mission.py` — mission controller, durable state and execution summary
+- `scripts/lib/target_profile.py` — inferred target profile
+- `scripts/lib/technique_card.py` — technique cards and default catalogue
+- `scripts/lib/skill_pack.py` — selectable web/api/cloud/infrastructure packs
+- `scripts/lib/technique_actions.py` — executable pack technique handlers
+- `scripts/lib/coverage_matrix.py` — per-domain coverage and blockers
+- `scripts/lib/skill_router.py` — deterministic technique routing
+- `scripts/lib/benchmark.py` — offline linear-versus-coverage benchmark
+- `scripts/lib/session.py` — durable session store (create/list/resolve/resume)
+- `scripts/lib/scope_context.py` — non-blocking scope arbitration context
+- `scripts/lib/risk_gate.py` — human-authority risk gate and approvals
+- `scripts/lib/approvals.py` — append-only human decision journal
+- `scripts/lib/approval_api.py` — loopback HTTP approval API
+- `scripts/lib/approval_client.py` — approval API client
+- `scripts/lib/execution_policy.py` — execution profiles, directives, human authorization
+- `scripts/lib/planner.py` — OODA action planner
+- `scripts/lib/action_executor.py` — action execution and feedback
+- `scripts/lib/action_registry.py` — action catalogue
+- `scripts/lib/risk_engine.py` — risk assessment
+- `scripts/lib/risk_policy.py` — risk policy helpers
+- `scripts/lib/mission_report.py` — mission summary writer
+- `scripts/lib/findings_schema.py` — findings schema and validation
+- `scripts/lib/run_context.py` — per-phase run context
 - `scripts/lib/pentx_common.py` — shared: findings store, HTTP PoC capture, fallback scanners
 - `scripts/lib/phase_recon.py` — Phase 1
 - `scripts/lib/phase_scan.py` — Phase 2

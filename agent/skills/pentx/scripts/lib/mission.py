@@ -1,0 +1,1195 @@
+#!/usr/bin/env python3
+"""Mission state and default-first OODA controller for pentx."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+from action_executor import ActionExecutor, ActionResult
+from approvals import ApprovalError, ApprovalStatus
+from action_registry import ActionRegistry, ActionSpec
+from coverage_matrix import CoverageMatrix
+from pentx_common import FindingsStore, PHASE_DIRECTORIES
+from planner import Planner
+from risk_engine import RiskManager
+from risk_gate import GateStatus, RiskGate
+from run_context import RunContext
+from scope_context import ScopeContext
+from session import SESSION_FILENAME, SessionRecord, SessionStore
+from skill_pack import SkillPackRegistry
+from target_profile import TargetProfile
+
+
+DEFAULT_MAX_ITERATIONS = 5
+DEFAULT_STOP_AFTER_NO_NEW = 2
+DEFAULT_BUDGET_SECONDS = 1800
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _base_url(target: str, target_port: Optional[int] = None) -> str:
+    text = str(target or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = f"http://{text}"
+    from urllib.parse import urlparse
+
+    parsed = urlparse(text)
+    host = parsed.hostname or text
+    port = int(target_port) if target_port else parsed.port
+    scheme = parsed.scheme or "http"
+    if port and port not in (80, 443):
+        return f"{scheme}://{host}:{port}"
+    return f"{scheme}://{host}"
+
+
+def _findings_hash(findings: Iterable[Dict[str, Any]]) -> str:
+    rows = []
+    for finding in findings or []:
+        rows.append(
+            {
+                "key": finding.get("key", ""),
+                "status": finding.get("status", ""),
+                "severity": finding.get("severity", ""),
+                "cvss": finding.get("cvss", 0),
+                "capability": finding.get("capability", ""),
+            }
+        )
+    rows.sort(key=lambda item: str(item.get("key", "")))
+    payload = json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+@dataclass
+class MissionState:
+    mission_id: str
+    target: str
+    goal: str
+    out_dir: str
+    status: str = "initialized"
+    iteration: int = 0
+    completed_actions: List[str] = field(default_factory=list)
+    action_history: List[Dict[str, Any]] = field(default_factory=list)
+    session_id: str = ""
+    scope_context: Dict[str, Any] = field(default_factory=dict)
+    human_authorization: Optional[Dict[str, Any]] = None
+    human_authorizations: List[Dict[str, Any]] = field(default_factory=list)
+    findings_hash: str = ""
+    findings_count: int = 0
+    finding_keys: List[str] = field(default_factory=list)
+    operator_notices: List[Dict[str, Any]] = field(default_factory=list)
+    resistance_observations: List[Dict[str, Any]] = field(default_factory=list)
+    adaptive_profile: Dict[str, Any] = field(default_factory=dict)
+    pending_approval_id: str = ""
+    pending_action: str = ""
+    no_new_rounds: int = 0
+    stop_reason: str = ""
+    error: Optional[str] = None
+    started_at: str = field(default_factory=_utc_now)
+    updated_at: str = field(default_factory=_utc_now)
+    finished_at: Optional[str] = None
+    max_iterations: int = DEFAULT_MAX_ITERATIONS
+    stop_after_no_new: int = DEFAULT_STOP_AFTER_NO_NEW
+    budget_seconds: int = DEFAULT_BUDGET_SECONDS
+    safe_mode: bool = False
+    no_exploit: bool = False
+    target_profile: Dict[str, Any] = field(default_factory=dict)
+    coverage: Dict[str, Any] = field(default_factory=dict)
+    skill_packs: List[str] = field(default_factory=list)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "mission_id": self.mission_id,
+            "target": self.target,
+            "goal": self.goal,
+            "out_dir": self.out_dir,
+            "status": self.status,
+            "iteration": self.iteration,
+            "completed_actions": list(self.completed_actions),
+            "action_history": list(self.action_history),
+            "session_id": self.session_id,
+            "scope_context": dict(self.scope_context),
+            "human_authorization": self.human_authorization,
+            "human_authorizations": list(self.human_authorizations),
+            "findings_hash": self.findings_hash,
+            "findings_count": self.findings_count,
+            "finding_keys": list(self.finding_keys),
+            "operator_notices": list(self.operator_notices),
+            "resistance_observations": list(self.resistance_observations),
+            "adaptive_profile": dict(self.adaptive_profile),
+            "pending_approval_id": self.pending_approval_id,
+            "pending_action": self.pending_action,
+            "no_new_rounds": self.no_new_rounds,
+            "stop_reason": self.stop_reason,
+            "error": self.error,
+            "started_at": self.started_at,
+            "updated_at": self.updated_at,
+            "finished_at": self.finished_at,
+            "max_iterations": self.max_iterations,
+            "stop_after_no_new": self.stop_after_no_new,
+            "budget_seconds": self.budget_seconds,
+            "safe_mode": self.safe_mode,
+            "no_exploit": self.no_exploit,
+            "target_profile": dict(self.target_profile),
+            "coverage": dict(self.coverage),
+            "skill_packs": list(self.skill_packs),
+            "metadata": dict(self.metadata),
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Dict[str, Any]) -> "MissionState":
+        return cls(
+            mission_id=str(raw["mission_id"]),
+            target=str(raw["target"]),
+            goal=str(raw.get("goal", "RECON")),
+            out_dir=str(raw.get("out_dir", "output")),
+            status=str(raw.get("status", "initialized")),
+            iteration=int(raw.get("iteration", 0)),
+            completed_actions=[str(item) for item in raw.get("completed_actions", [])],
+            action_history=list(raw.get("action_history", [])),
+            session_id=str(raw.get("session_id", "")),
+            scope_context=dict(raw.get("scope_context", {}) or {}),
+            human_authorization=raw.get("human_authorization"),
+            human_authorizations=list(raw.get("human_authorizations", [])),
+            findings_hash=str(raw.get("findings_hash", "")),
+            findings_count=int(raw.get("findings_count", 0)),
+            finding_keys=[str(item) for item in raw.get("finding_keys", [])],
+            operator_notices=list(raw.get("operator_notices", [])),
+            resistance_observations=list(raw.get("resistance_observations", [])),
+            adaptive_profile=dict(raw.get("adaptive_profile", {})),
+            pending_approval_id=str(raw.get("pending_approval_id", "")),
+            pending_action=str(raw.get("pending_action", "")),
+            no_new_rounds=int(raw.get("no_new_rounds", 0)),
+            stop_reason=str(raw.get("stop_reason", "")),
+            error=raw.get("error"),
+            started_at=str(raw.get("started_at", _utc_now())),
+            updated_at=str(raw.get("updated_at", _utc_now())),
+            finished_at=raw.get("finished_at"),
+            max_iterations=int(raw.get("max_iterations", DEFAULT_MAX_ITERATIONS)),
+            stop_after_no_new=int(raw.get("stop_after_no_new", DEFAULT_STOP_AFTER_NO_NEW)),
+            budget_seconds=int(raw.get("budget_seconds", DEFAULT_BUDGET_SECONDS)),
+            safe_mode=bool(raw.get("safe_mode", False)),
+            no_exploit=bool(raw.get("no_exploit", False)),
+            target_profile=dict(raw.get("target_profile", {}) or {}),
+            coverage=dict(raw.get("coverage", {}) or {}),
+            skill_packs=[
+                str(item) for item in (raw.get("skill_packs", []) or [])
+            ],
+            metadata=dict(raw.get("metadata", {})),
+        )
+
+    def save(self, path: Any) -> None:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.updated_at = _utc_now()
+        payload = json.dumps(self.to_dict(), indent=2, sort_keys=True, default=str)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(payload)
+        os.replace(tmp, target)
+
+    @classmethod
+    def load(cls, path: Any) -> "MissionState":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
+    def mark_completed(self, action_id: str) -> None:
+        if action_id not in self.completed_actions:
+            self.completed_actions.append(action_id)
+
+
+class MissionController:
+    def __init__(
+        self,
+        target: str,
+        out_dir: Any = "output",
+        goal: str = "RECON",
+        *,
+        gate: Optional[RiskGate] = None,
+        context: Optional[RunContext] = None,
+        manager: Optional[RiskManager] = None,
+        registry: Optional[ActionRegistry] = None,
+        planner: Optional[Planner] = None,
+        executor: Optional[ActionExecutor] = None,
+        fresh: bool = False,
+        resume: bool = True,
+        max_iterations: int = DEFAULT_MAX_ITERATIONS,
+        stop_after_no_new: int = DEFAULT_STOP_AFTER_NO_NEW,
+        budget_seconds: int = DEFAULT_BUDGET_SECONDS,
+        data_policy: str = "canary",
+        super_audit: bool = False,
+        scope: Optional[Iterable[str]] = None,
+        excluded: Optional[Iterable[str]] = None,
+        ports: Optional[Iterable[int]] = None,
+        approve_plan: Optional[bool] = None,
+        approve_actions: Optional[Iterable[str]] = None,
+        autonomy: str = "assisted",
+        session: Optional[SessionRecord] = None,
+        session_root: Any = None,
+        session_name: Optional[str] = None,
+        session_id: Optional[str] = None,
+        interactive: Optional[bool] = None,
+        no_exploit: bool = False,
+        safe_mode: bool = False,
+        fast: bool = False,
+        skip_nmap: bool = False,
+        skip_nuclei: bool = False,
+        no_rea: bool = False,
+        target_port: Optional[int] = None,
+        wait_approval: bool = False,
+        approval_timeout: int = 300,
+        approval_poll_interval: float = 1.0,
+        approval_id: Optional[str] = None,
+        skill_packs: Optional[Iterable[str]] = None,
+    ):
+        self.target = str(target)
+        self.target_port = int(target_port) if target_port else None
+        self.goal = str(goal or "RECON").upper()
+        self.fresh = bool(fresh)
+        self.resume = bool(resume)
+        base_out = Path(out_dir)
+        self.session_store = SessionStore(
+            session_root if session_root is not None else base_out / "sessions"
+        )
+        self.session = session
+        if self.session is not None:
+            self.session.target = self.target
+            self.session.goal = self.goal
+            self.out_dir = Path(self.session.workspace)
+            self.session_store.register(self.session)
+        else:
+            self.out_dir = base_out
+            self.session = self._open_or_create_session(
+                base_out,
+                fresh=self.fresh,
+                resume=self.resume,
+                session_name=session_name,
+                session_id=session_id,
+            )
+            self.out_dir = Path(self.session.workspace)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.manager = manager or (gate.manager if gate is not None else RiskManager())
+        self.gate = gate
+        if self.gate is not None:
+            self.gate.session_id = self.session.session_id
+            self.gate.mission_id = ""
+            audit = getattr(self.gate, "audit", None)
+            if audit is not None:
+                audit_path = Path(audit.path)
+                target_audit = self.out_dir / "gate-audit.jsonl"
+                if audit_path.name == "gate-audit.jsonl" and audit_path != target_audit:
+                    audit.path = target_audit
+            channel = getattr(self.gate, "approval_channel", None)
+            ledger = getattr(channel, "ledger", None)
+            if ledger is not None:
+                ledger_path = Path(ledger.path)
+                target_ledger = self.out_dir / "mission" / "approvals.jsonl"
+                default_ledger = base_out / "mission" / "approvals.jsonl"
+                try:
+                    is_default = ledger_path.resolve() == default_ledger.resolve()
+                except OSError:
+                    is_default = ledger_path == default_ledger
+                if is_default and ledger_path != target_ledger:
+                    from approvals import ApprovalLedger, LocalApprovalChannel
+
+                    self.gate.approval_channel = LocalApprovalChannel(
+                        ApprovalLedger(target_ledger)
+                    )
+        if context is not None:
+            self.context = context
+            self.context.out_dir = self.out_dir
+        else:
+            self.context = RunContext.create(
+                self.target,
+                self.out_dir,
+                _base_url(self.target, self.target_port),
+                goal=self.goal,
+                gate=gate,
+                safe_mode=safe_mode,
+            )
+        self.base_registry = registry or ActionRegistry()
+        self.skill_pack_registry = SkillPackRegistry(self.base_registry)
+        if isinstance(skill_packs, str):
+            requested_packs = [skill_packs]
+        else:
+            requested_packs = [
+                str(item).strip()
+                for item in (skill_packs or [])
+                if str(item).strip()
+            ]
+        self._skill_packs_explicit = bool(requested_packs)
+        self.skill_packs = self.skill_pack_registry.resolve(
+            requested_packs or None
+        )
+        self._pack_actions: Dict[str, ActionSpec] = {}
+        self._rebuild_registry()
+        self._planner_provided = planner is not None
+        if planner is not None:
+            self.planner = planner
+            self.cards = tuple(
+                getattr(planner, "cards", ())
+                or self.skill_pack_registry.cards_for(self.skill_packs)
+            )
+        else:
+            self.cards = tuple(
+                self.skill_pack_registry.cards_for(self.skill_packs)
+            )
+            self.planner = Planner(self.registry, cards=self.cards)
+        self.profile: Optional[TargetProfile] = None
+        self.coverage: Optional[CoverageMatrix] = None
+        if executor is not None:
+            self.executor = executor
+        else:
+            self.executor = ActionExecutor(
+                self.target,
+                self.out_dir,
+                self.context.base_url,
+                self.context,
+                gate=gate,
+                registry=self.registry,
+                safe_mode=safe_mode,
+                no_exploit=no_exploit,
+                fast=fast,
+                skip_nmap=skip_nmap,
+                skip_nuclei=skip_nuclei,
+                no_rea=no_rea,
+            )
+        self.max_iterations = int(max_iterations)
+        self.stop_after_no_new = int(stop_after_no_new)
+        self.budget_seconds = int(budget_seconds)
+        self.data_policy = str(data_policy)
+        self.super_audit = bool(super_audit)
+        self.scope = list(scope or [])
+        self.excluded = list(excluded or [])
+        self.ports = list(ports or [])
+        self.approve_plan = approve_plan
+        self.approve_actions = [
+            str(item).strip().upper()
+            for item in (approve_actions or [])
+            if str(item).strip()
+        ]
+        self.autonomy = str(autonomy or "assisted").strip().lower()
+        if self.autonomy == "adaptive":
+            self.autonomy = "assisted"
+        if self.autonomy not in ("assisted", "full"):
+            raise ValueError("autonomy must be assisted or full")
+        self.interactive = (
+            sys.stdin.isatty() and sys.stdout.isatty()
+            if interactive is None
+            else bool(interactive)
+        )
+        self.no_exploit = bool(no_exploit)
+        self.safe_mode = bool(safe_mode)
+        self.fast = bool(fast)
+        self.skip_nmap = bool(skip_nmap)
+        self.skip_nuclei = bool(skip_nuclei)
+        self.no_rea = bool(no_rea)
+        self.wait_approval = bool(wait_approval)
+        self.approval_timeout = max(1, int(approval_timeout))
+        self.approval_poll_interval = max(0.01, float(approval_poll_interval))
+        self.resume_approval_id = str(approval_id or "").strip()
+        self.mission_dir = self.out_dir / "mission"
+        self.state_path = self.mission_dir / "state.json"
+        self.execution_path = self.mission_dir / "execution.json"
+        self.profile_path = self.mission_dir / "target-profile.json"
+        self.coverage_path = self.mission_dir / "coverage.json"
+        self._started_monotonic: Optional[float] = None
+        self._refresh_technique_actions()
+
+    def _open_or_create_session(
+        self,
+        base_out: Path,
+        *,
+        fresh: bool,
+        resume: bool,
+        session_name: Optional[str],
+        session_id: Optional[str],
+    ) -> SessionRecord:
+        if not fresh and resume:
+            manifest = base_out / SESSION_FILENAME
+            if manifest.exists():
+                try:
+                    record = self.session_store.load(manifest)
+                    record.workspace = str(base_out)
+                    record.target = self.target
+                    record.goal = self.goal
+                    self.session_store.save(record)
+                    self.session_store.register(record)
+                    return record
+                except Exception:
+                    pass
+            legacy_state = base_out / "mission" / "state.json"
+            if legacy_state.exists():
+                record = self.session_store.create(
+                    self.target,
+                    self.goal,
+                    workspace=base_out,
+                    session_id=session_id,
+                    name=session_name,
+                    resume=True,
+                )
+                self.session_store.register(record)
+                return record
+        record = self.session_store.create(
+            self.target,
+            self.goal,
+            session_id=session_id,
+            name=session_name,
+            resume=False,
+        )
+        self.session_store.register(record)
+        return record
+
+    def _findings(self) -> List[Dict[str, Any]]:
+        if hasattr(self.executor, "findings"):
+            return self.executor.findings()
+        dirs = [self.out_dir / PHASE_DIRECTORIES[phase] for phase in (1, 2, 3, 4)]
+        return FindingsStore.merge_dirs(dirs)
+
+    def _rebuild_registry(self) -> None:
+        specs = self.skill_pack_registry.actions_for(self.skill_packs)
+        self._pack_actions = {spec.action_id: spec for spec in specs}
+        self.registry = ActionRegistry(
+            self.base_registry.all() + list(self._pack_actions.values())
+        )
+
+    def _apply_skill_packs(self, pack_ids: Iterable[str]) -> None:
+        self.skill_packs = self.skill_pack_registry.resolve(pack_ids)
+        self._rebuild_registry()
+        self.cards = tuple(
+            self.skill_pack_registry.cards_for(self.skill_packs)
+        )
+        if not self._planner_provided:
+            self.planner = Planner(self.registry, cards=self.cards)
+        if hasattr(self.executor, "set_registry"):
+            self.executor.set_registry(self.registry)
+        self._refresh_technique_actions()
+
+    def _refresh_technique_actions(self) -> None:
+        if not hasattr(self.executor, "set_technique_actions"):
+            return
+        if not self._pack_actions:
+            self.executor.set_technique_actions(())
+            return
+        actionable = set()
+        if self.coverage is not None:
+            for entry in self.coverage.entries.values():
+                if (
+                    entry.action_id in self._pack_actions
+                    and entry.status not in ("not_applicable", "blocked")
+                ):
+                    actionable.add(entry.action_id)
+        else:
+            actionable = set(self._pack_actions)
+        self.executor.set_technique_actions(actionable)
+
+    def _load_state(self) -> MissionState:
+        if not self.fresh and self.resume and self.state_path.exists():
+            try:
+                state = MissionState.load(self.state_path)
+                if state.target == self.target and state.goal == self.goal:
+                    state.session_id = self.session.session_id
+                    state.out_dir = str(self.out_dir)
+                    if state.target_profile:
+                        self.profile = TargetProfile.from_dict(state.target_profile)
+                    if state.coverage:
+                        self.coverage = CoverageMatrix.from_dict(state.coverage)
+                    if self._skill_packs_explicit:
+                        state.skill_packs = list(self.skill_packs)
+                    elif state.skill_packs:
+                        try:
+                            self._apply_skill_packs(state.skill_packs)
+                        except ValueError:
+                            state.skill_packs = list(self.skill_packs)
+                    else:
+                        state.skill_packs = list(self.skill_packs)
+                    return state
+            except Exception:
+                pass
+        return MissionState(
+            mission_id=uuid.uuid4().hex,
+            target=self.target,
+            goal=self.goal,
+            out_dir=str(self.out_dir),
+            session_id=self.session.session_id,
+            max_iterations=self.max_iterations,
+            stop_after_no_new=self.stop_after_no_new,
+            budget_seconds=self.budget_seconds,
+            safe_mode=self.safe_mode,
+            no_exploit=self.no_exploit,
+            skill_packs=list(self.skill_packs),
+        )
+
+    def _ensure_session_scope(self, state: MissionState) -> None:
+        if not state.scope_context or self.scope or self.excluded or self.ports:
+            ports = list(self.ports)
+            if self.target_port:
+                ports.append(self.target_port)
+            scope_ctx = ScopeContext.build(
+                self.target,
+                scope=self.scope or None,
+                excluded=self.excluded or None,
+                ports=ports or None,
+                super_audit=self.super_audit,
+            )
+            state.scope_context = scope_ctx.to_dict()
+        else:
+            scope_ctx = ScopeContext.from_dict(state.scope_context)
+        self.context.scope = list(scope_ctx.scope)
+        self.context.excluded = list(scope_ctx.excluded)
+        state.session_id = self.session.session_id
+        state.out_dir = str(self.out_dir)
+        if self.gate is not None:
+            self.gate.scope_context = scope_ctx
+            self.gate.mission_id = state.mission_id
+            self.gate.session_id = self.session.session_id
+            self.gate.set_human_authorization(state.human_authorization)
+            for raw in state.human_authorizations:
+                if not isinstance(raw, dict):
+                    continue
+                authorization = raw.get("authorization")
+                if isinstance(authorization, dict):
+                    self.gate.register_human_authorization(authorization)
+                elif raw.get("approval_id"):
+                    self.gate.activate_approval(str(raw.get("approval_id")))
+        self.session_store.update_from_state(self.session, state)
+        self.session_store.register(self.session)
+
+    def _write_execution(self, state: MissionState) -> None:
+        payload = {
+            "version": 1,
+            "session_id": state.session_id or self.session.session_id,
+            "mission_id": state.mission_id,
+            "target": state.target,
+            "goal": state.goal,
+            "status": state.status,
+            "stop_reason": state.stop_reason,
+            "iteration": state.iteration,
+            "started_at": state.started_at,
+            "updated_at": state.updated_at,
+            "finished_at": state.finished_at,
+            "scope": dict(state.scope_context),
+            "human_authorization": state.human_authorization,
+            "human_authorizations": list(state.human_authorizations),
+            "completed_actions": list(state.completed_actions),
+            "findings_count": state.findings_count,
+            "finding_keys": list(state.finding_keys),
+            "target_profile": dict(state.target_profile),
+            "coverage": dict(state.coverage),
+            "skill_packs": list(state.skill_packs),
+            "pending_approval_id": state.pending_approval_id,
+            "pending_action": state.pending_action,
+        }
+        self.mission_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.execution_path.with_name(self.execution_path.name + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str))
+        os.replace(tmp, self.execution_path)
+
+    def _write_profile_artifacts(self, state: MissionState) -> None:
+        payloads = (
+            (self.profile_path, state.target_profile),
+            (self.coverage_path, state.coverage),
+        )
+        for path, payload in payloads:
+            if not payload:
+                continue
+            text = json.dumps(payload, indent=2, sort_keys=True, default=str)
+            if path.exists():
+                try:
+                    if path.read_text() == text:
+                        continue
+                except OSError:
+                    pass
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text)
+            os.replace(tmp, path)
+
+    def _save_state(self, state: MissionState) -> None:
+        state.session_id = self.session.session_id
+        state.out_dir = str(self.out_dir)
+        state.save(self.state_path)
+        self._write_execution(state)
+        self._write_profile_artifacts(state)
+        try:
+            self.session_store.update_from_state(self.session, state)
+            self.session_store.register(self.session)
+        except Exception as exc:
+            print(f"  [MISSION] session update failed: {type(exc).__name__}: {exc}")
+
+    @staticmethod
+    def _authorization_id(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        return str(
+            payload.get("approval_id")
+            or (payload.get("authorization") or {}).get("approval_id")
+            or ""
+        )
+
+    def _remember_authorization(
+        self,
+        state: MissionState,
+        payload: Optional[Dict[str, Any]],
+        source: str,
+    ) -> None:
+        if not isinstance(payload, dict):
+            return
+        approval_id = self._authorization_id(payload)
+        if approval_id and any(
+            self._authorization_id(item) == approval_id
+            for item in state.human_authorizations
+        ):
+            return
+        entry = dict(payload)
+        entry.setdefault("recorded_at", _utc_now())
+        entry.setdefault("recorded_source", source)
+        state.human_authorizations.append(entry)
+
+    def _apply_action_approvals(self, state: MissionState) -> None:
+        if self.gate is None:
+            self._save_state(state)
+            return
+        applied = set()
+        for raw in state.human_authorizations:
+            if not isinstance(raw, dict):
+                continue
+            authorization = raw.get("authorization")
+            if isinstance(authorization, dict):
+                self.gate.register_human_authorization(authorization)
+        for action in self.approve_actions:
+            key = (action, str(self.target).lower())
+            if key in applied:
+                continue
+            if self.gate.human_covers(action, self.target, self.goal):
+                applied.add(key)
+                continue
+            try:
+                approval = self.gate.approve_action(
+                    action,
+                    self.target,
+                    source="cli",
+                    reason="approved via --approve-action",
+                    goal=self.goal,
+                    mission_id=state.mission_id,
+                )
+            except (ApprovalError, ValueError, TypeError) as exc:
+                print(f"  [MISSION] --approve-action ignored for {action}: {exc}")
+                continue
+            self.gate.activate_approval(str(approval.get("approval_id", "")))
+            self._remember_authorization(state, approval, "cli")
+            applied.add(key)
+            print(f"  [MISSION] action {action} pre-approved by operator")
+        self._save_state(state)
+
+    def _ensure_plan_approval(self, state: MissionState) -> bool:
+        if self.gate is None:
+            return True
+        if self.gate.refresh_human_authorization(target=self.target, goal=self.goal):
+            authorization = self.gate.human_authorization
+            if authorization is not None:
+                state.human_authorization = authorization.to_dict()
+                self._remember_authorization(
+                    state,
+                    {
+                        "approval_id": authorization.approval_id,
+                        "authorization": authorization.to_dict(),
+                    },
+                    "restored",
+                )
+            return True
+        if self.autonomy == "full":
+            print("  [MISSION] autonomy=full; running without a plan approval")
+            return True
+        if self.approve_plan is True:
+            payload = self.gate.approve_plan(
+                self.target,
+                self.goal,
+                source="cli",
+                reason="approved via --approve-plan",
+                mission_id=state.mission_id,
+            )
+            authorization = payload.get("authorization")
+            if isinstance(authorization, dict):
+                state.human_authorization = authorization
+            self._remember_authorization(state, payload, "cli")
+            self._save_state(state)
+            print(
+                f"  [MISSION] plan approved by human "
+                f"({payload.get('approval_id', '')})"
+            )
+            return True
+
+        decision = self.gate.request_plan_approval(
+            self.target,
+            self.goal,
+            interactive=self.interactive,
+        )
+        if decision.allowed:
+            authorization = decision.authorization or self.gate.human_authorization
+            if authorization is not None:
+                state.human_authorization = authorization.to_dict()
+                self._remember_authorization(
+                    state,
+                    {
+                        "approval_id": authorization.approval_id,
+                        "authorization": authorization.to_dict(),
+                    },
+                    "interactive",
+                )
+            self._save_state(state)
+            print("  [MISSION] plan approved by human; all actions are authorized")
+            return True
+        if decision.status == GateStatus.APPROVAL_REQUIRED:
+            state.status = "awaiting_approval"
+            state.pending_approval_id = str(decision.approval_id or "")
+            state.pending_action = "plan"
+            state.stop_reason = "; ".join(decision.reasons) or "plan approval required"
+            self._save_state(state)
+            notice = getattr(decision, "operator_notice", None)
+            if notice:
+                print(notice)
+            else:
+                print(f"  [MISSION] {state.stop_reason}")
+            if self.wait_approval:
+                outcome = self._wait_for_approval(state)
+                if outcome == "approved":
+                    return True
+            return False
+        state.status = "halted"
+        state.stop_reason = "; ".join(decision.reasons) or decision.status.value
+        self._save_state(state)
+        print(f"  [MISSION] plan denied by human: {state.stop_reason}")
+        return False
+
+    def _live_hosts(self) -> List[str]:
+        path = self.out_dir / "phase1-recon" / "live.txt"
+        if not path.exists():
+            return []
+        try:
+            return [
+                line.strip()
+                for line in path.read_text().splitlines()
+                if line.strip()
+            ]
+        except OSError:
+            return []
+
+    def _observe(self, state: MissionState) -> List[Dict[str, Any]]:
+        findings = self._findings()
+        keys = sorted(
+            str(item.get("key", ""))
+            for item in findings
+            if item.get("key")
+        )
+        state.findings_count = len(findings)
+        state.finding_keys = keys
+        state.findings_hash = _findings_hash(findings)
+        profile = TargetProfile.infer(
+            self.target,
+            findings,
+            scope_context=state.scope_context,
+            live_hosts=self._live_hosts(),
+        )
+        state.target_profile = profile.to_dict()
+        self.profile = profile
+        self._sync_coverage(state)
+        self._save_state(state)
+        return findings
+
+    def _sync_coverage(self, state: MissionState) -> None:
+        coverage = (
+            CoverageMatrix.from_dict(state.coverage)
+            if state.coverage
+            else CoverageMatrix.from_cards(self.cards, self.profile)
+        )
+        coverage.ensure_cards(self.cards, self.profile)
+        if not self.no_exploit:
+            entry = coverage.entry_for_action("exploit.validate")
+            if (
+                entry is not None
+                and entry.status == "not_applicable"
+                and entry.reason == "no-exploit mission policy"
+            ):
+                coverage.mark(entry.technique_id, "uncovered", reason="")
+        coverage.sync_state(state, self.cards, self.profile)
+        if self.no_exploit:
+            coverage.mark_action(
+                "exploit.validate",
+                "not_applicable",
+                reason="no-exploit mission policy",
+            )
+        state.coverage = coverage.to_dict()
+        self.coverage = coverage
+
+    def _feedback(self, state: MissionState, result: ActionResult) -> None:
+        state.iteration += 1
+        state.pending_approval_id = ""
+        state.pending_action = ""
+        state.mark_completed(result.action_id)
+        state.action_history.append(result.to_dict())
+        self._sync_coverage(state)
+        state.findings_count = result.findings_after
+        if result.new_findings > 0:
+            state.no_new_rounds = 0
+        else:
+            state.no_new_rounds += 1
+        if result.status == "error":
+            state.error = result.error
+        if result.resistance:
+            state.resistance_observations.append(
+                {
+                    "action_id": result.action_id,
+                    "status": result.status,
+                    "attempts": result.attempts,
+                    "signal": result.resistance,
+                }
+            )
+        if result.directive:
+            state.adaptive_profile[result.action_id] = result.directive
+        notice = getattr(result.decision, "operator_notice", None)
+        if notice:
+            state.operator_notices.append(
+                {
+                    "action_id": result.action_id,
+                    "mode": result.mode,
+                    "impact_class": result.impact_class,
+                    "notice": notice,
+                }
+            )
+        self._save_state(state)
+        print(
+            f"  [OODA {state.iteration}] {result.action_id}: {result.status} "
+            f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
+        )
+
+    def _budget_exceeded(self) -> bool:
+        if self._started_monotonic is None:
+            return False
+        return (time.monotonic() - self._started_monotonic) >= self.budget_seconds
+
+    def _no_progress_exhausted(
+        self,
+        state: MissionState,
+        findings: List[Dict[str, Any]],
+    ) -> bool:
+        if self.stop_after_no_new <= 0:
+            return False
+        if state.no_new_rounds < self.stop_after_no_new:
+            return False
+        return not self.planner.pending_core(
+            state,
+            findings,
+            self.profile,
+            self.coverage,
+        )
+
+    def _generate_report(self, state: MissionState) -> Optional[ActionResult]:
+        if "report.generate" in state.completed_actions:
+            return None
+        spec = self.registry.get("report.generate")
+        if spec is None:
+            return None
+        result = self.executor.execute(spec)
+        if result.blocked:
+            state.action_history.append(result.to_dict())
+            decision = getattr(result.decision, "status", None)
+            state.status = (
+                "awaiting_approval"
+                if decision == GateStatus.APPROVAL_REQUIRED
+                else "halted"
+            )
+            state.pending_approval_id = str(
+                getattr(result.decision, "approval_id", "") or ""
+            )
+            state.pending_action = (
+                result.action_id
+                if state.pending_approval_id
+                else ""
+            )
+            state.stop_reason = result.reason or result.status
+            notice = getattr(result.decision, "operator_notice", None)
+            if notice:
+                state.operator_notices.append(
+                    {
+                        "action_id": result.action_id,
+                        "mode": getattr(
+                            getattr(result.decision, "mode", None), "value", ""
+                        ),
+                        "impact_class": getattr(
+                            getattr(result.decision, "impact_class", None), "value", ""
+                        ),
+                        "notice": notice,
+                    }
+                )
+            self._save_state(state)
+        else:
+            self._feedback(state, result)
+        if not result.blocked and result.status == "error":
+            state.status = "error"
+            state.stop_reason = result.error or "report generation failed"
+        return result
+
+    def _write_summary(self, state: MissionState) -> None:
+        try:
+            from mission_report import write_summary
+
+            write_summary(self.out_dir, state, audit_path=self.out_dir / "gate-audit.jsonl")
+        except Exception as exc:
+            print(f"  [MISSION] summary write failed: {type(exc).__name__}: {exc}")
+
+    def _wait_for_approval(self, state: MissionState) -> str:
+        approval_id = str(state.pending_approval_id or "").strip()
+        if self.gate is None or not approval_id:
+            state.status = "halted"
+            state.stop_reason = "no pending approval to wait for"
+            self._save_state(state)
+            return "missing"
+        deadline = time.monotonic() + self.approval_timeout
+        print(
+            f"  [MISSION] waiting up to {self.approval_timeout}s for approval "
+            f"{approval_id}"
+        )
+        while True:
+            request = self.gate.approval_channel.get(approval_id)
+            if request is None:
+                state.status = "halted"
+                state.stop_reason = f"pending approval disappeared: {approval_id}"
+                self._save_state(state)
+                return "missing"
+            status = request.effective_status(self.gate.clock())
+            if status == ApprovalStatus.APPROVED.value:
+                authorization = self.gate.activate_approval(approval_id)
+                if authorization is not None:
+                    if authorization.scope == "mission":
+                        state.human_authorization = authorization.to_dict()
+                    self._remember_authorization(
+                        state,
+                        {
+                            "approval_id": authorization.approval_id,
+                            "authorization": authorization.to_dict(),
+                        },
+                        "resume",
+                    )
+                self.context.clear_authorization_cache()
+                state.status = "running"
+                state.stop_reason = ""
+                state.pending_approval_id = ""
+                state.pending_action = ""
+                self._save_state(state)
+                print(f"  [MISSION] approval {approval_id} granted; resuming")
+                return "approved"
+            if status in {
+                ApprovalStatus.DENIED.value,
+                ApprovalStatus.REVOKED.value,
+            }:
+                state.status = "halted"
+                state.stop_reason = f"approval {status}: {approval_id}"
+                self._save_state(state)
+                return status
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                state.status = "awaiting_approval"
+                state.stop_reason = (
+                    f"timed out after {self.approval_timeout}s waiting for approval"
+                )
+                self._save_state(state)
+                return "timeout"
+            time.sleep(min(self.approval_poll_interval, max(0.01, remaining)))
+
+    def _validate_requested_approval(self, state: MissionState) -> None:
+        requested = self.resume_approval_id
+        if not requested:
+            return
+        if state.status in ("done", "halted"):
+            raise ValueError(
+                f"mission is {state.status}; cannot resume with an approval"
+            )
+        pending_id = str(state.pending_approval_id or "").strip()
+        if not pending_id:
+            raise ValueError("mission has no pending approval")
+        if pending_id != requested:
+            raise ValueError(
+                f"approval {requested} does not match pending approval {pending_id}"
+            )
+        if self.gate is None:
+            raise ValueError("approval resume requires a risk gate")
+        request = self.gate.approval_channel.get(requested)
+        if request is None:
+            raise ValueError(f"approval not found: {requested}")
+        status = request.effective_status(self.gate.clock())
+        if status == ApprovalStatus.PENDING.value:
+            raise ValueError(
+                f"approval {requested} is still pending; decide it first"
+            )
+        if status != ApprovalStatus.APPROVED.value:
+            raise ValueError(f"approval {requested} is {status}")
+        pending_action = str(state.pending_action or "").strip()
+        if pending_action.lower() == "plan" or not pending_action:
+            if not request.matches(
+                action="PLAN",
+                target=self.target,
+                mission_id=state.mission_id,
+                goal=self.goal,
+                kind="plan",
+            ):
+                raise ValueError("approval does not match the mission plan")
+        else:
+            spec = self.registry.get(pending_action)
+            if spec is None:
+                raise ValueError(f"unknown pending action: {pending_action}")
+            if not request.matches(
+                action=spec.risk_action,
+                target=self.target,
+                mission_id=state.mission_id,
+                goal=self.goal,
+            ):
+                raise ValueError("approval does not match the pending action")
+        authorization = self.gate.activate_approval(requested)
+        if authorization is not None:
+            if authorization.scope == "mission":
+                state.human_authorization = authorization.to_dict()
+            self._remember_authorization(
+                state,
+                {
+                    "approval_id": authorization.approval_id,
+                    "authorization": authorization.to_dict(),
+                },
+                "resume",
+            )
+        state.pending_approval_id = ""
+        state.pending_action = ""
+        self._save_state(state)
+        print(f"  [MISSION] resuming with approval {requested}")
+
+    def run(self) -> MissionState:
+        state = self._load_state()
+        self._ensure_session_scope(state)
+        self._validate_requested_approval(state)
+        if state.status in ("done", "halted") and not self.fresh:
+            print(f"  [MISSION] existing state is {state.status}: {state.stop_reason}")
+            self._write_summary(state)
+            return state
+
+        self._save_state(state)
+        if not self._ensure_plan_approval(state):
+            self._write_summary(state)
+            return state
+        self._apply_action_approvals(state)
+
+        state.status = "running"
+        state.stop_reason = ""
+        state.finished_at = None
+        self._save_state(state)
+        self._started_monotonic = time.monotonic()
+
+        while state.iteration < self.max_iterations:
+            if self._budget_exceeded():
+                state.status = "budget_exhausted"
+                state.stop_reason = f"mission budget of {self.budget_seconds}s exceeded"
+                self._generate_report(state)
+                break
+
+            findings = self._observe(state)
+            self._refresh_technique_actions()
+            spec = self.planner.next_action(
+                state,
+                findings,
+                self.profile,
+                self.coverage,
+            )
+            if spec is None:
+                state.status = "done"
+                state.stop_reason = "no remaining actions"
+                break
+
+            result = self.executor.execute(spec)
+
+            if result.blocked:
+                state.action_history.append(result.to_dict())
+                decision = getattr(result.decision, "status", None)
+                state.status = (
+                    "awaiting_approval"
+                    if decision == GateStatus.APPROVAL_REQUIRED
+                    else "halted"
+                )
+                state.pending_approval_id = str(
+                    getattr(result.decision, "approval_id", "") or ""
+                )
+                state.pending_action = (
+                    result.action_id
+                    if state.pending_approval_id
+                    else ""
+                )
+                state.stop_reason = result.reason or result.status
+                notice = getattr(result.decision, "operator_notice", None)
+                if notice:
+                    state.operator_notices.append(
+                        {
+                            "action_id": result.action_id,
+                            "mode": getattr(
+                                getattr(result.decision, "mode", None), "value", ""
+                            ),
+                            "impact_class": getattr(
+                                getattr(result.decision, "impact_class", None), "value", ""
+                            ),
+                            "notice": notice,
+                        }
+                    )
+                self._save_state(state)
+                print(
+                    f"  [OODA {state.iteration + 1}] {result.action_id}: "
+                    f"{result.status} ({state.stop_reason})"
+                )
+                if (
+                    state.status == "awaiting_approval"
+                    and self.wait_approval
+                ):
+                    outcome = self._wait_for_approval(state)
+                    if outcome == "approved":
+                        continue
+                break
+
+            self._feedback(state, result)
+
+            if result.status == "error":
+                state.status = "error"
+                state.stop_reason = result.error or "action failed"
+                break
+            if spec.terminal:
+                state.status = "done"
+                state.stop_reason = "report generated"
+                break
+            if self._no_progress_exhausted(state, self._findings()):
+                state.stop_reason = (
+                    f"no new findings after {state.no_new_rounds} iteration(s)"
+                )
+                self._generate_report(state)
+                if state.status == "running":
+                    state.status = "done"
+                break
+
+        if state.status == "running":
+            state.status = "done"
+            state.stop_reason = "maximum iterations reached"
+            self._generate_report(state)
+
+        if not state.finished_at:
+            state.finished_at = _utc_now()
+        self._save_state(state)
+        self._write_summary(state)
+        print(
+            f"  [MISSION] {state.status} after {state.iteration} iteration(s); "
+            f"findings={state.findings_count}"
+        )
+        return state

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 pentx_common.py — Shared library for all pentx phases.
-Provides: findings store (JSON), HTTP helpers, PoC capture, fallback scanners.
+Provides: findings store (JSONL v2), HTTP helpers, PoC capture, fallback scanners.
 """
 
 import json
@@ -12,12 +12,16 @@ import ssl
 import time
 import threading
 import argparse
+import contextlib
+import copy
 import subprocess
 import shlex
 from pathlib import Path
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Iterable, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import findings_schema
 
 try:
     import requests
@@ -26,31 +30,143 @@ try:
 except ImportError:
     REQUESTS_AVAILABLE = False
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
 # ──────────────────────────────────────────────────────────────────────
-# Findings store (JSONL + in-memory dedup)
+# Findings store (JSONL v2 + in-memory dedup + atomic persistence)
 # ──────────────────────────────────────────────────────────────────────
+
+PHASE_DIRECTORIES = {
+    1: "phase1-recon",
+    2: "phase2-scan",
+    3: "phase3-vuln",
+    4: "phase4-exploit",
+    5: "phase5-report",
+}
+
+PHASE_CONTEXT = {
+    1: (1,),
+    2: (1, 2),
+    3: (1, 2, 3),
+    4: (1, 2, 3, 4),
+    5: (1, 2, 3, 4, 5),
+}
+
+
+def _snapshot_host(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if "://" not in text:
+        text = f"//{text}"
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").strip().strip(".").lower()
+    return host or None
+
+
+def _snapshot_in_scope(finding: Dict[str, Any], target_host: Optional[str]) -> bool:
+    if not target_host:
+        return True
+    host = _snapshot_host(finding.get("host"))
+    if not host:
+        return True
+    return host == target_host or host.endswith(f".{target_host}")
+
 
 class FindingsStore:
     def __init__(self, out_dir: Path):
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.out_dir / "findings.jsonl"
+        self.lock_path = self.out_dir / ".findings.jsonl.lock"
         self._by_key: Dict[str, Dict] = {}
+        self._lock = threading.RLock()
         self._load()
 
     def _load(self):
-        if self.path.exists():
-            for line in self.path.read_text().splitlines():
+        if not self.path.exists():
+            return
+        for line in self.path.read_text(errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                finding = findings_schema.migrate_finding(json.loads(line))
+            except Exception:
+                continue
+            key = finding.get("key")
+            if not key:
+                continue
+            if key in self._by_key:
+                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+            else:
+                self._by_key[key] = finding
+
+    @contextlib.contextmanager
+    def _file_lock(self):
+        if fcntl is None:
+            yield
+            return
+        handle = self.lock_path.open("a+")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+
+    def _merge_on_disk(self) -> None:
+        if not self.path.exists():
+            return
+        for line in self.path.read_text(errors="replace").splitlines():
+            if not line.strip():
+                continue
+            try:
+                finding = findings_schema.migrate_finding(json.loads(line))
+            except Exception:
+                continue
+            key = finding.get("key")
+            if not key:
+                continue
+            if key in self._by_key:
+                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+            else:
+                self._by_key[key] = finding
+
+    def _atomic_write(self, records: List[Dict]) -> None:
+        temp_path = self.path.with_name(
+            f".{self.path.name}.tmp.{os.getpid()}.{threading.get_ident()}"
+        )
+        try:
+            with temp_path.open("w") as handle:
+                for finding in records:
+                    handle.write(json.dumps(finding, sort_keys=True, default=str) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, self.path)
+        finally:
+            if temp_path.exists():
                 try:
-                    f = json.loads(line)
-                    self._by_key[f["key"]] = f
-                except Exception:
+                    temp_path.unlink()
+                except OSError:
                     pass
 
-    def _save(self):
-        with self.path.open("w") as f:
-            for v in self._by_key.values():
-                f.write(json.dumps(v) + "\n")
+    def _save(self, overrides: Optional[Dict[str, Dict[str, Any]]] = None):
+        with self._lock:
+            with self._file_lock():
+                self._merge_on_disk()
+                for key, fields in (overrides or {}).items():
+                    if key in self._by_key:
+                        self._by_key[key].update(fields)
+                records = sorted(self._by_key.values(), key=lambda f: str(f.get("key", "")))
+                self._atomic_write(records)
 
     @staticmethod
     def make_key(host: str, port: int, category: str, name: str) -> str:
@@ -59,57 +175,367 @@ class FindingsStore:
     def add(self, host: str, port: int, category: str, name: str,
             severity: str, status: str, evidence: Dict[str, Any],
             description: str = "", remediation: str = "", cvss: float = 0.0,
-            references: List[str] = None, poc_request: str = "", poc_response: str = "") -> str:
+            references: List[str] = None, poc_request: str = "", poc_response: str = "",
+            *, risk: Any = None, confidence: Optional[float] = None,
+            capability: str = "", effects: Optional[List[str]] = None,
+            source_action: str = "") -> str:
         key = self.make_key(host, port, category, name)
+        inferred_capability = capability or findings_schema.infer_capability(category, name)
+        try:
+            confidence_value = (
+                float(confidence)
+                if confidence is not None
+                else float(findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1))
+            )
+        except (TypeError, ValueError):
+            confidence_value = float(findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1))
+        if hasattr(risk, "to_dict"):
+            risk = risk.to_dict()
         finding = {
+            "schema_version": findings_schema.SCHEMA_VERSION,
             "key": key,
             "host": host,
             "port": port,
             "category": category,
             "name": name,
-            "severity": severity,          # Critical / High / Medium / Low / Info
-            "status": status,              # Confirmed / Potential / FalsePositive
+            "severity": severity,
+            "status": status,
+            "confidence": confidence_value,
+            "capability": inferred_capability,
+            "effects": (
+                [str(effect) for effect in effects]
+                if isinstance(effects, (list, tuple, set))
+                else findings_schema.infer_effects(inferred_capability)
+            ),
             "evidence": evidence,
             "description": description,
             "remediation": remediation,
             "cvss": cvss,
             "references": references or [],
-            "poc_request": poc_request,
-            "poc_response": poc_response,
-            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            "poc_request": poc_request or "",
+            "poc_response": (poc_response or "")[:50000],
+            "risk": risk if isinstance(risk, dict) else None,
+            "source_action": source_action or "",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
-        # dedup: if Confirmed already exists, don't downgrade
-        if key in self._by_key:
-            existing = self._by_key[key]
-            if existing["status"] == "Confirmed" and status != "Confirmed":
-                return key  # keep existing Confirmed
-            if existing["severity"] == "Critical" and severity != "Critical":
-                finding["severity"] = existing["severity"]
-        self._by_key[key] = finding
-        self._save()
+        with self._lock:
+            if key in self._by_key:
+                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+            else:
+                self._by_key[key] = findings_schema.migrate_finding(finding)
+            self._save()
         return key
 
     def get_all(self) -> List[Dict]:
-        return list(self._by_key.values())
+        with self._lock:
+            return [copy.deepcopy(finding) for finding in self._by_key.values()]
 
     def get_confirmed(self) -> List[Dict]:
-        return [f for f in self._by_key.values() if f["status"] == "Confirmed"]
+        return [f for f in self.get_all() if f.get("status") == "Confirmed"]
+
+    def get_by_capability(self, capability: str) -> List[Dict]:
+        return [f for f in self.get_all() if f.get("capability") == capability]
 
     def set_status(self, key: str, status: str):
-        if key in self._by_key:
-            self._by_key[key]["status"] = status
-            self._save()
+        with self._lock:
+            if key in self._by_key:
+                confidence = findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1)
+                self._by_key[key]["status"] = status
+                self._by_key[key]["confidence"] = confidence
+                self._save({key: {"status": status, "confidence": confidence}})
 
     def set_poc(self, key: str, req: str, resp: str):
-        if key in self._by_key:
-            self._by_key[key]["poc_request"] = req
-            self._by_key[key]["poc_response"] = resp[:50000]  # cap
-            self._save()
+        with self._lock:
+            if key in self._by_key:
+                safe_request = req or ""
+                safe_response = (resp or "")[:50000]
+                self._by_key[key]["poc_request"] = safe_request
+                self._by_key[key]["poc_response"] = safe_response
+                self._save({key: {"poc_request": safe_request, "poc_response": safe_response}})
+
+    def set_risk(self, key: str, risk: Any) -> bool:
+        with self._lock:
+            if key not in self._by_key:
+                return False
+            if hasattr(risk, "to_dict"):
+                risk = risk.to_dict()
+            fields = {"risk": risk}
+            if isinstance(risk, dict) and risk.get("action"):
+                fields["source_action"] = risk["action"]
+            self._by_key[key].update(fields)
+            self._save({key: fields})
+            return True
+
+    def get_risk_summary(self, goal: Optional[str] = None) -> Dict[str, Any]:
+        findings = self.get_all()
+        assessed = [f for f in findings if isinstance(f.get("risk"), dict)]
+        by_tier: Dict[str, int] = {}
+        composites: List[float] = []
+        for finding in assessed:
+            risk = finding["risk"]
+            tier = (
+                risk.get("applied_tier")
+                or risk.get("computed_tier")
+                or risk.get("tier")
+                or "Unknown"
+            )
+            by_tier[tier] = by_tier.get(tier, 0) + 1
+            try:
+                composites.append(float(risk.get("composite") or 0.0))
+            except (TypeError, ValueError):
+                pass
+        top = sorted(
+            assessed,
+            key=lambda f: float(f.get("risk", {}).get("composite") or 0.0),
+            reverse=True,
+        )[:10]
+        return {
+            "goal": goal,
+            "total": len(findings),
+            "assessed": len(assessed),
+            "confirmed": sum(1 for f in findings if f.get("status") == "Confirmed"),
+            "potential": sum(1 for f in findings if f.get("status") == "Potential"),
+            "by_tier": by_tier,
+            "avg_composite": round(sum(composites) / len(composites), 2) if composites else 0.0,
+            "max_cvss": max((float(f.get("cvss") or 0.0) for f in findings), default=0.0),
+            "top_findings": [
+                {
+                    "key": f.get("key"),
+                    "host": f.get("host"),
+                    "name": f.get("name"),
+                    "cvss": f.get("cvss"),
+                    "composite": f.get("risk", {}).get("composite"),
+                    "tier": f.get("risk", {}).get("applied_tier")
+                    or f.get("risk", {}).get("computed_tier"),
+                    "action": f.get("source_action")
+                    or f.get("risk", {}).get("action"),
+                }
+                for f in top
+            ],
+        }
+
+    @classmethod
+    def merge_dirs(cls, dirs) -> List[Dict]:
+        merged: Dict[str, Dict] = {}
+        for directory in dirs:
+            base = Path(directory)
+            path = base / "findings.jsonl" if base.is_dir() else base
+            if not path.exists():
+                continue
+            for line in path.read_text(errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    finding = findings_schema.migrate_finding(json.loads(line))
+                except Exception:
+                    continue
+                key = finding.get("key")
+                if not key:
+                    continue
+                if key in merged:
+                    merged[key] = findings_schema.merge_findings(merged[key], finding)
+                else:
+                    merged[key] = finding
+        return [merged[key] for key in sorted(merged)]
+
+    def get_context_snapshot(
+        self,
+        target_phase: Any,
+        *,
+        target: Any = None,
+        goal: Optional[str] = None,
+        include_false_positives: bool = False,
+        context_root: Any = None,
+    ) -> Dict[str, Any]:
+        try:
+            phase = int(target_phase)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("target_phase must be an integer phase number") from exc
+        if phase not in PHASE_CONTEXT:
+            raise ValueError(f"unsupported target_phase: {target_phase}")
+
+        root = Path(context_root) if context_root is not None else self.out_dir.parent
+        source_dirs = [root / PHASE_DIRECTORIES[item] for item in PHASE_CONTEXT[phase]]
+        resolved = {path.resolve() for path in source_dirs}
+        if self.out_dir.resolve() not in resolved:
+            source_dirs.append(self.out_dir)
+
+        target_host = _snapshot_host(target)
+        excluded_false_positive = 0
+        excluded_out_of_scope = 0
+        selected: List[Dict[str, Any]] = []
+        for finding in self.merge_dirs(source_dirs):
+            if not include_false_positives and finding.get("status") == "FalsePositive":
+                excluded_false_positive += 1
+                continue
+            if not _snapshot_in_scope(finding, target_host):
+                excluded_out_of_scope += 1
+                continue
+            selected.append(finding)
+
+        cvss_values = []
+        severity_counts: Dict[str, int] = {}
+        capability_counts: Dict[str, int] = {}
+        for finding in selected:
+            try:
+                cvss = float(finding.get("cvss") or 0.0)
+            except (TypeError, ValueError):
+                cvss = 0.0
+            if cvss > 0.0:
+                cvss_values.append(cvss)
+            severity = str(finding.get("severity") or "Unknown")
+            severity_counts[severity] = severity_counts.get(severity, 0) + 1
+            capability = str(finding.get("capability") or "unknown")
+            capability_counts[capability] = capability_counts.get(capability, 0) + 1
+
+        max_cvss = max(cvss_values, default=0.0)
+        return {
+            "target_phase": phase,
+            "target": str(target or ""),
+            "goal": str(goal or ""),
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "source_dirs": [str(path) for path in source_dirs],
+            "findings": selected,
+            "total": len(selected),
+            "confirmed": sum(1 for finding in selected if finding.get("status") == "Confirmed"),
+            "potential": sum(1 for finding in selected if finding.get("status") == "Potential"),
+            "max_cvss": round(max_cvss, 4),
+            "v_aggregated": round(max_cvss, 4),
+            "by_severity": severity_counts,
+            "by_capability": capability_counts,
+            "excluded": {
+                "false_positive": excluded_false_positive,
+                "out_of_scope": excluded_out_of_scope,
+            },
+        }
+
+    def import_findings(self, findings: Iterable[Dict[str, Any]]) -> int:
+        imported = 0
+        with self._lock:
+            for finding in findings:
+                if not isinstance(finding, dict):
+                    continue
+                try:
+                    normalized = findings_schema.migrate_finding(dict(finding))
+                except Exception:
+                    continue
+                key = normalized.get("key")
+                if not key:
+                    continue
+                existing = self._by_key.get(key)
+                if existing is None:
+                    self._by_key[key] = normalized
+                else:
+                    self._by_key[key] = findings_schema.merge_findings(existing, normalized)
+                imported += 1
+            if imported:
+                self._save()
+        return imported
+
+    def validate(self) -> List[str]:
+        errors: List[str] = []
+        with self._lock:
+            for key, finding in self._by_key.items():
+                for error in findings_schema.validate_finding(finding):
+                    errors.append(f"{key}: {error}")
+        return errors
 
 
 # ──────────────────────────────────────────────────────────────────────
 # HTTP helpers — always capture raw request/response for PoC
 # ──────────────────────────────────────────────────────────────────────
+
+_HTTP_OBSERVERS: List[Any] = []
+_HTTP_OBSERVER_LOCK = threading.Lock()
+_HTTP_PROFILE: Optional[Dict[str, Any]] = None
+_HTTP_PACE_LOCK = threading.Lock()
+_HTTP_LAST_REQUEST = 0.0
+
+
+class HttpObservationRecorder:
+    """Collect lightweight response signals for adaptive execution."""
+
+    def __init__(self) -> None:
+        self.rows: List[Dict[str, Any]] = []
+
+    def __enter__(self) -> "HttpObservationRecorder":
+        with _HTTP_OBSERVER_LOCK:
+            _HTTP_OBSERVERS.append(self)
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        with _HTTP_OBSERVER_LOCK:
+            if self in _HTTP_OBSERVERS:
+                _HTTP_OBSERVERS.remove(self)
+
+    def record(self, row: Dict[str, Any]) -> None:
+        if len(self.rows) < 1000:
+            self.rows.append(row)
+
+
+def http_observation_recorder() -> HttpObservationRecorder:
+    return HttpObservationRecorder()
+
+
+def set_http_profile(profile: Any) -> None:
+    global _HTTP_PROFILE, _HTTP_LAST_REQUEST
+    if profile is None:
+        _HTTP_PROFILE = None
+        with _HTTP_PACE_LOCK:
+            _HTTP_LAST_REQUEST = 0.0
+        return
+    _HTTP_PROFILE = {
+        "rate_limit": float(getattr(profile, "rate_limit", 0.0) or 0.0),
+        "timeout": int(getattr(profile, "timeout", 15) or 15),
+    }
+
+
+def clear_http_profile() -> None:
+    global _HTTP_PROFILE, _HTTP_LAST_REQUEST
+    _HTTP_PROFILE = None
+    with _HTTP_PACE_LOCK:
+        _HTTP_LAST_REQUEST = 0.0
+
+
+def _http_pace() -> None:
+    global _HTTP_LAST_REQUEST
+    profile = _HTTP_PROFILE
+    if not profile:
+        return
+    rate = float(profile.get("rate_limit", 0.0) or 0.0)
+    if rate <= 0:
+        return
+    interval = 1.0 / rate
+    with _HTTP_PACE_LOCK:
+        now = time.monotonic()
+        wait = max(0.0, _HTTP_LAST_REQUEST + interval - now)
+        _HTTP_LAST_REQUEST = max(now, _HTTP_LAST_REQUEST + interval)
+    if wait > 0:
+        time.sleep(wait)
+
+
+def _record_http_observation(
+    *,
+    method: str,
+    url: str,
+    status: int,
+    headers: Any = None,
+    latency_ms: Optional[float] = None,
+    error: Optional[str] = None,
+) -> None:
+    row = {
+        "method": method,
+        "url": url,
+        "status": int(status or 0),
+        "headers": dict(headers or {}),
+        "latency_ms": latency_ms,
+        "error": error,
+    }
+    with _HTTP_OBSERVER_LOCK:
+        observers = list(_HTTP_OBSERVERS)
+    for observer in observers:
+        observer.record(row)
+
 
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Pentx/1.0; +https://pentx.local)",
@@ -147,16 +573,36 @@ def http_request(method: str, url: str, headers: Dict = None,
         req_lines.append(data)
     raw_req = "\r\n".join(req_lines)
 
+    effective_timeout = timeout
+    if _HTTP_PROFILE:
+        effective_timeout = min(int(timeout), int(_HTTP_PROFILE.get("timeout", timeout)))
+    started = time.monotonic()
     try:
+        _http_pace()
         resp = requests.request(method, url, headers=hdrs, data=data,
-                                timeout=timeout, verify=verify_ssl,
+                                timeout=effective_timeout, verify=verify_ssl,
                                 allow_redirects=allow_redirects)
+        latency_ms = (time.monotonic() - started) * 1000.0
         raw_resp = f"HTTP/1.1 {resp.status_code} {resp.reason}\r\n"
         for k, v in resp.headers.items():
             raw_resp += f"{k}: {v}\r\n"
         raw_resp += "\r\n" + resp.text
+        _record_http_observation(
+            method=method,
+            url=url,
+            status=resp.status_code,
+            headers=resp.headers,
+            latency_ms=latency_ms,
+        )
         return raw_req, raw_resp, resp.status_code
     except requests.exceptions.RequestException as e:
+        _record_http_observation(
+            method=method,
+            url=url,
+            status=0,
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            error=str(e),
+        )
         return raw_req, f"ERROR: {e}", 0
 
 

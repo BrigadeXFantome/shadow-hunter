@@ -15,7 +15,7 @@ phase_vuln.py — Phase 3: Vulnerability Assessment + Proof-of-Concept Generatio
 
 import sys, re, json, ssl, socket, datetime, time
 from pathlib import Path
-from urllib.parse import urlparse, quote, urlencode
+from urllib.parse import urlparse, quote, urlencode, urljoin
 try:
     from bs4 import BeautifulSoup
 except ImportError:

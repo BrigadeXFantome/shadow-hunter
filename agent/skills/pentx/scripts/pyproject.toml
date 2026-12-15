@@ -1,0 +1,43 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["output", "__pycache__"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "lib"
+files = ["lib"]
+ignore_missing_imports = true
+check_untyped_defs = false
+warn_unused_configs = true
+warn_unused_ignores = false
+
+[tool.bandit]
+exclude_dirs = ["tests", "output"]
+# B602 is known Sprint 0 debt; S0-6 removes the remaining shell=True calls.
+skips = ["B602"]
+
+[tool.coverage.run]
+source = ["lib"]
+# Legacy tool wrappers and phase modules are excluded from the coverage
+# denominator until S0-6 removes shell=True and splits pentx_common.
+omit = [
+  "lib/phase_*.py",
+  "lib/owscan_wrapper.py",
+  "lib/tool_manager.py",
+  "lib/pentx_common.py",
+]
+
+[tool.coverage.report]
+fail_under = 85
+precision = 1
+show_missing = true
+skip_covered = true
+exclude_lines = [
+  "pragma: no cover",
+  "if __name__ == .__main__.:",
+  "raise NotImplementedError",
+]

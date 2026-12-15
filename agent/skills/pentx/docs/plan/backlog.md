@@ -12,7 +12,7 @@ un ID et l'ADR associé.
 | D0-3 | Rédiger les 12 ADR et les résumés FR | done | `docs/pentx-autonomy-bootstrap` |
 | D0-4 | Rédiger design, plan, sprints, dev, ops, schémas | done | `docs/pentx-autonomy-bootstrap` |
 | D0-5 | Aligner AGENTS, README, SKILL et la CI | done | `docs/pentx-autonomy-bootstrap` |
-| D0-6 | Commit, push, PR et checkpoint | review | `docs/pentx-autonomy-bootstrap` |
+| D0-6 | Commit, push, PR et checkpoint | done | `docs/pentx-autonomy-bootstrap` |
 
 ## Sprint 0 — Fondations
 
@@ -24,7 +24,7 @@ un ID et l'ADR associé.
 | S0-4 | Scope baseline fail-closed, IDN/IPv6 | ADR-0002 | todo | D0 |
 | S0-5 | Preuves Confirmed + redaction + HTML | ADR-0010 | todo | S0-1 |
 | S0-6 | Suppression shell=True, clé en dur, flags cassés | ADR-0010 | todo | D0 |
-| S0-7 | CI, cache pip, CodeQL, lint/type/security | ADR-0012 | todo | D0 |
+| S0-7 | CI, cache pip, CodeQL, lint/type/security | ADR-0012 | review | D0 |
 | S0-8 | Cache de gate cible/policy/epoch | ADR-0003 | todo | S0-2, S0-4 |
 | S0-T | Branche `test/refactor-doctrine`, nouveaux tests d'abord | — | todo | S0-1, S0-4 |
 

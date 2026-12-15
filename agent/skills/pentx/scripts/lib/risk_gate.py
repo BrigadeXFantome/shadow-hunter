@@ -614,7 +614,7 @@ class RiskGate:
         approval_id: str = "",
         expires_at: str = "",
     ) -> ExecutionBrief:
-        scope = getattr(self.scope_context, "to_dict", lambda: {})()
+        scope: Dict[str, Any] = getattr(self.scope_context, "to_dict", lambda: {})()
         return ExecutionBrief(
             target=target,
             goal=goal,

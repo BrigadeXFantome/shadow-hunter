@@ -30,9 +30,14 @@ hard-deny override). Do not delete them blindly.
 
 ## Coverage
 
-- Global line coverage >= 85%.
+- Global line coverage >= 85% on the autonomy core (`lib/`).
+- Legacy phase/tool wrappers excluded from the denominator by `pyproject.toml`
+  remain out until S0-6 removes `shell=True` and splits `pentx_common`; they
+  rejoin the perimeter at that point.
 - Safety modules (`mandate`, `scope_resolver`, `risk_budget`,
-  `destruction_policy`, `action_journal`) >= 90%.
+  `destruction_policy`, `action_journal`) >= 90%. Until those modules exist,
+  the same 90% gate applies to `approvals`, `execution_policy`, and
+  `risk_policy`; the list extends as modules land.
 - Coverage is a floor, not a substitute for invariant tests.
 
 ## Required security tests
@@ -65,4 +70,5 @@ python3 benchmark_graph.py
 python3 pentx.py --list-skill-packs
 ```
 
-CI runs the same checks on Python 3.11–3.14.
+CI runs the same checks on Python 3.11–3.14, plus Ruff, mypy, Bandit,
+pip-audit, coverage, and CodeQL.

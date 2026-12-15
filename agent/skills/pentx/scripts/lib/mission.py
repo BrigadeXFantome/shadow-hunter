@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from action_executor import ActionExecutor, ActionResult
+from action_journal import (
+    ActionJournal,
+    JOURNAL_FILENAME,
+    SUSPENDED,
+)
 from approvals import ApprovalError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
@@ -408,6 +413,8 @@ class MissionController:
         self.coverage_path = self.mission_dir / "coverage.json"
         self.trace_path = self.mission_dir / TRACE_FILENAME
         self.trace: Optional[MissionTrace] = None
+        self.journal_path = self.mission_dir / JOURNAL_FILENAME
+        self.journal: Optional[ActionJournal] = None
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
 
@@ -630,6 +637,72 @@ class MissionController:
             self.session_store.register(self.session)
         except Exception as exc:
             print(f"  [MISSION] session update failed: {type(exc).__name__}: {exc}")
+
+    def _open_journal(self, state: MissionState) -> bool:
+        try:
+            journal = ActionJournal(
+                self.journal_path,
+                mission_id=state.mission_id,
+            )
+            journal.replay()
+            pending = journal.pending_decisions
+            if pending:
+                for event in pending:
+                    journal.record_settlement(
+                        decision_event_id=str(event.get("event_id", "")),
+                        action_id=str(event.get("action_id", "")),
+                        decision=str(event.get("decision", "")),
+                        tier=str(event.get("tier", "")),
+                        target=str(event.get("target", "")),
+                        status=SUSPENDED,
+                        details={
+                            "reason_code": "interrupted_decision",
+                            "recovered_on_startup": True,
+                        },
+                    )
+                state.status = "halted"
+                state.safe_mode = True
+                state.stop_reason = (
+                    f"{len(pending)} interrupted action decision(s) recovered "
+                    "as Suspended; operator review required"
+                )
+                state.error = state.stop_reason
+                state.operator_notices.append(
+                    {
+                        "action_id": str(pending[0].get("action_id", "")),
+                        "mode": "safe",
+                        "impact_class": "",
+                        "notice": state.stop_reason,
+                    }
+                )
+                self._save_state(state)
+                print(f"  [JOURNAL] {state.stop_reason}")
+            self.journal = journal
+            if hasattr(self.executor, "set_journal"):
+                self.executor.set_journal(journal)
+            return not pending
+        except Exception as exc:
+            state.status = "halted"
+            state.safe_mode = True
+            state.error = (
+                "action journal integrity error: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            state.stop_reason = state.error
+            state.operator_notices.append(
+                {
+                    "action_id": "",
+                    "mode": "safe",
+                    "impact_class": "",
+                    "notice": (
+                        "Action journal integrity error; mission is read-only. "
+                        "Inspect mission/actions.jsonl before resuming."
+                    ),
+                }
+            )
+            self._save_state(state)
+            print(f"  [JOURNAL] {state.error}")
+            return False
 
     def _ensure_trace(self, state: MissionState) -> Optional[MissionTrace]:
         if self.trace is not None:
@@ -976,6 +1049,9 @@ class MissionController:
                 else ""
             )
             state.stop_reason = result.reason or result.status
+            if getattr(result, "journal_error", False):
+                state.safe_mode = True
+                state.error = result.error or result.reason
             notice = getattr(result.decision, "operator_notice", None)
             if notice:
                 state.operator_notices.append(
@@ -1133,6 +1209,9 @@ class MissionController:
     def run(self) -> MissionState:
         state = self._load_state()
         self._ensure_session_scope(state)
+        if not self._open_journal(state):
+            self._write_summary(state)
+            return state
         self._validate_requested_approval(state)
         if state.status in ("done", "halted") and not self.fresh:
             print(f"  [MISSION] existing state is {state.status}: {state.stop_reason}")
@@ -1193,6 +1272,9 @@ class MissionController:
                     else ""
                 )
                 state.stop_reason = result.reason or result.status
+                if getattr(result, "journal_error", False):
+                    state.safe_mode = True
+                    state.error = result.error or result.reason
                 notice = getattr(result.decision, "operator_notice", None)
                 if notice:
                     state.operator_notices.append(

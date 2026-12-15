@@ -545,14 +545,16 @@ DEFAULT_HEADERS = {
 }
 
 def http_request(method: str, url: str, headers: Optional[Dict] = None,
-                 data: Optional[str] = None, timeout: int = 15, verify_ssl: bool = False,
+                 data: Optional[str] = None, timeout: int = 15,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
     """
     Returns (raw_request, raw_response, status_code).
     Uses python-requests if available, else falls back to raw socket (basic).
+    TLS certificates are always verified; add a private CA to the trust store
+    for targets that use self-signed certificates.
     """
     if not REQUESTS_AVAILABLE:
-        return _http_raw(method, url, headers, data, timeout, verify_ssl)
+        return _http_raw(method, url, headers, data, timeout)
 
     hdrs = DEFAULT_HEADERS.copy()
     if headers:
@@ -580,7 +582,7 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
     try:
         _http_pace()
         resp = requests.request(method, url, headers=hdrs, data=data,
-                                timeout=effective_timeout, verify=verify_ssl,
+                                timeout=effective_timeout, verify=True,
                                 allow_redirects=allow_redirects)
         latency_ms = (time.monotonic() - started) * 1000.0
         raw_resp = f"HTTP/1.1 {resp.status_code} {resp.reason}\r\n"
@@ -607,7 +609,7 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
 
 
 def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str],
-              timeout: int, verify_ssl: bool) -> Tuple[str, str, int]:
+              timeout: int) -> Tuple[str, str, int]:
     """Minimal raw socket HTTP for when requests is unavailable."""
     parsed = urlparse(url)
     host = parsed.hostname
@@ -634,9 +636,6 @@ def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str
         sock = socket.create_connection((host, port), timeout=timeout)
         if parsed.scheme == "https":
             ctx = ssl.create_default_context()
-            if not verify_ssl:
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
             sock = ctx.wrap_socket(sock, server_hostname=host)
         sock.sendall(raw_req.encode())
         resp = b""

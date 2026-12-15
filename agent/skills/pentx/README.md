@@ -19,6 +19,14 @@
 
 </div>
 
+> **Status: alpha / foundation remediation.** The current runtime is legacy: scope
+> is advisory, approval checks are not consistently blocking, and the loopback API
+> is unauthenticated. The target doctrine (signed mandate, fail-closed scope,
+> risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)
+> is specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do
+> not treat the claims below as already enforced. Start with
+> [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
+
 ---
 
 ## 📸 Screenshots
@@ -71,20 +79,23 @@ bash tools_check.sh
 python3 pentx.py https://target.com:4280/
 ```
 
-No scope or approval files are required. Pentx opens a durable session and runs
-an OODA loop. The default `--autonomy assisted` asks for **one plan approval**
-before execution: interactively in a TTY, or non-interactively with
-`--approve-plan`. Without that approval the mission stops cleanly as
-`awaiting_approval` and can be resumed later. Once the plan is approved, all
-mission actions are authorized; only an explicit human deny or revoke can stop
-them. System checks (scope, expiry, safe mode, approval consumption, ledger
-integrity) are approval boundaries and audit signals — they never veto an
-approved human decision.
+**Target doctrine:** a signed mandate is required, with explicit scope roots,
+tier limits, budget, expiry, nonce, and policy hash. Co-Pilot is the default:
+the agent executes tactically and suspends the affected branch on scope
+extension, tier increase, 80% budget, destructive batch, or mandate/policy
+change. Auto-Pilot is opt-in and still stops at 100% budget and on integrity
+errors. A plan approval is a strategic decision, not blanket authorization.
 
-`--autonomy full` skips the plan approval and asks for a human decision only on
-critical or high-risk actions. `--approve-action ACTION` pre-approves a specific
-action. On target resistance (WAF, 403/429/503, auth challenge, latency), the
-action retries once with a reduced profile before the planner falls back.
+**Legacy migration:** the current CLI may still accept `--autonomy assisted`
+and `--autonomy full`, and may operate without a mandate. Do not rely on that for
+safety; it is temporary. Scope, expiry, approval consumption, and ledger
+integrity are enforced at the gate in the target design, not advisory. Tier 3
+requires two ephemeral signals or a signed window; `--approve-plan` or
+`--override` alone is not enough.
+
+On target resistance (WAF, 403/429/503, auth challenge, latency), reduce the
+rate, publish the resistance signal, and re-plan according to the risk budget.
+Do not retry blindly.
 
 Planning is deterministic: technique cards map each action to its phase,
 priority, required signals and coverage domain, while the target profile and
@@ -166,11 +177,14 @@ python3 pentx.py https://target.com --goal FOOTHOLD --approve-plan
 python3 pentx.py https://target.com --goal FOOTHOLD --autonomy full
 ```
 
-`RECON` is the default. Scope is an arbitration context, not a hard stop.
-Hard-deny actions (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) require explicit
-human authorization (`--approve-plan`, `--approve-action`, or `--override` with
-a reason). `--no-exploit` and `--safe-mode` still apply; in safe mode an active
-action is routed to the human instead of being silently refused.
+`RECON` is the default. **Target doctrine:** scope is fail-closed (active roots
+only; CNAME/CDN vhost with pinned addresses; metadata/link-local/loopback
+excluded). A signed mandate is required; `--operator-scope` may narrow or clarify
+it, not broaden it. Tier 3/destructive classes require two ephemeral signals or
+a signed window plus compensation; `--approve-plan` or `--override` alone is not
+enough. The legacy CLI may still accept those flags during migration. `--no-exploit`
+and `--safe-mode` still apply; in safe mode an active action is routed to the
+human instead of being silently refused.
 
 ### 4. Skill Packs
 
@@ -418,7 +432,7 @@ Options:
   --mission-budget N  Mission time budget in seconds (default: 1800)
   --super-audit       Require explicit --operator-scope
   --exclude HOST      Quarantine a host or domain (repeatable)
-  --autonomy LEVEL    assisted (default) or full
+  --autonomy LEVEL    Legacy: assisted (default) or full. Target: Co-Pilot/Auto-Pilot.
   --skill-pack PACK   Activate a technique pack (repeatable): web, api, cloud, infrastructure, all
   --list-skill-packs  List available technique packs and exit
   --approve-plan      Approve the mission plan non-interactively
@@ -442,7 +456,10 @@ Options:
 ```
 
 `--autonomous` is a legacy profile step-up toggle; it is not an autonomy level.
-Use `--autonomy assisted|full` to choose the human-approval model.
+`--autonomy assisted|full` is a **legacy migration alias**, not the target
+doctrine. The target is Co-Pilot (default) and Auto-Pilot (opt-in), both bounded
+by a signed mandate, scope, risk budget, and tier checks. Do not treat a plan
+approval as blanket authorization.
 
 ---
 

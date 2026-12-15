@@ -2,6 +2,15 @@
 
 Autonomous bug-hunting harness — paste a URL, get a report. The default `assisted` mission asks for one plan approval before execution (`--approve-plan` for non-interactive runs, or `--autonomy full` to skip the plan gate). Uses OWASP Top 10 2021 as its vulnerability framework.
 
+> **Program status (2026-12-15):** Pentx is in the foundation-remediation phase for the **Pentx Autonomy** program. The current runtime still reflects the legacy doctrine (advisory scope, non-blocking approval checks, unauthenticated loopback API). The target doctrine — signed mandate, fail-closed scope, risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default — is documented in [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md) and will be implemented in sprints S0–S5. Do not use the current runtime on targets where these guarantees are required.
+
+## Documentation
+
+- [Vision and safety principles](agent/skills/pentx/docs/VISION.md)
+- [Architecture Decision Records](agent/skills/pentx/docs/adr/README.md)
+- [Operator plan and status (FR)](agent/skills/pentx/docs/plan/README.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+
 ## Usage
 
 ```bash

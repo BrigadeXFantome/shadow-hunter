@@ -26,6 +26,8 @@ tests, puis mergés dans `feat/s0-fondations`.
 **Fichiers :** `scripts/lib/action_journal.py` (nouveau), `mission.py`,
 `mission_trace.py`, tests.
 
+**État :** implémenté sur `feat/s0-1-action-journal` ; revue en cours.
+
 Sous-tâches :
 
 - Écrire chaque décision **avant** exécution : `event_id`, `mission_id`,
@@ -199,6 +201,8 @@ secret en dur ; erreurs explicites.
 
 **Fichiers :** `.github/workflows/tests.yml`, `pyproject.toml` ou
 `requirements-dev.txt`, `.github/workflows/codeql.yml` (nouveau), tests.
+
+**État :** mergé dans la branche programme via les PR #8 et #9.
 
 Sous-tâches :
 

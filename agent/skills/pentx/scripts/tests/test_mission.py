@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from action_executor import ActionResult
+from action_journal import ActionJournal, SUSPENDED
 from action_registry import ActionRegistry, ActionSpec
 from approval_api import ApprovalApiServer
 from approval_client import ApprovalApiClient
@@ -630,6 +631,79 @@ class MissionTests(unittest.TestCase):
         self.assertIsNotNone(resolved)
         self.assertEqual(resolved.session_id, controller.session.session_id)
         self.assertEqual(store.latest().session_id, controller.session.session_id)
+
+
+    def test_unsettled_action_journal_decision_is_recovered_as_suspended(self):
+        controller = self.controller()
+        state = controller.run()
+        self.assertEqual(state.status, "done")
+
+        journal = ActionJournal(
+            controller.journal_path,
+            mission_id=state.mission_id,
+        )
+        decision = journal.record_decision(
+            action_id="recon.surface",
+            decision="allow",
+            tier="Low",
+            target="https://example.com",
+            status="pending",
+        )
+
+        resumed = self.controller(session=controller.session, resume=True)
+        resumed_state = resumed.run()
+
+        self.assertEqual(resumed_state.status, "halted")
+        self.assertTrue(resumed_state.safe_mode)
+        self.assertIn("interrupted action decision", resumed_state.stop_reason)
+        recovered = ActionJournal(
+            controller.journal_path,
+            mission_id=state.mission_id,
+        ).replay()
+        self.assertEqual(len(recovered), 2)
+        self.assertEqual(recovered[0]["event_id"], decision["event_id"])
+        self.assertEqual(recovered[1]["status"], SUSPENDED)
+        self.assertEqual(recovered[1]["decision_event_id"], decision["event_id"])
+
+    def test_corrupt_action_journal_halts_mission(self):
+        controller = self.controller()
+        state = controller.run()
+        self.assertEqual(state.status, "done")
+
+        journal = ActionJournal(
+            controller.journal_path,
+            mission_id=state.mission_id,
+        )
+        decision = journal.record_decision(
+            action_id="recon.surface",
+            decision="allow",
+            tier="Low",
+            target="https://example.com",
+        )
+        journal.record_settlement(
+            decision_event_id=decision["event_id"],
+            action_id="recon.surface",
+            decision="allow",
+            tier="Low",
+            target="https://example.com",
+            status="Executed",
+        )
+        lines = controller.journal_path.read_text(encoding="utf-8").splitlines()
+        changed = json.loads(lines[0])
+        changed["status"] = "Denied"
+        lines[0] = json.dumps(changed, sort_keys=True, separators=(",", ":"))
+        controller.journal_path.write_text(
+            "\n".join(lines) + "\n",
+            encoding="utf-8",
+        )
+
+        resumed = self.controller(session=controller.session, resume=True)
+        resumed_state = resumed.run()
+
+        self.assertEqual(resumed_state.status, "halted")
+        self.assertTrue(resumed_state.safe_mode)
+        self.assertIn("integrity error", resumed_state.stop_reason)
+        self.assertIn("actions.jsonl", resumed_state.operator_notices[-1]["notice"])
 
 
 if __name__ == "__main__":

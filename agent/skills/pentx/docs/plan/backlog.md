@@ -18,7 +18,7 @@ un ID et l'ADR associé.
 
 | ID | Tâche | ADR | Statut | Dépend de |
 |---|---|---|---|---|
-| S0-1 | WAL hash-chain, replay, corruption | ADR-0011 | review | D0 |
+| S0-1 | WAL hash-chain, replay, corruption | ADR-0011 | done | D0 |
 | S0-2 | Ledger TTL/rejeu/altération | ADR-0001 | todo | S0-4 |
 | S0-3 | Auth API token 0600 + `pentx auth init` | ADR-0009 | todo | S0-2 |
 | S0-4 | Scope baseline fail-closed, IDN/IPv6 | ADR-0002 | todo | D0 |

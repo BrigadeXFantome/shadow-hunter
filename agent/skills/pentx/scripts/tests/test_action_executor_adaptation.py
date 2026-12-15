@@ -8,6 +8,12 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from action_executor import ActionExecutor
+from action_journal import (
+    ActionJournal,
+    DECISION_EVENT,
+    EXECUTED,
+    SETTLEMENT_EVENT,
+)
 from action_registry import ActionRegistry
 from execution_policy import AdaptiveDirective, ExecutionMode, ImpactClass
 from pentx_common import _record_http_observation
@@ -130,6 +136,79 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         self.assertEqual(result.status, "resisted")
         self.assertTrue(result.resistance["waf_detected"])
         self.assertFalse(result.blocked)
+
+    def test_executor_journals_decision_and_settlement(self):
+        executor, _ = self._executor(retry_budget=0)
+        journal = ActionJournal(
+            self.out / "mission" / "actions.jsonl",
+            mission_id="mission-journal-test",
+        )
+        executor.set_journal(journal)
+
+        def phase(spec):
+            _record_http_observation(
+                method="GET",
+                url="https://example.com",
+                status=200,
+                headers={},
+                latency_ms=80,
+            )
+
+        executor._run_phase = phase
+        result = executor.execute(self.spec)
+
+        self.assertEqual(result.status, "completed")
+        events = journal.replay()
+        self.assertEqual(
+            [event["event_type"] for event in events],
+            [DECISION_EVENT, SETTLEMENT_EVENT],
+        )
+        self.assertEqual(events[0]["status"], "pending")
+        self.assertEqual(events[1]["decision_event_id"], events[0]["event_id"])
+        self.assertEqual(events[1]["status"], EXECUTED)
+        self.assertEqual(events[1]["details"]["result_status"], "completed")
+
+    def test_executor_journals_denied_gate_decision(self):
+        directive = AdaptiveDirective(
+            mode=ExecutionMode.DENY,
+            profile=self.profile,
+            impact_class=ImpactClass.DEGRADING,
+        )
+        decision = SimpleNamespace(
+            profile=self.profile,
+            directive=directive,
+            mode=ExecutionMode.DENY,
+            impact_class=ImpactClass.DEGRADING,
+            operator_notice="",
+            status=SimpleNamespace(value="deny"),
+            canonical_tier="High",
+        )
+        context = FakeContext(decision)
+        context.authorize_phase = lambda *args, **kwargs: PhaseAuthorization(
+            False,
+            decision=decision,
+            reason="denied by test",
+        )
+        executor = ActionExecutor(
+            "https://example.com",
+            self.out,
+            "https://example.com",
+            context,
+        )
+        journal = ActionJournal(
+            self.out / "mission" / "actions.jsonl",
+            mission_id="mission-journal-denied",
+        )
+        executor.set_journal(journal)
+
+        result = executor.execute(self.spec)
+
+        self.assertTrue(result.blocked)
+        events = journal.replay()
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0]["decision"], "deny")
+        self.assertEqual(events[0]["status"], "denied")
+        self.assertEqual(events[1]["status"], "Denied")
 
     def test_normal_response_is_completed_without_resistance(self):
         executor, _ = self._executor(retry_budget=1)

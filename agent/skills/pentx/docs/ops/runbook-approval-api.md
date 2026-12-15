@@ -39,7 +39,7 @@ python3 approval_cli.py revoke <approval-id>
 
 All client calls use the local token.
 
-## Endpoints (planned)
+## Endpoints
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|

@@ -76,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--timeout", type=float, default=10.0, help="HTTP timeout in seconds")
     parser.add_argument("--operator", default="api-operator", help="operator name for decisions")
+    parser.add_argument(
+        "--token-file",
+        default=None,
+        help="approval token path (default: ~/.pentx/token)",
+    )
     parser.add_argument("--json", action="store_true", help="print raw JSON")
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -115,7 +120,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        client = ApprovalApiClient(args.url, timeout=args.timeout)
+        client = ApprovalApiClient(
+            args.url,
+            timeout=args.timeout,
+            token_path=args.token_file,
+        )
         if args.command == "list":
             rows = client.list(
                 status=args.status,

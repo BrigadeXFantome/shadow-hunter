@@ -37,16 +37,6 @@ def get_out_dir(out_dir, phase="phase1-recon"):
     d.mkdir(parents=True, exist_ok=True)
     return d
 
-# ── Tool availability ──
-def have(tool):
-    out, _, _ = run_cmd(f"command -v {tool}")
-    return bool(out.strip())
-
-def get_out_dir(out_dir, phase="phase1-recon"):
-    d = Path(out_dir) / phase
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
 # ── DNS records (fallback for dig) ──
 def dns_lookup(host, record_types=("A","AAAA","CNAME","MX","TXT","NS")):
     results = {}

@@ -210,7 +210,7 @@ def _parse_ffuf_text(path, base_url, store):
                   f"Discovered: {url} (HTTP {status}, {length}B)")
 
 # ── nikto ──
-def nikto_scan(base_url, d):
+def nikto_scan(base_url, d, store):
     print(f"  2c. Nikto web server scan...")
     nikto_out = d/"nikto.txt"
     if not have("nikto"):
@@ -218,9 +218,9 @@ def nikto_scan(base_url, d):
         return
     run_cmd(f"nikto -h {base_url} -Tuning 1234567890abcde -output {nikto_out}",
             timeout=240)
-    _parse_nikto(nikto_out, base_url)
+    _parse_nikto(nikto_out, base_url, store)
 
-def _parse_nikto(path, base_url):
+def _parse_nikto(path, base_url, store):
     if not Path(path).exists(): return
     text = Path(path).read_text()
     host = urlparse(base_url).hostname or "unknown"
@@ -240,7 +240,6 @@ def _parse_nikto(path, base_url):
             sev = "High"
         elif any(w in dl for w in ["misconfiguration","directory listing","default password","outdated"]):
             sev = "Medium"
-        key = store.make_key(host, 80, "web", f"nikto:{ref or desc[:40]}")
         store.add(host, 80, "web", f"nikto:{ref or 'finding'}", sev, "Potential",
                   {"osvdb": ref, "nikto_output": desc},
                   f"Nikto: {desc}",
@@ -300,7 +299,7 @@ def run(target, out_dir=".", base_url=None, phase1_live=None, context=None,
         parse_nmap(xml_path, store)
 
     ffuf_scan(base_url, d, store, profile=profile)
-    nikto_scan(base_url, d)
+    nikto_scan(base_url, d, store)
 
     # ── Enhanced scanning with offensive methodology ──
     print("  2d. Service dependency mapping & attack chaining...")

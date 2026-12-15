@@ -10,7 +10,7 @@ tool_manager.py — onex integration for pentx tool installation
 import sys
 import subprocess
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional
+from typing import Any, List, Dict, Tuple, Optional
 
 ONEX_DIR = Path(__file__).resolve().parent.parent.parent / "tools" / "onex"
 ONEX_BIN = ONEX_DIR / "onex"
@@ -54,7 +54,7 @@ def run_cmd(cmd: str, timeout: int = 120) -> Tuple[str, str, int]:
 
 def onex_available() -> bool:
     """Check if onex is installed and accessible."""
-    return ONEX_BIN.exists() and ONEX_BIN.stat().st_mode & 0o111
+    return ONEX_BIN.exists() and bool(ONEX_BIN.stat().st_mode & 0o111)
 
 def onex_install(tool: str) -> Tuple[bool, str]:
     """
@@ -73,7 +73,7 @@ def onex_install(tool: str) -> Tuple[bool, str]:
     else:
         return False, f"Failed to install {tool}: {err[:200]}"
 
-def install_missing(tools: List[str] = None) -> Dict[str, Tuple[bool, str]]:
+def install_missing(tools: Optional[List[str]] = None) -> Dict[str, Tuple[bool, str]]:
     """
     Install all missing pentx tools via onex.
     Returns dict of {tool: (success, message)}.
@@ -174,7 +174,7 @@ if __name__ == "__main__":
     elif cmd == "list":
         tools = list_available_tools()
         print(f"\n=== Onex Tools ({len(tools)} total) ===\n")
-        cats = {}
+        cats: Dict[str, List[Dict[str, Any]]] = {}
         for t in tools:
             cats.setdefault(t["category"], []).append(t)
         for cat, items in sorted(cats.items()):

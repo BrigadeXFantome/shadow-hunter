@@ -192,10 +192,13 @@ class ApprovalApiServer:
                 try:
                     if path == "/v1/approvals":
                         query = parse_qs(parsed.query)
+                        status = (query.get("status") or [""])[0] or None
+                        mission_id = (query.get("mission_id") or [""])[0] or None
+                        kind = (query.get("kind") or [""])[0] or None
                         rows = api.ledger.list(
-                            status=(query.get("status") or [None])[0],
-                            mission_id=(query.get("mission_id") or [None])[0],
-                            kind=(query.get("kind") or [None])[0],
+                            status=status,
+                            mission_id=mission_id,
+                            kind=kind,
                         )
                         self._send(
                             200,

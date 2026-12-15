@@ -34,3 +34,10 @@ Thumbs.db
 # Temp
 *.tmp
 *.bak
+
+# Test and CI tooling
+.coverage
+.coverage.*
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

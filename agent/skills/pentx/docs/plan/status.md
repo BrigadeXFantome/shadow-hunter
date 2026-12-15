@@ -68,3 +68,4 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | PR #11 (sprint → programme) ouverte pour S0-1 |
 | 2026-12-15 | S0-4 : scope fail-closed, IDNA, IPv6/CIDR, CNAME/CDN, DNS pinning, journalisation |
 | 2026-12-15 | S0-4 : 261 tests verts, scope_context 98 %, mypy 34 fichiers, bandit/coverage OK |
+| 2026-12-15 | PR #12 (S0-4 → sprint) ouverte |

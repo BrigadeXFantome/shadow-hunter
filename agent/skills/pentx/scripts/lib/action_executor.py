@@ -3,11 +3,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from action_journal import (
+    ActionJournal,
+    DENIED,
+    EXECUTED,
+    FAILED,
+    SIMULATED,
+    SUSPENDED,
+)
 from action_registry import ActionRegistry, ActionSpec
 from execution_policy import (
     AdaptiveDirective,
@@ -43,6 +52,7 @@ class ActionResult:
     impact_class: str = ""
     resistance: Optional[Dict[str, Any]] = None
     directive: Optional[Dict[str, Any]] = None
+    journal_error: bool = False
 
     @property
     def blocked(self) -> bool:
@@ -63,6 +73,7 @@ class ActionResult:
             "impact_class": self.impact_class,
             "resistance": self.resistance,
             "directive": self.directive,
+            "journal_error": self.journal_error,
         }
         decision = getattr(self.decision, "to_dict", None)
         if callable(decision):
@@ -100,10 +111,14 @@ class ActionExecutor:
         self.skip_nmap = bool(skip_nmap or fast)
         self.skip_nuclei = bool(skip_nuclei or fast)
         self.no_rea = bool(no_rea)
+        self.journal: Optional[ActionJournal] = None
         self.set_technique_actions(technique_actions)
 
     def set_registry(self, registry: ActionRegistry) -> None:
         self.registry = registry
+
+    def set_journal(self, journal: Optional[ActionJournal]) -> None:
+        self.journal = journal
 
     def set_technique_actions(self, action_ids: Any = None) -> None:
         self.technique_actions = {
@@ -235,6 +250,129 @@ class ActionExecutor:
             return report_gen.run(out_dir=self.out_dir, target=self.target)
         raise ValueError(f"unknown action: {spec.action_id}")
 
+    def _action_fingerprint(self, spec: ActionSpec) -> str:
+        material = f"{spec.action_id}|{spec.phase}|{self.target}"
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    def _journal_start(
+        self,
+        spec: ActionSpec,
+        *,
+        decision: str,
+        tier: str,
+        status: str,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> tuple[Optional[Dict[str, Any]], Optional[ActionResult]]:
+        if self.journal is None:
+            return None, None
+        payload = {
+            "phase": spec.phase,
+            "risk_action": spec.risk_action,
+            "requires_confirmed": bool(spec.requires_confirmed),
+            "terminal": bool(spec.terminal),
+        }
+        payload.update(details or {})
+        try:
+            event = self.journal.record_decision(
+                action_id=spec.action_id,
+                decision=decision,
+                tier=tier,
+                target=self.target,
+                status=status,
+                action_fingerprint=self._action_fingerprint(spec),
+                details=payload,
+            )
+            return event, None
+        except Exception as exc:
+            return None, ActionResult(
+                action_id=spec.action_id,
+                status="halted",
+                reason=(
+                    "action journal decision write failed: "
+                    f"{type(exc).__name__}: {exc}"
+                ),
+                error=str(exc),
+                journal_error=True,
+            )
+
+    def _journal_finish(
+        self,
+        spec: ActionSpec,
+        decision_event: Optional[Dict[str, Any]],
+        result: ActionResult,
+        *,
+        status: str,
+        tier: str,
+        decision: str,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> Optional[ActionResult]:
+        if self.journal is None or decision_event is None:
+            return None
+        payload = {
+            "phase": spec.phase,
+            "risk_action": spec.risk_action,
+            "result_status": result.status,
+            "duration_ms": round(float(result.duration_ms), 3),
+            "findings_before": int(result.findings_before),
+            "findings_after": int(result.findings_after),
+            "new_findings": int(result.new_findings),
+            "attempts": int(result.attempts),
+            "mode": str(result.mode or ""),
+            "impact_class": str(result.impact_class or ""),
+            "error": bool(result.error),
+        }
+        payload.update(details or {})
+        try:
+            self.journal.record_settlement(
+                decision_event_id=str(decision_event.get("event_id", "")),
+                action_id=spec.action_id,
+                decision=decision,
+                tier=tier,
+                target=self.target,
+                status=status,
+                details=payload,
+            )
+            return None
+        except Exception as exc:
+            return ActionResult(
+                action_id=spec.action_id,
+                status="halted",
+                findings_before=result.findings_before,
+                findings_after=result.findings_after,
+                new_findings=result.new_findings,
+                duration_ms=result.duration_ms,
+                error=str(exc),
+                reason=(
+                    "action journal settlement write failed: "
+                    f"{type(exc).__name__}: {exc}"
+                ),
+                decision=result.decision,
+                attempts=result.attempts,
+                mode=result.mode,
+                impact_class=result.impact_class,
+                resistance=result.resistance,
+                directive=result.directive,
+                journal_error=True,
+            )
+
+    def _settlement_status(self, result: ActionResult) -> str:
+        if result.status in ("completed", "adapted", "resisted"):
+            constraints = (result.directive or {}).get("constraints") or {}
+            dry_run = bool(constraints.get("dry_run"))
+            return SIMULATED if dry_run else EXECUTED
+        if result.status == "error":
+            return FAILED
+        if result.status in ("awaiting_approval", "halted"):
+            return SUSPENDED
+        return DENIED
+
+    def _decision_tier(self, decision: Any) -> str:
+        return str(getattr(decision, "canonical_tier", "") or "N/A")
+
+    def _decision_text(self, decision: Any, default: str) -> str:
+        status = getattr(decision, "status", None)
+        return str(getattr(status, "value", status or default))
+
     def execute(self, spec: ActionSpec) -> ActionResult:
         before = self.findings()
         before_keys = self._keys(before)
@@ -242,18 +380,40 @@ class ActionExecutor:
 
         skip_reason = self._skip_reason(spec)
         if skip_reason:
-            return ActionResult(
+            result = ActionResult(
                 action_id=spec.action_id,
                 status="skipped",
                 findings_before=len(before),
                 findings_after=len(before),
                 reason=skip_reason,
             )
+            decision_event, failure = self._journal_start(
+                spec,
+                decision="skip",
+                tier="N/A",
+                status="denied",
+                details={"reason_code": "skip"},
+            )
+            if failure is not None:
+                return failure
+            failure = self._journal_finish(
+                spec,
+                decision_event,
+                result,
+                status=DENIED,
+                tier="N/A",
+                decision="skip",
+                details={"reason_code": "skip"},
+            )
+            return failure or result
 
         auth = self._gate_action(spec)
         if not auth.allowed:
             status = "skipped" if auth.skipped else "blocked"
-            return ActionResult(
+            decision_text = self._decision_text(auth.decision, "deny")
+            tier = self._decision_tier(auth.decision)
+            suspended = decision_text == "approval_required"
+            result = ActionResult(
                 action_id=spec.action_id,
                 status=status,
                 findings_before=len(before),
@@ -261,6 +421,36 @@ class ActionExecutor:
                 reason=auth.reason or "gate blocked action",
                 decision=auth.decision,
             )
+            decision_event, failure = self._journal_start(
+                spec,
+                decision=decision_text,
+                tier=tier,
+                status="suspended" if suspended else "denied",
+                details={"gate_skipped": bool(auth.skipped)},
+            )
+            if failure is not None:
+                return failure
+            failure = self._journal_finish(
+                spec,
+                decision_event,
+                result,
+                status=SUSPENDED if suspended else DENIED,
+                tier=tier,
+                decision=decision_text,
+                details={"gate_skipped": bool(auth.skipped)},
+            )
+            return failure or result
+
+        decision_text = self._decision_text(auth.decision, "allow")
+        tier = self._decision_tier(auth.decision)
+        decision_event, failure = self._journal_start(
+            spec,
+            decision=decision_text,
+            tier=tier,
+            status="pending",
+        )
+        if failure is not None:
+            return failure
 
         directive = getattr(auth.decision, "directive", None)
         if directive is None and auth.decision is not None:
@@ -353,7 +543,10 @@ class ActionExecutor:
         duration_ms = (time.monotonic() - started) * 1000.0
         after = self.findings()
         if blocked_decision is not None:
-            return ActionResult(
+            blocked_text = self._decision_text(blocked_decision, "deny")
+            blocked_tier = self._decision_tier(blocked_decision)
+            suspended = blocked_text == "approval_required"
+            result = ActionResult(
                 action_id=spec.action_id,
                 status="blocked",
                 findings_before=len(before),
@@ -371,6 +564,15 @@ class ActionExecutor:
                 ),
                 resistance=last_detected.to_dict() if last_detected else None,
             )
+            failure = self._journal_finish(
+                spec,
+                decision_event,
+                result,
+                status=SUSPENDED if suspended else DENIED,
+                tier=blocked_tier,
+                decision=blocked_text,
+            )
+            return failure or result
         after_keys = self._keys(after)
         new_keys = after_keys - before_keys
         status = "error" if error else ("resisted" if signal.requires_reduction else "completed")
@@ -394,7 +596,7 @@ class ActionExecutor:
             )
             self.gate.record_feedback(auth.decision, feedback)
 
-        return ActionResult(
+        result = ActionResult(
             action_id=spec.action_id,
             status=status,
             findings_before=len(before),
@@ -412,5 +614,18 @@ class ActionExecutor:
                 if last_detected is not None
                 else (signal.to_dict() if signal.detected else None)
             ),
-            directive=current.to_dict() if current is not None and hasattr(current, "to_dict") else None,
+            directive=(
+                current.to_dict()
+                if current is not None and hasattr(current, "to_dict")
+                else None
+            ),
         )
+        failure = self._journal_finish(
+            spec,
+            decision_event,
+            result,
+            status=self._settlement_status(result),
+            tier=tier,
+            decision=decision_text,
+        )
+        return failure or result

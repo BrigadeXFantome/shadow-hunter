@@ -30,6 +30,7 @@ Thumbs.db
 # Nuclei
 *.log
 *.jsonl
+*.jsonl.lock
 
 # Temp
 *.tmp

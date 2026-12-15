@@ -4,14 +4,16 @@ Dernière mise à jour : 2026-12-15
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7 CI et qualité en revue).**
+**Sprint 0 — Fondations (S0-7 et S0-1 mergées ; S0-4 scope à démarrer).**
 
-- Branche programme : `feat/pentx-autonomy` (Phase 0 mergée via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7)).
+- Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
 - Documentation : mergée dans la branche programme.
-- Runtime : inchangé ; aucune fonction d'autonomie activée.
+- Runtime : journal d'actions hash-chaîné et vérification TLS ajoutés ; aucune
+  fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
-- CI : trigger programme opérationnel ; quality gate S0-7 implémenté localement.
+- CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
+  les PR de sprint et de programme.
 
 ## Décisions prises
 
@@ -38,9 +40,9 @@ Dernière mise à jour : 2026-12-15
 
 ## Prochaines actions
 
-1. Pousser `feat/s0-fondations`, vérifier la CI et la revue de S0-7.
-2. Exécuter S0-1 (WAL), S0-4 (scope), S0-2 (ledger), S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
-3. Merge de `feat/s0-fondations` dans `feat/pentx-autonomy` après CI verte.
+1. Démarrer S0-4 (scope fail-closed, IDN/IPv6).
+2. Enchaîner S0-2 (ledger), S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
+3. Préparer `test/refactor-doctrine` avant la porte S0.
 4. Mettre à jour ce fichier à chaque fin de tâche.
 
 ## Journal
@@ -58,3 +60,8 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | Création de `feat/s0-fondations` ; démarrage S0-7 |
 | 2026-12-15 | S0-7 : quality gate, CodeQL, annotations mypy, correctifs lint |
 | 2026-12-15 | Validations locales S0-7 : 215 tests, mypy, bandit, coverage, pip-audit |
+| 2026-12-15 | PR #8 (S0-7 → sprint) et PR #9 (sprint → programme) mergées ; CodeQL/TLS corrigés |
+| 2026-12-15 | S0-1 : journal d’actions hash-chaîné, replay, verrou, queue tronquée |
+| 2026-12-15 | S0-1 : 237 tests verts, action_journal 99 %, mypy 34 fichiers, revue en cours |
+| 2026-12-15 | PR #10 (S0-1 → sprint) mergée ; CI verte (3.11–3.14, quality, CodeQL) |
+| 2026-12-15 | PR #11 (sprint → programme) ouverte pour S0-1 |

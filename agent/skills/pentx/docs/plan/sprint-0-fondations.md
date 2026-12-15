@@ -23,8 +23,10 @@ tests, puis mergés dans `feat/s0-fondations`.
 
 ## S0-1 — WAL d'actions append-only
 
-**Fichiers :** `scripts/lib/action_journal.py` (nouveau), `mission.py`,
-`mission_trace.py`, tests.
+**Fichiers :** `scripts/lib/action_journal.py` (nouveau), `action_executor.py`,
+`mission.py`, tests.
+
+**État :** mergé dans le sprint via la PR #10 ; PR #11 vers le programme.
 
 Sous-tâches :
 
@@ -199,6 +201,8 @@ secret en dur ; erreurs explicites.
 
 **Fichiers :** `.github/workflows/tests.yml`, `pyproject.toml` ou
 `requirements-dev.txt`, `.github/workflows/codeql.yml` (nouveau), tests.
+
+**État :** mergé dans la branche programme via les PR #8 et #9.
 
 Sous-tâches :
 

@@ -20,7 +20,7 @@ from action_journal import (
     JOURNAL_FILENAME,
     SUSPENDED,
 )
-from approvals import ApprovalError, ApprovalStatus
+from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
 from mission_trace import TRACE_FILENAME, MissionTrace
@@ -828,6 +828,8 @@ class MissionController:
                     goal=self.goal,
                     mission_id=state.mission_id,
                 )
+            except ApprovalIntegrityError:
+                raise
             except (ApprovalError, ValueError, TypeError) as exc:
                 print(f"  [MISSION] --approve-action ignored for {action}: {exc}")
                 continue
@@ -1120,17 +1122,23 @@ class MissionController:
             status = request.effective_status(self.gate.clock())
             if status == ApprovalStatus.APPROVED.value:
                 authorization = self.gate.activate_approval(approval_id)
-                if authorization is not None:
-                    if authorization.scope == "mission":
-                        state.human_authorization = authorization.to_dict()
-                    self._remember_authorization(
-                        state,
-                        {
-                            "approval_id": authorization.approval_id,
-                            "authorization": authorization.to_dict(),
-                        },
-                        "resume",
+                if authorization is None:
+                    state.status = "halted"
+                    state.stop_reason = (
+                        f"approval {approval_id} failed binding or integrity validation"
                     )
+                    self._save_state(state)
+                    return "invalid"
+                if authorization.scope == "mission":
+                    state.human_authorization = authorization.to_dict()
+                self._remember_authorization(
+                    state,
+                    {
+                        "approval_id": authorization.approval_id,
+                        "authorization": authorization.to_dict(),
+                    },
+                    "resume",
+                )
                 self.context.clear_authorization_cache()
                 state.status = "running"
                 state.stop_reason = ""
@@ -1206,17 +1214,20 @@ class MissionController:
             ):
                 raise ValueError("approval does not match the pending action")
         authorization = self.gate.activate_approval(requested)
-        if authorization is not None:
-            if authorization.scope == "mission":
-                state.human_authorization = authorization.to_dict()
-            self._remember_authorization(
-                state,
-                {
-                    "approval_id": authorization.approval_id,
-                    "authorization": authorization.to_dict(),
-                },
-                "resume",
+        if authorization is None:
+            raise ValueError(
+                f"approval {requested} failed binding or integrity validation"
             )
+        if authorization.scope == "mission":
+            state.human_authorization = authorization.to_dict()
+        self._remember_authorization(
+            state,
+            {
+                "approval_id": authorization.approval_id,
+                "authorization": authorization.to_dict(),
+            },
+            "resume",
+        )
         state.pending_approval_id = ""
         state.pending_action = ""
         self._save_state(state)

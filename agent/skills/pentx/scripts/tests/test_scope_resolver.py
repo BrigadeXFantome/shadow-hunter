@@ -423,6 +423,8 @@ class GateScopeTests(unittest.TestCase):
         )
         gate = self.gate(scope_context=context)
         gate.approve_plan("example.com", "IMPACT", source="test", reason="lab")
+        self.assertFalse(gate.human_covers("DOS", "other.test", "IMPACT"))
+        gate.approve_plan("other.test", "IMPACT", source="test", reason="lab")
         self.assertTrue(gate.human_covers("DOS", "other.test", "IMPACT"))
 
         denied = gate.evaluate("DOS", "IMPACT", target="other.test")

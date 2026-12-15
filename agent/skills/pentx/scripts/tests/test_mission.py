@@ -14,7 +14,7 @@ from action_journal import ActionJournal, SUSPENDED
 from action_registry import ActionRegistry, ActionSpec
 from approval_api import ApprovalApiServer
 from approval_client import ApprovalApiClient
-from approvals import ApprovalLedger
+from approvals import ApprovalIntegrityError, ApprovalLedger
 from coverage_matrix import CoverageEntry, CoverageMatrix
 from mission import MissionController, MissionState
 from planner import Planner
@@ -416,6 +416,31 @@ class MissionTests(unittest.TestCase):
             if row.get("action_id") == "exploit.validate"
         ]
         self.assertIn(approval_id, decision_ids)
+
+    def test_resume_with_tampered_ledger_fails_closed(self):
+        controller = self.controller(approve_plan=None)
+        paused = controller.run()
+        approval_id = paused.pending_approval_id
+        self.assertTrue(approval_id)
+        ledger_path = controller.gate.approval_channel.ledger.path
+        ledger = ApprovalLedger(ledger_path)
+        ledger.decide(approval_id, "approve", actor="operator", source="unittest")
+
+        rows = Path(ledger_path).read_text().splitlines()
+        first = json.loads(rows[0])
+        first["request"]["goal"] = "PERSISTENCE"
+        rows[0] = json.dumps(first, sort_keys=True, separators=(",", ":"))
+        Path(ledger_path).write_text("\n".join(rows) + "\n")
+
+        resumed = self.controller(
+            out_dir=paused.out_dir,
+            gate=self.gate(ledger_root=paused.out_dir),
+            approve_plan=None,
+            approval_id=approval_id,
+        )
+        with self.assertRaises(ApprovalIntegrityError):
+            resumed.run()
+        self.assertEqual(resumed.executor.calls, [])
 
     def test_wait_approval_plan_resumes_after_http_api_approval(self):
         controller = self.controller(

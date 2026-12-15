@@ -2,9 +2,9 @@
 """Loopback HTTP API for the pentx human approval journal.
 
 The API is intentionally unauthenticated and bound to loopback only: the
-operator sitting at the machine is the authority.  The journal is an audit
-trail, not a gate, so expiry, use counts or chain integrity cannot refuse a
-human decision.
+operator sitting at the machine is the authority.  Decisions are written to the
+same fail-closed ledger the gate reads: malformed or tampered history is
+reported as an integrity error and terminal decisions cannot be rewritten.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from approvals import (
     ApprovalConflict,
     ApprovalError,
+    ApprovalIntegrityError,
     ApprovalLedger,
     ApprovalNotFound,
 )
@@ -161,7 +162,9 @@ class ApprovalApiServer:
                 return payload
 
             def _send_error(self, exc: Exception) -> None:
-                if isinstance(exc, ApprovalNotFound):
+                if isinstance(exc, ApprovalIntegrityError):
+                    status = 500
+                elif isinstance(exc, ApprovalNotFound):
                     status = 404
                 elif isinstance(exc, ApprovalConflict):
                     status = 409

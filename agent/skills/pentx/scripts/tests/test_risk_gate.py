@@ -8,6 +8,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
+from approvals import (
+    ApprovalExpired,
+    ApprovalIntegrityError,
+    ApprovalRequest,
+)
 from risk_engine import RiskManager
 from risk_gate import (
     ExecutionFeedback,
@@ -267,6 +272,19 @@ class RiskGateTests(unittest.TestCase):
         summary = requests[0].summary()
         self.assertIn("Goal: DATA_EXFIL", summary)
         self.assertIn("Action: EXPLOIT_RCE", summary)
+        stored = gate.approval_channel.get(decision.approval_id)
+        self.assertEqual(stored.effective_status(gate.clock()), "consumed")
+        self.assertEqual(stored.use_count, 1)
+        replay = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=True,
+        )
+        self.assertFalse(replay.allowed)
+        self.assertEqual(replay.authorization_source, "approval_replayed")
 
     def test_quick_approval_decline_denies(self):
         gate = self.make_gate(
@@ -302,16 +320,32 @@ class RiskGateTests(unittest.TestCase):
         decision = gate.evaluate("DOS", "IMPACT", target="example.com")
         self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
 
-    def test_approved_request_expiry_does_not_refuse_execution(self):
-        gate = self.make_gate()
+    def test_expired_action_approval_is_refused(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        current = {"now": now}
+
+        def clock():
+            return current["now"]
+
+        gate = self.make_gate(clock=clock)
+        with self.assertRaises(ApprovalExpired):
+            gate.approve_action(
+                "EXPLOIT_RCE",
+                "example.com",
+                goal="DATA_EXFIL",
+                expires_at=now - timedelta(seconds=1),
+                source="test",
+            )
+
         payload = gate.approve_action(
             "EXPLOIT_RCE",
             "example.com",
             goal="DATA_EXFIL",
-            expires_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+            expires_at=now + timedelta(seconds=30),
             source="test",
         )
         self.assertEqual(payload["status"], "approved")
+        current["now"] = now + timedelta(seconds=31)
         decision = gate.evaluate(
             "EXPLOIT_RCE",
             "DATA_EXFIL",
@@ -320,8 +354,271 @@ class RiskGateTests(unittest.TestCase):
             stealth=8,
             interactive=False,
         )
-        self.assertTrue(decision.allowed)
-        self.assertEqual(decision.authorization_source, "human")
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "approval_expired")
+        self.assertEqual(decision.approval_status, "expired")
+        self.assertEqual(decision.approval_id, payload["approval_id"])
+        self.assertEqual(
+            gate.approval_channel.get(payload["approval_id"]).use_count, 0
+        )
+
+    def test_action_approval_is_single_use_and_replay_is_denied(self):
+        gate = self.make_gate()
+        payload = gate.approve_action(
+            "EXPLOIT_RCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            source="test",
+        )
+        first = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertTrue(first.allowed)
+        self.assertEqual(first.authorization_source, "human")
+        self.assertEqual(first.approval_id, payload["approval_id"])
+        stored = gate.approval_channel.get(payload["approval_id"])
+        self.assertEqual(stored.effective_status(gate.clock()), "consumed")
+        self.assertEqual(stored.use_count, 1)
+
+        replay = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertFalse(replay.allowed)
+        self.assertEqual(replay.status, GateStatus.DENY)
+        self.assertEqual(replay.authorization_source, "approval_replayed")
+        self.assertEqual(replay.approval_status, "consumed")
+        self.assertEqual(replay.approval_id, payload["approval_id"])
+        self.assertEqual(
+            gate.approval_channel.get(payload["approval_id"]).use_count, 1
+        )
+
+    def test_multi_use_action_approval_consumes_until_limit(self):
+        gate = self.make_gate()
+        payload = gate.approve_action(
+            "PERSISTENCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            max_uses=2,
+            source="test",
+        )
+        for expected_uses, expected_status in ((1, "approved"), (2, "consumed")):
+            decision = gate.evaluate(
+                "PERSISTENCE",
+                "DATA_EXFIL",
+                target="example.com",
+                interactive=False,
+            )
+            self.assertTrue(decision.allowed)
+            self.assertEqual(decision.authorization_source, "human")
+            stored = gate.approval_channel.get(payload["approval_id"])
+            self.assertEqual(stored.use_count, expected_uses)
+            self.assertEqual(stored.effective_status(gate.clock()), expected_status)
+        replay = gate.evaluate(
+            "PERSISTENCE",
+            "DATA_EXFIL",
+            target="example.com",
+            interactive=False,
+        )
+        self.assertFalse(replay.allowed)
+        self.assertEqual(replay.authorization_source, "approval_replayed")
+
+    def test_action_approval_does_not_authorize_other_action_or_target(self):
+        gate = self.make_gate()
+        payload = gate.approve_action(
+            "PERSISTENCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            source="test",
+        )
+        other_target = gate.evaluate(
+            "PERSISTENCE",
+            "DATA_EXFIL",
+            target="other.test",
+            interactive=False,
+        )
+        self.assertFalse(other_target.allowed)
+        self.assertEqual(other_target.status, GateStatus.APPROVAL_REQUIRED)
+
+        other_action = gate.evaluate(
+            "DOS",
+            "DATA_EXFIL",
+            target="example.com",
+            interactive=False,
+        )
+        self.assertFalse(other_action.allowed)
+        self.assertEqual(other_action.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(
+            gate.approval_channel.get(payload["approval_id"]).use_count, 0
+        )
+
+        allowed = gate.evaluate(
+            "PERSISTENCE",
+            "DATA_EXFIL",
+            target="example.com",
+            interactive=False,
+        )
+        self.assertTrue(allowed.allowed)
+        self.assertEqual(allowed.authorization_source, "human")
+
+    def test_mandate_mismatch_is_refused_by_gate(self):
+        first = self.make_gate(mission_id="mission-1", mandate_id="mnd-1")
+        payload = first.approve_action(
+            "EXPLOIT_RCE",
+            "example.com",
+            goal="DATA_EXFIL",
+            source="test",
+        )
+        self.assertEqual(payload["status"], "approved")
+
+        wrong = self.make_gate(mission_id="mission-1", mandate_id="mnd-2")
+        denied = wrong.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertFalse(denied.allowed)
+        self.assertEqual(denied.status, GateStatus.DENY)
+        self.assertEqual(denied.authorization_source, "mandate_mismatch")
+        self.assertEqual(denied.approval_status, "approved")
+        self.assertEqual(denied.approval_id, payload["approval_id"])
+
+        unscoped = self.make_gate(mission_id="mission-1")
+        denied_unscoped = unscoped.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertFalse(denied_unscoped.allowed)
+        self.assertEqual(denied_unscoped.authorization_source, "mandate_mismatch")
+        self.assertEqual(
+            first.approval_channel.get(payload["approval_id"]).use_count, 0
+        )
+
+        allowed = first.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertTrue(allowed.allowed)
+        self.assertEqual(allowed.authorization_source, "human")
+
+    def test_action_fingerprint_mismatch_is_refused_by_gate(self):
+        gate = self.make_gate(mission_id="mission-1")
+        ledger = gate.approval_channel.ledger
+        request = ApprovalRequest.create(
+            "EXPLOIT_RCE",
+            "example.com",
+            mission_id="mission-1",
+            goal="DATA_EXFIL",
+            kind="action",
+            authorization_scope="action",
+            targets=["example.com"],
+            actions=["EXPLOIT_RCE"],
+        )
+        raw = request.to_dict()
+        raw["action_fingerprint"] = "0" * 64
+        tampered_request = ApprovalRequest.from_dict(raw)
+        ledger.create(tampered_request)
+        ledger.decide(
+            tampered_request.approval_id,
+            "approve",
+            actor="operator",
+            source="test",
+        )
+        gate.set_human_authorization(
+            {
+                "approval_id": tampered_request.approval_id,
+                "operator": "operator",
+                "targets": ["example.com"],
+                "goal": "DATA_EXFIL",
+                "scope": "action",
+                "actions": ["EXPLOIT_RCE"],
+                "mission_id": "mission-1",
+            }
+        )
+        decision = gate.evaluate(
+            "EXPLOIT_RCE",
+            "DATA_EXFIL",
+            self.critical_findings(),
+            target="example.com",
+            stealth=8,
+            interactive=False,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "approval_binding_error")
+        self.assertEqual(decision.approval_id, tampered_request.approval_id)
+        self.assertEqual(
+            ledger.get(tampered_request.approval_id).use_count, 0
+        )
+
+    def test_revoked_cached_approval_denies_evaluate(self):
+        gate = self.make_gate()
+        payload = gate.approve_plan("example.com", "IMPACT", source="test")
+        gate.approval_channel.revoke(
+            payload["approval_id"], actor="operator", reason="stop"
+        )
+        decision = gate.evaluate("DOS", "IMPACT", target="example.com")
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "approval_revoked")
+        self.assertEqual(decision.approval_status, "revoked")
+        self.assertEqual(decision.approval_id, payload["approval_id"])
+
+    def test_tampered_ledger_denies_and_override_cannot_bypass(self):
+        grant = OperatorGrant(
+            manual_overrides={
+                "DOS": {"reason": "lab", "acknowledged": True},
+            }
+        )
+        gate = self.make_gate(grant=grant)
+        payload = gate.approve_plan("example.com", "IMPACT", source="test")
+        path = Path(gate.approval_channel.ledger.path)
+        rows = path.read_text().splitlines()
+        first = json.loads(rows[0])
+        first["request"]["tier"] = "Critical"
+        rows[0] = json.dumps(first, sort_keys=True, separators=(",", ":"))
+        path.write_text("\n".join(rows) + "\n")
+
+        self.assertTrue(payload["approval_id"])
+        self.assertFalse(gate.human_covers("DOS", "example.com", "IMPACT"))
+        decision = gate.evaluate("DOS", "IMPACT", target="example.com")
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "integrity_error")
+        self.assertEqual(decision.approval_status, "integrity_error")
+        self.assertIn("Integrity-Error", " ".join(decision.reasons))
+        self.assertTrue(gate.approval_channel.ledger.verify_chain())
+
+        with self.assertRaises(ApprovalIntegrityError):
+            gate.request_plan_approval("example.com", "IMPACT", interactive=False)
+        with self.assertRaises(ApprovalIntegrityError):
+            gate.approve_plan("example.com", "IMPACT", source="test")
+        with self.assertRaises(ApprovalIntegrityError):
+            gate.approve_action(
+                "EXPLOIT_RCE", "example.com", goal="DATA_EXFIL", source="test"
+            )
+        self.assertIn('"tier":"Critical"', path.read_text())
 
     def test_require_raises_for_pending_human_decision(self):
         gate = self.make_gate()

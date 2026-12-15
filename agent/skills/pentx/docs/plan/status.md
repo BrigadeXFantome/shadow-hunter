@@ -4,14 +4,16 @@ Dernière mise à jour : 2026-12-15
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7 et S0-1 mergées ; S0-4 en revue).**
+**Sprint 0 — Fondations (S0-7, S0-1 et S0-4 mergées ; S0-2 en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
-- Branche S0-4 : `feat/s0-4-scope-resolver`.
+- Branche S0-2 : `feat/s0-2-approval-ledger`.
 - Documentation : mergée dans la branche programme.
-- Runtime : journal d'actions hash-chaîné, vérification TLS et scope fail-closed
-  avec DNS pinning ; aucune fonction d'autonomie activée.
+- Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
+  avec DNS pinning et ledger d'approbations fail-closed (TTL, usage unique,
+  révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate) ;
+  aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -41,8 +43,8 @@ Dernière mise à jour : 2026-12-15
 
 ## Prochaines actions
 
-1. Fusionner S0-4 (scope fail-closed, IDN/IPv6) après revue de la PR.
-2. Enchaîner S0-2 (ledger), S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
+1. Fusionner S0-2 (ledger fail-closed, TTL/rejeu/altération) après revue de la PR.
+2. Enchaîner S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
 3. Préparer `test/refactor-doctrine` avant la porte S0.
 4. Mettre à jour ce fichier à chaque fin de tâche.
 
@@ -69,3 +71,6 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | S0-4 : scope fail-closed, IDNA, IPv6/CIDR, CNAME/CDN, DNS pinning, journalisation |
 | 2026-12-15 | S0-4 : 261 tests verts, scope_context 98 %, mypy 34 fichiers, bandit/coverage OK |
 | 2026-12-15 | PR #12 (S0-4 → sprint) ouverte |
+| 2026-12-15 | PR #12 (S0-4 → sprint) mergée ; S0-4 terminé |
+| 2026-12-15 | S0-2 : ledger fail-closed (TTL, consommation, révocation, hash-chain, mandat/empreinte) et gate/API/mission durcis |
+| 2026-12-15 | S0-2 : 280 tests verts, mypy 34 fichiers, bandit OK, safety 93,3 %, coverage 86,0 %, revue en cours |

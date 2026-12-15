@@ -99,9 +99,9 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
 - PR de tâche → branche du sprint → branche programme. La PR de sprint peut être
   unique si le diff reste relisible ; sinon, découper par module.
 - PR programme → `main` uniquement aux portes S0, S3, S5.
-- CI déclenchée sur les PR vers `main`, `developshadow` et
-  `feat/pentx-autonomy`, et sur les push vers `main` et
-  `feat/pentx-autonomy`.
+- CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
+  et `feat/s*`, et sur les push vers `main`, `feat/pentx-autonomy` et
+  `feat/s*`.
 
 ## 7. Definition of Done globale
 

@@ -46,7 +46,8 @@ Use `.github/PULL_REQUEST_TEMPLATE.md`. A PR must include:
 
 Review:
 
-- CI must be green on Python 3.11–3.14.
+- CI must be green on Python 3.11–3.14, including pull requests into sprint
+  branches.
 - Security-sensitive modules require explicit review:
   `mandate`, `scope_resolver`, `risk_gate`, `destruction_policy`,
   `action_journal`, `approval_api`.

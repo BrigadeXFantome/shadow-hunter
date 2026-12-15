@@ -19,8 +19,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from approvals import (
+    ApprovalBindingError,
     ApprovalChannel,
+    ApprovalConflict,
+    ApprovalExpired,
+    ApprovalIntegrityError,
     ApprovalLedger,
+    ApprovalNotFound,
     ApprovalRequest,
     ApprovalStatus,
     LocalApprovalChannel,
@@ -477,6 +482,7 @@ class RiskGate:
         scope_context: Optional[Any] = None,
         scope_resolver: Optional[Callable[[str], Any]] = None,
         mission_id: str = "",
+        mandate_id: str = "",
         session_id: str = "",
         **legacy: Any,
     ):
@@ -499,7 +505,9 @@ class RiskGate:
                 if approval_ledger_path
                 else self.audit.path.parent / "approvals.jsonl"
             )
-            approval_channel = LocalApprovalChannel(ApprovalLedger(path))
+            approval_channel = LocalApprovalChannel(
+                ApprovalLedger(path, clock=self.clock)
+            )
         self.approval_channel = approval_channel
         self.approval_ttl_seconds = max(1.0, float(approval_ttl_seconds))
         self._adaptive_factors: Dict[str, float] = {}
@@ -510,6 +518,7 @@ class RiskGate:
         self.scope_resolver = scope_resolver
         self._scope_contexts: Dict[str, ScopeContext] = {}
         self.mission_id = str(mission_id or "")
+        self.mandate_id = str(mandate_id or "")
         self.session_id = str(session_id or "")
         self._validate_policy_consistency()
 
@@ -705,19 +714,265 @@ class RiskGate:
             approved_at=str(request.metadata.get("approved_at", request.requested_at)),
         )
 
-    def _authorization_revoked(self, approval_id: str) -> bool:
-        if not approval_id:
-            return False
-        try:
-            request = self.approval_channel.get(str(approval_id))
-        except Exception:
-            return False
+    def _assert_approval_integrity(self) -> None:
+        checker = getattr(self.approval_channel, "assert_integrity", None)
+        if callable(checker):
+            checker()
+            return
+        ledger = getattr(self.approval_channel, "ledger", None)
+        if ledger is not None and hasattr(ledger, "assert_integrity"):
+            ledger.assert_integrity()
+
+    def _rejection(
+        self,
+        source: str,
+        reason: str,
+        request: Optional[ApprovalRequest] = None,
+    ) -> Dict[str, Any]:
+        return {
+            "source": source,
+            "reason": reason,
+            "approval_id": request.approval_id if request is not None else None,
+            "approval_status": (
+                request.effective_status(self.clock()) if request is not None else None
+            ),
+        }
+
+    def _validate_approval_request(
+        self,
+        request: Optional[ApprovalRequest],
+        *,
+        action: Optional[str] = None,
+        target: Optional[str] = None,
+        goal: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
         if request is None:
-            return False
-        return request.effective_status(self.clock()) in (
-            ApprovalStatus.DENIED.value,
-            ApprovalStatus.REVOKED.value,
-        )
+            return self._rejection("approval_invalid", "approval record not found")
+        status = request.effective_status(self.clock())
+        if status == ApprovalStatus.EXPIRED.value:
+            return self._rejection(
+                "approval_expired",
+                f"approval {request.approval_id} expired",
+                request,
+            )
+        if status == ApprovalStatus.CONSUMED.value:
+            return self._rejection(
+                "approval_replayed",
+                f"approval {request.approval_id} was already consumed",
+                request,
+            )
+        if status == ApprovalStatus.REVOKED.value:
+            return self._rejection(
+                "approval_revoked",
+                f"approval {request.approval_id} was revoked",
+                request,
+            )
+        if status == ApprovalStatus.DENIED.value:
+            return self._rejection(
+                "approval_denied",
+                f"approval {request.approval_id} was denied",
+                request,
+            )
+        if status != ApprovalStatus.APPROVED.value:
+            return self._rejection(
+                "approval_invalid",
+                f"approval {request.approval_id} is {status}",
+                request,
+            )
+        if request.mandate_id and request.mandate_id != str(self.mandate_id or ""):
+            return self._rejection(
+                "mandate_mismatch",
+                "approval mandate_id does not match the decision context",
+                request,
+            )
+        try:
+            request.verify_binding(
+                action=action,
+                target=target,
+                mission_id=self.mission_id,
+                goal=goal,
+                mandate_id=self.mandate_id,
+            )
+        except ApprovalBindingError as exc:
+            message = str(exc)
+            source = (
+                "mandate_mismatch" if "mandate" in message else "approval_binding_error"
+            )
+            return self._rejection(source, message, request)
+        return None
+
+    def _consume_request(
+        self,
+        request: ApprovalRequest,
+        *,
+        action: str,
+        target: str,
+        goal: str,
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            self.approval_channel.consume(
+                request.approval_id,
+                action=action,
+                target=target,
+                mission_id=self.mission_id,
+                goal=goal,
+                mandate_id=self.mandate_id,
+            )
+        except ApprovalIntegrityError:
+            raise
+        except ApprovalExpired as exc:
+            return self._rejection("approval_expired", str(exc), request)
+        except ApprovalConflict as exc:
+            message = str(exc)
+            source = (
+                "approval_replayed"
+                if "consum" in message or "used" in message
+                else "approval_conflict"
+            )
+            return self._rejection(source, message, request)
+        except ApprovalBindingError as exc:
+            message = str(exc)
+            source = (
+                "mandate_mismatch" if "mandate" in message else "approval_binding_error"
+            )
+            return self._rejection(source, message, request)
+        except ApprovalNotFound as exc:
+            return self._rejection("approval_invalid", str(exc), request)
+        return None
+
+    def _drop_authorization(self, approval_id: str) -> None:
+        if self.human_authorization and self.human_authorization.approval_id == approval_id:
+            self.human_authorization = None
+        self._action_authorizations.pop(str(approval_id), None)
+
+    def _store_authorization(self, authorization: HumanAuthorization) -> HumanAuthorization:
+        if authorization.scope == "mission":
+            self.human_authorization = authorization
+        else:
+            self._action_authorizations[authorization.approval_id] = authorization
+        return authorization
+
+    def _resolve_human_for(
+        self,
+        action: str,
+        target: str,
+        goal: str,
+        *,
+        consume: bool,
+    ) -> tuple[Optional[HumanAuthorization], Optional[Dict[str, Any]]]:
+        candidates: List[HumanAuthorization] = []
+        if self.human_authorization and self.human_authorization.covers(
+            action, target, goal
+        ):
+            candidates.append(self.human_authorization)
+        for authorization in list(self._action_authorizations.values()):
+            if authorization.covers(action, target, goal):
+                candidates.append(authorization)
+        seen = set()
+        for cached in candidates:
+            approval_id = cached.approval_id
+            if approval_id in seen:
+                continue
+            seen.add(approval_id)
+            try:
+                request = self.approval_channel.get(str(approval_id))
+            except ApprovalIntegrityError:
+                raise
+            except Exception:
+                request = None
+            rejection = self._validate_approval_request(
+                request,
+                action=action,
+                target=target,
+                goal=goal,
+            )
+            if rejection is not None:
+                self._drop_authorization(approval_id)
+                return None, rejection
+            assert request is not None
+            if consume:
+                error = self._consume_request(
+                    request,
+                    action=action,
+                    target=target,
+                    goal=goal,
+                )
+                if error is not None:
+                    return None, error
+            authorization = self._human_from_request(request)
+            self._store_authorization(authorization)
+            return authorization, None
+
+        try:
+            plan = self.approval_channel.find_matching(
+                action="PLAN",
+                target=target,
+                mission_id=self.mission_id,
+                goal=goal,
+                kind="plan",
+                statuses=(ApprovalStatus.APPROVED.value,),
+            )
+        except ApprovalIntegrityError:
+            raise
+        except Exception:
+            plan = None
+        if plan is not None:
+            rejection = self._validate_approval_request(
+                plan,
+                action=action,
+                target=target,
+                goal=goal,
+            )
+            if rejection is not None:
+                return None, rejection
+            if consume:
+                error = self._consume_request(
+                    plan,
+                    action=action,
+                    target=target,
+                    goal=goal,
+                )
+                if error is not None:
+                    return None, error
+            authorization = self._human_from_request(plan)
+            self.human_authorization = authorization
+            return authorization, None
+
+        try:
+            record = self.approval_channel.find_matching(
+                action=action,
+                target=target,
+                mission_id=self.mission_id,
+                goal=goal,
+                kind="action",
+                statuses=(ApprovalStatus.APPROVED.value,),
+            )
+        except ApprovalIntegrityError:
+            raise
+        except Exception:
+            record = None
+        if record is not None:
+            rejection = self._validate_approval_request(
+                record,
+                action=action,
+                target=target,
+                goal=goal,
+            )
+            if rejection is not None:
+                return None, rejection
+            if consume:
+                error = self._consume_request(
+                    record,
+                    action=action,
+                    target=target,
+                    goal=goal,
+                )
+                if error is not None:
+                    return None, error
+            authorization = self._human_from_request(record)
+            self._action_authorizations[authorization.approval_id] = authorization
+            return authorization, None
+        return None, None
 
     def _find_human_for(
         self,
@@ -725,79 +980,70 @@ class RiskGate:
         target: str,
         goal: str,
     ) -> Optional[HumanAuthorization]:
-        if self.human_authorization:
-            if self._authorization_revoked(self.human_authorization.approval_id):
-                self.human_authorization = None
-            elif self.human_authorization.covers(action, target, goal):
-                return self.human_authorization
-        for authorization in list(self._action_authorizations.values()):
-            if self._authorization_revoked(authorization.approval_id):
-                self._action_authorizations.pop(authorization.approval_id, None)
-                continue
-            if authorization.covers(action, target, goal):
-                return authorization
-        mission_id = self.mission_id or None
-        try:
-            plan = self.approval_channel.find_matching(
-                action="PLAN",
-                target=None if mission_id else target,
-                mission_id=mission_id,
-                goal=goal,
-                kind="plan",
-                statuses=(ApprovalStatus.APPROVED.value,),
-            )
-            if plan is not None:
-                authorization = self._human_from_request(plan)
-                self.human_authorization = authorization
-                return authorization
-            record = self.approval_channel.find_matching(
-                action=action,
-                target=target,
-                mission_id=mission_id,
-                goal=goal,
-                kind="action",
-                statuses=(ApprovalStatus.APPROVED.value,),
-            )
-            if record is not None:
-                authorization = self._human_from_request(record)
-                self._action_authorizations[authorization.approval_id] = authorization
-                try:
-                    self.approval_channel.consume(
-                        record.approval_id,
-                        action=action,
-                        target=target,
-                        mission_id=mission_id,
-                        goal=goal,
-                    )
-                except Exception:
-                    pass
-                return authorization
-        except Exception:
-            return None
-        return None
+        authorization, _ = self._resolve_human_for(
+            action,
+            target,
+            goal,
+            consume=False,
+        )
+        return authorization
 
     def set_human_authorization(self, value: Any) -> None:
         self.human_authorization = self._coerce_authorization(value)
 
-    def refresh_human_authorization(self, *, target: Any = None, goal: Optional[str] = None) -> Optional[HumanAuthorization]:
+    def refresh_human_authorization(
+        self,
+        *,
+        target: Any = None,
+        goal: Optional[str] = None,
+    ) -> Optional[HumanAuthorization]:
+        try:
+            self._assert_approval_integrity()
+        except Exception:
+            return None
+        resolved_target = _host(target) or (str(target or "") if target is not None else None)
+        resolved_goal = str(goal).upper() if goal is not None else None
         if self.human_authorization:
-            if self._authorization_revoked(self.human_authorization.approval_id):
-                self.human_authorization = None
-            elif self.human_authorization.active:
-                return self.human_authorization
-        mission_id = self.mission_id or None
+            try:
+                request = self.approval_channel.get(
+                    str(self.human_authorization.approval_id)
+                )
+            except Exception:
+                request = None
+            rejection = self._validate_approval_request(
+                request,
+                target=resolved_target,
+                goal=resolved_goal,
+            )
+            if rejection is None and request is not None:
+                authorization = self._human_from_request(request)
+                self._store_authorization(authorization)
+                return authorization
+            self._drop_authorization(
+                str(self.human_authorization.approval_id)
+                if self.human_authorization is not None
+                else ""
+            )
         try:
             plan = self.approval_channel.find_matching(
                 action="PLAN",
-                target=None if mission_id else target,
-                mission_id=mission_id,
-                goal=goal,
+                target=resolved_target,
+                mission_id=self.mission_id,
+                goal=resolved_goal,
                 kind="plan",
                 statuses=(ApprovalStatus.APPROVED.value,),
             )
         except Exception:
             return None
         if plan is None:
+            return None
+        rejection = self._validate_approval_request(
+            plan,
+            action="PLAN",
+            target=resolved_target,
+            goal=resolved_goal,
+        )
+        if rejection is not None:
             return None
         self.human_authorization = self._human_from_request(plan)
         return self.human_authorization
@@ -808,33 +1054,43 @@ class RiskGate:
         target: Any = None,
         goal: Optional[str] = None,
     ) -> bool:
-        """Return True when a human authorization already covers the action."""
         action_name = str(action or "").strip().upper()
         resolved_goal = str(goal or "").upper()
-        return self._find_human_for(action_name, _host(target) or str(target or ""), resolved_goal) is not None
+        try:
+            self._assert_approval_integrity()
+            authorization, _ = self._resolve_human_for(
+                action_name,
+                _host(target) or str(target or ""),
+                resolved_goal,
+                consume=False,
+            )
+        except Exception:
+            return False
+        return authorization is not None
 
     def register_human_authorization(self, value: Any) -> Optional[HumanAuthorization]:
         authorization = self._coerce_authorization(value)
         if authorization is None:
             return None
-        if authorization.scope == "mission":
-            self.human_authorization = authorization
-        else:
-            self._action_authorizations[authorization.approval_id] = authorization
-        return authorization
+        return self._store_authorization(authorization)
 
     def activate_approval(self, approval_id: str) -> Optional[HumanAuthorization]:
-        """Adopt an approved journal request as a live human authorization."""
         try:
+            self._assert_approval_integrity()
             request = self.approval_channel.get(str(approval_id))
         except Exception:
             return None
         if request is None:
             return None
-        if request.effective_status(self.clock()) != ApprovalStatus.APPROVED.value:
+        rejection = self._validate_approval_request(
+            request,
+            action=request.action,
+            target=request.target,
+            goal=request.goal,
+        )
+        if rejection is not None:
             return None
-        authorization = self._human_from_request(request)
-        return self.register_human_authorization(authorization)
+        return self._store_authorization(self._human_from_request(request))
 
     def _finalize(
         self,
@@ -931,6 +1187,63 @@ class RiskGate:
             execution_brief=brief.to_dict() if brief else None,
         )
 
+    def _integrity_denied(
+        self,
+        exc: Exception,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int] = None,
+    ) -> GateDecision:
+        message = str(exc)
+        if "Integrity-Error" not in message:
+            message = f"Integrity-Error: {message}"
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            "integrity_error",
+            reasons + [message],
+            approval_status="integrity_error",
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=message,
+        )
+
+    def _rejected_human(
+        self,
+        rejection: Optional[Dict[str, Any]],
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int],
+    ) -> GateDecision:
+        data = rejection or {
+            "source": "approval_invalid",
+            "reason": "approval unavailable",
+            "approval_id": None,
+            "approval_status": None,
+        }
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            str(data.get("source") or "approval_invalid"),
+            reasons + [str(data.get("reason") or "approval unavailable")],
+            approval_id=data.get("approval_id"),
+            approval_status=data.get("approval_status"),
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+        )
+
     def _request_human(
         self,
         *,
@@ -960,7 +1273,9 @@ class RiskGate:
             actions=[] if kind == "plan" else [action],
             tier=getattr(verdict.applied_tier, "value", ""),
             composite=float(getattr(verdict, "composite", 0.0) or 0.0),
+            mandate_id=self.mandate_id,
             expires_at=expiry,
+            max_uses=0 if kind == "plan" else 1,
             reason=request_reason,
             metadata={
                 "phase": phase,
@@ -972,6 +1287,16 @@ class RiskGate:
         )
         try:
             request = self.approval_channel.request(requested)
+        except ApprovalIntegrityError as exc:
+            return self._integrity_denied(
+                exc,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
         except Exception:
             request = requested
         brief = self._brief(
@@ -999,7 +1324,7 @@ class RiskGate:
                 reasons.append(f"human approval prompt failed: {exc}")
             if approved:
                 try:
-                    request = self.approval_channel.decide(
+                    self.approval_channel.decide(
                         approval_id,
                         "approve",
                         actor=self.grant.operator_id,
@@ -1013,10 +1338,33 @@ class RiskGate:
                     )
                 except Exception as exc:
                     reasons.append(f"could not journal human approval: {exc}")
-                authorization = self._human_from_request(request)
-                self._action_authorizations[authorization.approval_id] = authorization
-                if kind == "plan":
-                    self.human_authorization = authorization
+                try:
+                    authorization, rejection = self._resolve_human_for(
+                        action,
+                        target,
+                        goal,
+                        consume=True,
+                    )
+                except ApprovalIntegrityError as exc:
+                    return self._integrity_denied(
+                        exc,
+                        verdict=verdict,
+                        profile=profile,
+                        level=level,
+                        reasons=reasons,
+                        impact=impact,
+                        phase=phase,
+                    )
+                if rejection is not None or authorization is None:
+                    return self._rejected_human(
+                        rejection,
+                        verdict=verdict,
+                        profile=profile,
+                        level=level,
+                        reasons=reasons + [request_reason],
+                        impact=impact,
+                        phase=phase,
+                    )
                 return self._human_allow(
                     verdict=verdict,
                     profile=profile,
@@ -1052,10 +1400,33 @@ class RiskGate:
                 execution_brief=brief.to_dict(),
             )
         if approval_status == ApprovalStatus.APPROVED.value:
-            authorization = self._human_from_request(request)
-            self._action_authorizations[authorization.approval_id] = authorization
-            if kind == "plan":
-                self.human_authorization = authorization
+            try:
+                authorization, rejection = self._resolve_human_for(
+                    action,
+                    target,
+                    goal,
+                    consume=True,
+                )
+            except ApprovalIntegrityError as exc:
+                return self._integrity_denied(
+                    exc,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    phase=phase,
+                )
+            if rejection is not None or authorization is None:
+                return self._rejected_human(
+                    rejection,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons + [request_reason],
+                    impact=impact,
+                    phase=phase,
+                )
             return self._human_allow(
                 verdict=verdict,
                 profile=profile,
@@ -1090,6 +1461,7 @@ class RiskGate:
         *,
         interactive: Optional[bool] = None,
     ) -> GateDecision:
+        self._assert_approval_integrity()
         target_host = _host(target) or str(target or "")
         verdict = self.manager.assess("PASSIVE", goal, target=target)
         level = min(
@@ -1129,6 +1501,58 @@ class RiskGate:
             kind="plan",
         )
 
+    def _prepare_approval(
+        self,
+        request: ApprovalRequest,
+        *,
+        action: str,
+        target: str,
+        mission_id: str,
+        goal: str,
+        kind: str,
+        operator: str,
+        source: str,
+        reason: str,
+    ) -> ApprovalRequest:
+        if request.mandate_id and request.mandate_id != str(self.mandate_id or ""):
+            raise ValueError("approval mandate_id does not match the decision context")
+        try:
+            request.verify_binding(
+                action=action,
+                target=target,
+                mission_id=mission_id,
+                goal=goal,
+                kind=kind,
+                mandate_id=self.mandate_id,
+            )
+        except ApprovalBindingError as exc:
+            raise ValueError(str(exc)) from exc
+        now = self.clock()
+        status = request.effective_status(now)
+        if status == ApprovalStatus.APPROVED.value:
+            return request
+        if status == ApprovalStatus.PENDING.value:
+            request = self.approval_channel.decide(
+                request.approval_id,
+                "approve",
+                actor=operator,
+                source=source,
+                reason=reason,
+                metadata={
+                    "source": source,
+                    "approved_at": _format_datetime(now),
+                },
+            )
+            if request.effective_status(self.clock()) != ApprovalStatus.APPROVED.value:
+                raise ApprovalConflict(
+                    f"approval {request.approval_id} is "
+                    f"{request.effective_status(self.clock())}"
+                )
+            return request
+        if status == ApprovalStatus.EXPIRED.value:
+            raise ApprovalExpired(f"approval {request.approval_id} expired")
+        raise ApprovalConflict(f"approval {request.approval_id} is {status}")
+
     def approve_plan(
         self,
         target: Any,
@@ -1141,6 +1565,7 @@ class RiskGate:
         approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Record a human approval of the whole mission plan."""
+        self._assert_approval_integrity()
         host = _host(target) or str(target or "").strip().lower()
         if not host:
             raise ValueError("target must not be empty")
@@ -1151,14 +1576,6 @@ class RiskGate:
             request = self.approval_channel.get(str(approval_id))
             if request is None:
                 raise ValueError(f"approval not found: {approval_id}")
-            if not request.matches(
-                action="PLAN",
-                target=host,
-                mission_id=resolved_mission,
-                goal=resolved_goal,
-                kind="plan",
-            ):
-                raise ValueError("approval does not match the mission plan")
         else:
             request = ApprovalRequest.create(
                 "PLAN",
@@ -1169,25 +1586,26 @@ class RiskGate:
                 authorization_scope="mission",
                 targets=[host],
                 requested_by=operator,
+                mandate_id=self.mandate_id,
                 expires_at=now + timedelta(seconds=self.approval_ttl_seconds),
+                max_uses=0,
                 reason=reason,
                 now=now,
             )
             request = self.approval_channel.request(request)
-        request = self.approval_channel.decide(
-            request.approval_id,
-            "approve",
-            actor=operator,
+        request = self._prepare_approval(
+            request,
+            action="PLAN",
+            target=host,
+            mission_id=resolved_mission,
+            goal=resolved_goal,
+            kind="plan",
+            operator=operator,
             source=source,
             reason=reason,
-            metadata={
-                "source": source,
-                "approved_at": _format_datetime(now),
-                "brief": "mission plan approval",
-            },
         )
         authorization = self._human_from_request(request)
-        self.human_authorization = authorization
+        self._store_authorization(authorization)
         payload = {
             "type": "human_plan_authorization",
             "status": "approved",
@@ -1219,6 +1637,7 @@ class RiskGate:
         max_uses: int = 1,
         approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        self._assert_approval_integrity()
         action_name = str(action).strip().upper()
         if not action_name:
             raise ValueError("action must not be empty")
@@ -1232,21 +1651,6 @@ class RiskGate:
             request = self.approval_channel.get(str(approval_id))
             if request is None:
                 raise ValueError(f"approval not found: {approval_id}")
-            if not request.matches(
-                action=action_name,
-                target=host,
-                mission_id=resolved_mission,
-                goal=resolved_goal,
-            ):
-                raise ValueError("approval does not match the action context")
-            if request.effective_status(now) != ApprovalStatus.APPROVED.value:
-                request = self.approval_channel.decide(
-                    request.approval_id,
-                    "approve",
-                    actor=operator,
-                    source=source,
-                    reason=reason,
-                )
         else:
             expiry = _as_datetime(expires_at)
             if expiry is None:
@@ -1262,20 +1666,24 @@ class RiskGate:
                 actions=[action_name],
                 findings_hash=findings_hash,
                 requested_by=operator,
+                mandate_id=self.mandate_id,
                 expires_at=expiry,
                 max_uses=max_uses,
                 reason=reason,
                 now=now,
             )
             request = self.approval_channel.request(request)
-            request = self.approval_channel.decide(
-                request.approval_id,
-                "approve",
-                actor=operator,
-                source=source,
-                reason=reason,
-                metadata={"source": source, "approved_at": _format_datetime(now)},
-            )
+        request = self._prepare_approval(
+            request,
+            action=action_name,
+            target=host,
+            mission_id=resolved_mission,
+            goal=resolved_goal,
+            kind="action",
+            operator=operator,
+            source=source,
+            reason=reason,
+        )
         authorization = self._human_from_request(request)
         self._action_authorizations[authorization.approval_id] = authorization
         payload = {
@@ -1287,6 +1695,7 @@ class RiskGate:
             "target": request.target,
             "goal": request.goal,
             "mission_id": request.mission_id,
+            "mandate_id": request.mandate_id,
             "approved_at": _format_datetime(now),
             "approved_by": operator,
             "source": source,
@@ -1355,7 +1764,45 @@ class RiskGate:
                 impact_class=impact,
             )
 
-        authorization = self._find_human_for(action_name, target_host, verdict.goal)
+        try:
+            self._assert_approval_integrity()
+        except Exception as exc:
+            return self._integrity_denied(
+                exc,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+        try:
+            authorization, rejection = self._resolve_human_for(
+                action_name,
+                target_host,
+                verdict.goal,
+                consume=True,
+            )
+        except Exception as exc:
+            return self._integrity_denied(
+                exc,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+        if rejection is not None:
+            return self._rejected_human(
+                rejection,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
         if authorization is not None:
             brief = self._brief(
                 action_name,

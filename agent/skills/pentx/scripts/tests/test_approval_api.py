@@ -111,7 +111,7 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('"actor":"alice"', self.ledger.path.read_text())
 
-    def test_consumption_does_not_block_a_later_human_decision(self):
+    def test_consumed_approval_rejects_later_human_decisions(self):
         self.call(
             "POST",
             f"/v1/approvals/{self.request.approval_id}/decision",
@@ -125,13 +125,61 @@ class ApprovalApiTests(unittest.TestCase):
             goal="RECON",
         )
 
+        for path, payload in (
+            (f"/v1/approvals/{self.request.approval_id}/decision", {"decision": "deny"}),
+            (f"/v1/approvals/{self.request.approval_id}/decision", {"decision": "approve"}),
+            (f"/v1/approvals/{self.request.approval_id}/revoke", {"reason": "late"}),
+        ):
+            status, body = self.call("POST", path, payload)
+            self.assertEqual(status, 409)
+            self.assertIn("consumed", body["error"])
+        stored = self.ledger.get(self.request.approval_id)
+        self.assertEqual(stored.effective_status(self.ledger.clock()), "consumed")
+        self.assertEqual(self.ledger.verify_chain(), [])
+
+    def test_expired_pending_approval_cannot_be_approved_via_api(self):
+        expired = self.ledger.create(
+            ApprovalRequest.create(
+                "EXPLOIT_OTHER",
+                "example.com",
+                mission_id="mission-api",
+                goal="RECON",
+                expires_at="2000-01-01T00:00:00Z",
+            )
+        )
+        status, payload = self.call(
+            "POST",
+            f"/v1/approvals/{expired.approval_id}/decision",
+            {"decision": "approve"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("expired", payload["error"])
+        self.assertEqual(
+            self.ledger.get(expired.approval_id).effective_status(
+                self.ledger.clock()
+            ),
+            "expired",
+        )
+
+    def test_tampered_ledger_reports_integrity_error_over_api(self):
+        path = self.ledger.path
+        rows = path.read_text().splitlines()
+        first = json.loads(rows[0])
+        first["request"]["tier"] = "Critical"
+        rows[0] = json.dumps(first, sort_keys=True, separators=(",", ":"))
+        path.write_text("\n".join(rows) + "\n")
+
+        status, payload = self.call("GET", "/v1/approvals")
+        self.assertEqual(status, 500)
+        self.assertIn("Integrity-Error", payload["error"])
         status, payload = self.call(
             "POST",
             f"/v1/approvals/{self.request.approval_id}/decision",
-            {"decision": "deny"},
+            {"decision": "approve"},
         )
-        self.assertEqual(status, 200)
-        self.assertEqual(payload["status"], ApprovalStatus.DENIED.value)
+        self.assertEqual(status, 500)
+        self.assertIn("Integrity-Error", payload["error"])
+        self.assertIn('"tier":"Critical"', path.read_text())
 
     def test_revoke_endpoint(self):
         status, payload = self.call(
@@ -258,8 +306,10 @@ class ApprovalApiTests(unittest.TestCase):
         )
         self.assertEqual(approved["status"], ApprovalStatus.APPROVED.value)
 
-        denied = client.deny(self.request.approval_id, reason="too late")
-        self.assertEqual(denied["status"], ApprovalStatus.DENIED.value)
+        with self.assertRaises(ApprovalApiError) as caught:
+            client.deny(self.request.approval_id, reason="too late")
+        self.assertEqual(caught.exception.status, 409)
+        self.assertIn("approved", str(caught.exception).lower())
 
         with self.assertRaises(ApprovalApiError) as caught:
             client.get("missing-approval")

@@ -1,0 +1,16 @@
+# Default owner
+* @BrigadeXFantome
+
+# Pentx Autonomy security-critical modules
+/agent/skills/pentx/scripts/lib/risk_gate.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/approvals.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/approval_api.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/scope_context.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/run_context.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/action_journal.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/mandate.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/scope_resolver.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/risk_budget.py @BrigadeXFantome
+/agent/skills/pentx/scripts/lib/destruction_policy.py @BrigadeXFantome
+/agent/skills/pentx/docs/adr/ @BrigadeXFantome
+/agent/skills/pentx/docs/design/ @BrigadeXFantome

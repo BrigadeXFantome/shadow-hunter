@@ -10,6 +10,14 @@ metadata:
 
 # Pentx — Advanced VAPT Agent
 
+> **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
+> default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
+> Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
+> replayable artifact. The CLI surface below may still expose legacy
+> `assisted`/`full` terms during migration, but a plan approval is **not** blanket
+> authorization. Where this file conflicts with `docs/adr/` or `docs/VISION.md`,
+> the ADRs/vision win. See `docs/README.md`.
+
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with
 **working Proof-of-Concept (PoC)** for every confirmed vulnerability.
@@ -22,19 +30,19 @@ Target URL and objective are the only inputs. Pentx opens a durable session and
 runs an OODA loop: observe findings, orient, choose the next action, execute,
 then feed results back.
 
-- `assisted` (default): one concise plan approval is requested before execution.
-  In a TTY the operator confirms the plan; non-interactive runs use
-  `--approve-plan`, or the mission stops cleanly as `awaiting_approval` with a
-  pending approval ID. Once approved, all mission actions are authorized.
-- `full`: the plan approval is skipped; critical or high-risk actions ask for a
-  human decision.
-
-Human authority is final. A denied or revoked approval stops the mission; on the
-other hand, expiry, scope, safe mode, approval use counts and ledger integrity
-never override an approved human decision. Scope is an arbitration context, not
-a veto. Hard-deny actions (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) require
-explicit human authorization (`--approve-plan`, `--approve-action`, or
-`--override` with a reason).
+- **Co-Pilot (default target):** execute tactically within the mandate. Suspend
+  the affected branch on scope extension, tier increase, 80% budget, destructive
+  batch, or mandate/policy change. Other branches continue.
+- **Auto-Pilot (opt-in target):** execute within the signed mandate without
+  per-branch confirmation; stop at 100% budget and on integrity errors.
+- **Legacy migration:** the current CLI may still accept `--autonomy assisted`
+  and `--autonomy full`. These are migration aliases, not the target doctrine. A
+  plan approval is a strategic decision, not authorization for unbounded actions.
+- The operator owns the mandate and may deny, revoke, or abort. Expiry, scope,
+  safe mode, approval use counts, and ledger integrity are **enforced** at the
+  gate, not advisory. Hard-deny and Tier 3 classes require the ephemeral
+  attestation or signed-window path; `--approve-plan`/`--override` alone does not
+  authorize them.
 
 Durable sessions: each mission belongs to a session under
 `output/sessions/<id>/`. Use `--list-sessions` to list them, `--session
@@ -43,9 +51,10 @@ for a custom registry, and `--session-name NAME` for a readable label. Without
 `--session`, Pentx resumes the matching session (same target and goal) or the
 legacy `output/session.json` / `output/mission/state.json` workspace.
 
-Pre-approve one action with `--approve-action ACTION`. On resistance (WAF,
-403/429/503, auth challenge, latency), the action retries once with a reduced
-profile before the planner falls back.
+Pre-approve one action with `--approve-action ACTION` (subject to the mandate,
+scope, tier, and budget). On resistance (WAF, 403/429/503, auth challenge,
+latency), reduce the rate, publish the resistance signal, and re-plan according
+to the risk budget; do not retry blindly.
 
 Technique packs extend the default `core` mission without changing the human
 approval model:
@@ -61,8 +70,10 @@ generic core phase skips its overlapping checks to avoid duplicate probes. The
 planner routes through technique cards and records applicable, covered, blocked
 and not-applicable techniques in `mission/coverage.json`.
 
-Use `--super-audit --operator-scope <host|domain>` only when explicit operator
-scope must override inference. Third-party assets are quarantined.
+Scope is fail-closed in the target doctrine: active roots only, CNAME/CDN
+vhost-only with pinned addresses, metadata/link-local/loopback excluded.
+`--super-audit --operator-scope` may narrow or clarify the signed mandate; it
+cannot broaden it. Third-party assets are quarantined.
 
 ### External approval API
 
@@ -76,9 +87,11 @@ python3 pentx.py https://target.example.com --wait-approval --approval-timeout 6
 
 Endpoints: `GET /v1/health`, `GET /v1/approvals`, `GET /v1/approvals/{id}`,
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
-The API is unauthenticated and loopback-only (`127.0.0.1`, `localhost`, `::1`):
-the operator at the machine is the authority. Expiry, use counts and ledger
-chain integrity are audit-only and cannot refuse an approved human decision.
+The API binds loopback only (`127.0.0.1`, `localhost`, `::1`) and requires a
+bearer token stored at `~/.pentx/token` with `0600` permissions. Run
+`pentx auth init` if the token is missing. Unauthenticated requests are rejected;
+expiry, replay, revocation, and ledger-chain integrity deny the approval. Never
+log or expose the token.
 
 Operator commands:
 
@@ -190,9 +203,12 @@ This runs the OODA mission loop in a durable session and writes to
 - `findings.sarif` — SARIF 2.1.0 export for CI/CD
 - `poc-full/*.txt` — individual PoC artifacts
 
-The default `assisted` model requires one plan approval. For non-interactive
-runs use `--approve-plan`; otherwise the mission stops as `awaiting_approval`.
-List and resume sessions with `--list-sessions` and `--session last`.
+**Target doctrine:** a signed mandate is required and Co-Pilot is the default.
+The legacy `assisted` alias may still require a plan approval during migration;
+that approval is a strategic decision, not blanket authorization. For
+non-interactive legacy runs use `--approve-plan`; otherwise the mission stops as
+`awaiting_approval`. List and resume sessions with `--list-sessions` and
+`--session last`.
 
 ### 3. Run legacy single-phase mode
 ```bash
@@ -326,12 +342,17 @@ PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt`.
 ---
 
 ## Safety Rules
-- **Human authority.** The plan approval is the human authorization. Only an
-  explicit deny or revoke stops the mission; no system check can veto an
-  approved human decision.
-- **No autonomous destructive actions.** DoS, data destruction and supply-chain
-  actions are hard-deny and require explicit human authorization or `--override`.
-- **Scope is context.** `--operator-scope` guides arbitration; it is not a veto.
+- **Operator mandate.** The signed mandate is the authorization envelope; the
+  operator can deny, revoke, or abort. The agent never overrides an explicit
+  deny and never promotes itself to Auto-Pilot.
+- **Fail-closed scope.** Active roots only; CNAME/CDN vhost with pinned
+  addresses; metadata/link-local/loopback excluded. `--operator-scope` may narrow
+  or clarify the mandate, not broaden it.
+- **No autonomous destructive actions.** Tier 3 requires two ephemeral signals
+  or a signed window, plus compensation. `--approve-plan`/`--override` alone does
+  not authorize it.
+- **Budget and integrity are enforced.** Expiry, approval consumption, ledger
+  integrity, and budget are gate decisions, not advisory signals.
 - **Read-only options.** `--no-exploit` and `--safe-mode` still apply; safe mode
   routes active actions to the human for a decision instead of silently refusing.
 - sqlmap runs with `--batch` (non-interactive).
@@ -387,9 +408,9 @@ output/
 - `scripts/lib/mission_trace.py` — append-only mission decision trace
 - `scripts/lib/trace_benchmark.py` — recorded-trace planner replay, variant and pack ablation
 - `scripts/lib/session.py` — durable session store (create/list/resolve/resume)
-- `scripts/lib/scope_context.py` — non-blocking scope arbitration context
-- `scripts/lib/risk_gate.py` — human-authority risk gate and approvals
-- `scripts/lib/approvals.py` — append-only human decision journal
+- `scripts/lib/scope_context.py` — scope enforcement context (target: fail-closed)
+- `scripts/lib/risk_gate.py` — mandate/scope/budget gate and approvals
+- `scripts/lib/approvals.py` — append-only, hash-chained approval ledger
 - `scripts/lib/approval_api.py` — loopback HTTP approval API
 - `scripts/lib/approval_client.py` — approval API client
 - `scripts/lib/execution_policy.py` — execution profiles, directives, human authorization

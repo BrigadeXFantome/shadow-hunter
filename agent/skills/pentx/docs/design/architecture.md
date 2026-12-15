@@ -1,0 +1,107 @@
+# Architecture
+
+## Context
+
+Pentx is a local, Termux-first offensive-security agent. It receives a target,
+a goal, and a signed mandate. It discovers an attack surface, maintains an asset
+graph, selects actions under a risk budget, executes them through controlled
+adapters, and reports evidence-backed findings.
+
+The architecture must be safe by construction: authorization, scope, budget, and
+evidence are enforced on the path to execution, not in a reporting layer.
+
+## Components
+
+```mermaid
+flowchart TD
+  CLI[CLI / Dashboard] --> MC[Mission Controller]
+  MC --> MV[Mandate Verifier]
+  MC --> SR[Scope Resolver]
+  MC --> RB[Risk Budget]
+  MC --> GATE[Gate]
+  GATE --> EX[Action Executor]
+  EX --> J[Action Journal WAL]
+  EX --> EV[Evidence Store]
+  EX --> GR[Asset Graph]
+  GR --> CE[Dynamic Cost Engine]
+  CE --> PL[Planner]
+  PL --> MC
+  GR --> RP[Report Generator]
+  EV --> RP
+  MV --> GATE
+  SR --> GATE
+  RB --> GATE
+```
+
+| Component | Responsibility | Critical invariants |
+|---|---|---|
+| Mission Controller | Branch lifecycle, goal selectors, suspension | Only the affected branch suspends |
+| Mandate Verifier | Canonical JSON, HMAC, expiry, nonce, policy hash | Fail-closed on any mismatch |
+| Scope Resolver | Root matching, IDN/IPv6, DNS pinning, attestation | No active action outside an active root |
+| Risk Budget | Reservations, settlement, detection score, breaker | No overspend; no bypass in degraded mode |
+| Gate | Combines mandate, scope, budget, tier, confidence | Deny by default; no cached stale allow |
+| Action Executor | Tool adapters, timeouts, compensation | No `shell=True`; bounded blast radius |
+| Action Journal | Hash-chained WAL, replay | Integrity error stops execution |
+| Asset Graph | Nodes/edges, confidence, event sourcing | No secrets; deterministic replay |
+| Dynamic Cost Engine | Lazy, versioned action cost | Invalidate on policy/graph change |
+| Planner | Goal selectors, search, alternatives | Deterministic; respects budget/confidence |
+| Evidence Store | Content-addressed artifacts | `Confirmed` requires artifact |
+| Report Generator | HTML/MD/JSON/exec summary | Redaction and HTML escaping |
+
+## Execution path
+
+1. Load mission state and mandate.
+2. Resolve the target and pin addresses.
+3. Ask the planner for a candidate action and reservation.
+4. Verify mandate, scope, budget, tier, confidence, and gate cache.
+5. Append a decision event to the WAL.
+6. Execute through a tool adapter (or simulate).
+7. Append a settlement event and graph events.
+8. Update evidence, confidence, and budget.
+9. Recompute invalidation and continue or suspend.
+
+The gate is a hard boundary. The planner cannot call the executor directly.
+
+## Trust boundaries
+
+- **Operator ↔ agent**: signed mandate, authenticated approval API, dashboard.
+- **Agent ↔ target**: untrusted input, network responses, tool output.
+- **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key.
+- **Agent ↔ external tools**: subprocess boundaries, argument validation.
+- **Agent ↔ optional external models**: disabled by default; explicit opt-in.
+
+## Failure modes
+
+| Failure | Required behavior |
+|---|---|
+| Missing/invalid mandate | Deny, show `mandate_invalid` |
+| Unresolvable/ambiguous scope | Deny or suspend |
+| Corrupt WAL/ledger | `Integrity-Error`, stop execution |
+| Budget exhausted | Suspend branch; Auto-Pilot stops at 100% |
+| Missing evidence | `Suspected`, never `Confirmed` |
+| Tool timeout | Settle as failed/suspended; no blind retry |
+| Performance limit | `degraded` mode; no safety bypass |
+| Compensation failure | Notify operator; keep mission state |
+
+## Deployment and performance
+
+- Single local process; no required network service.
+- SQLite snapshots and JSONL logs under the session directory.
+- Optional local Web dashboard binds loopback with token auth.
+- Performance targets are defined in ADR-0012 and measured by
+  `benchmark_graph.py` and `benchmark_planner.py`.
+
+## Dependency rules
+
+- `lib/mandate.py`, `lib/scope_resolver.py`, `lib/risk_budget.py`, and
+  `lib/destruction_policy.py` must not import the planner or reporting layers.
+- `lib/asset_graph.py` must not import tool adapters.
+- `lib/dynamic_cost.py` may read graph snapshots but must not mutate them.
+- Reporting reads evidence and graph state; it must not execute actions.
+- New runtime dependencies require an ADR.
+
+## Open questions
+
+- Final SQLite schema and migration strategy.
+- Dashboard transport (local HTTP vs terminal UI).
+- Evidence artifact retention defaults.

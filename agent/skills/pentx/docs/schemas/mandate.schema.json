@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pentx.local/schemas/mandate.schema.json",
+  "title": "Pentx Mandate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mandate_id",
+    "mission_id",
+    "operator",
+    "goal",
+    "scope_roots",
+    "tier_limits",
+    "budget",
+    "issued_at",
+    "expires_at",
+    "nonce",
+    "policy_version",
+    "policy_hash",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0"},
+    "mandate_id": {"type": "string", "minLength": 1},
+    "mission_id": {"type": "string", "minLength": 1},
+    "operator": {"type": "string", "minLength": 1},
+    "goal": {"type": "string", "minLength": 1},
+    "scope_roots": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["value", "mode"],
+        "properties": {
+          "value": {"type": "string", "minLength": 1},
+          "mode": {"type": "string", "enum": ["active", "passive", "contextual", "out"]},
+          "ephemeral": {"type": "boolean", "default": false},
+          "notes": {"type": "string"}
+        }
+      }
+    },
+    "tier_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_tier"],
+      "properties": {
+        "max_tier": {"type": "integer", "minimum": 0, "maximum": 3},
+        "destructive_window": {"type": ["object", "null"]}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "concurrency", "detection_score_max"],
+      "properties": {
+        "requests": {"type": "integer", "minimum": 1},
+        "concurrency": {"type": "integer", "minimum": 1},
+        "detection_score_max": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "issued_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "nonce": {"type": "string", "minLength": 16},
+    "policy_version": {"type": "string", "minLength": 1},
+    "policy_hash": {"type": "string", "pattern": "^sha256:"},
+    "plan_hash": {"type": "string", "pattern": "^sha256:"},
+    "signature": {"type": "string", "pattern": "^hmac-sha256:"}
+  }
+}

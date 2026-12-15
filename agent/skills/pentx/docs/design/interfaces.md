@@ -1,0 +1,166 @@
+# Interfaces and contracts
+
+These are target contracts. Implementations may use Python function/class
+interfaces, but the semantics are normative.
+
+## Gate pipeline
+
+Input:
+
+```json
+{
+  "mandate": {"mandate_id": "mnd_01", "signature": "hmac-sha256:..."},
+  "action": {"action_id": "http_probe", "tier": 1, "target": "https://app.example.test"},
+  "scope_context": {"root": "app.example.test", "pinned_ips": ["203.0.113.10"]},
+  "budget_reservation": {"requests": 4, "concurrency": 1},
+  "confidence": 0.91,
+  "policy_version": "gate-1.0",
+  "epoch": 7
+}
+```
+
+Output:
+
+```json
+{
+  "decision": "allow",
+  "reason": "in_scope_in_budget_tier_allowed",
+  "constraints": {"max_requests": 4, "no_redirect_off_scope": true},
+  "policy_version": "gate-1.0",
+  "epoch": 7,
+  "cache_key": "sha256:..."
+}
+```
+
+Rules:
+
+- Unknown/missing fields → `deny`.
+- The gate MUST NOT call a tool.
+- The gate MUST NOT return `allow` if any of mandate, scope, budget, tier,
+  confidence, or evidence preconditions is unresolved.
+- Cache hits must include the same policy version and epoch; otherwise
+  re-evaluate.
+
+Error codes: `mandate_invalid`, `mandate_expired`, `scope_unresolved`,
+`scope_denied`, `budget_exceeded`, `tier_denied`, `confidence_too_low`,
+`integrity_error`, `policy_changed`.
+
+## Mandate verifier
+
+`verify_mandate(mandate_bytes, key, now, policy_hash) -> VerifiedMandate | Error`
+
+- Canonicalize once, verify signature, then parse.
+- Check `expires_at`, `nonce`, `policy_hash`, and required fields.
+- Never log the key or the raw signature.
+- Errors are typed and fail closed.
+
+## Scope resolver
+
+`resolve(target, mandate, policy, now) -> ScopeDecision`
+
+`ScopeDecision` includes `allowed`, `mode`, `matched_root`, `canonical_host`,
+`pinned_ips`, `excluded_reason`, `attestation`, `policy_version`, `epoch`.
+
+- IDNA normalization before matching.
+- Pin addresses; re-check before execution.
+- Attestation must bind to the mandate nonce.
+
+## Risk budget
+
+`reserve(branch_id, estimate) -> Reservation | Error`
+
+`settle(reservation_id, actual) -> Settlement | Error`
+
+`release(reservation_id) -> None`
+
+- Atomic and idempotent by reservation ID.
+- `reserved + settled` never exceeds limits.
+- Detection score updates are monotonic within an observation window and
+  versioned by policy.
+
+## Planner
+
+`plan(graph, goal_selector, budget, policy) -> Plan`
+
+`Plan` includes `action`, `target`, `expected_cost`, `expected_value`, `tier`,
+`min_confidence`, `reservation`, `alternatives`, `rationale`, `degraded`.
+
+- Deterministic for the same inputs.
+- Must not select an action with insufficient confidence or missing capability.
+- Must not bypass the gate.
+
+## Executor
+
+`execute(action, constraints, dry_run) -> ActionResult`
+
+- `dry_run=True` simulates and never invokes a destructive tool.
+- Timeouts and output limits are mandatory.
+- No `shell=True`; arguments are a list.
+- Result includes stdout/stderr artifact references, exit code, timing, and
+  redaction metadata.
+
+## Action journal
+
+`append(event) -> Hash`
+
+`replay(mission_id) -> Iterator[Event]`
+
+`verify() -> IntegrityStatus`
+
+- Append before execution; settle after.
+- Hash chain covers canonical JSON.
+- Replay is idempotent.
+- `IntegrityStatus` is `ok`, `truncated_tail`, or `corrupt` (fail closed).
+
+## Asset graph
+
+`apply(event) -> GraphVersion`
+
+`get_node(id) -> Node`
+
+`neighbors(node_id, dimension, type) -> Iterator[Edge]`
+
+`invalidate(reason, scope) -> None`
+
+- Mutation requires a journaled event.
+- No secrets in any payload.
+- Read-only mode after integrity error.
+
+## Approval API
+
+- `POST /v1/approvals/{id}/decision` and revoke require `Authorization: Bearer`.
+- Health/read endpoints may require the same token; do not expose approvals
+  without auth.
+- Bind loopback only.
+- Token at `~/.pentx/token`, `0600`.
+- All mutations return an audit event ID.
+
+## Reporting
+
+`build_report(mission, graph, evidence, business_context) -> ReportBundle`
+
+- `Confirmed` requires evidence.
+- Redaction runs before persistence and rendering.
+- HTML is escaped.
+- The executive summary is one page and print-ready.
+- No secrets in any output.
+
+## Error semantics
+
+| Error | Behavior |
+|---|---|
+| `mandate_invalid` | Deny; operator action required |
+| `scope_denied` | Deny; log reason |
+| `budget_exceeded` | Suspend branch; notify |
+| `tier_denied` | Suspend; request authorization |
+| `confidence_too_low` | Choose disambiguation or suspend |
+| `integrity_error` | Stop execution; read-only/simulation |
+| `tool_unavailable` | Remove action; re-plan |
+| `compensation_failed` | Notify; keep state; no further destructive action |
+
+## Timeouts and resource limits
+
+- Tool subprocesses: explicit timeout and output cap.
+- Graph operations: bounded by ADR-0012.
+- API requests: small body size, rate-limited.
+- Journal writes: short critical section; fsync before execution.

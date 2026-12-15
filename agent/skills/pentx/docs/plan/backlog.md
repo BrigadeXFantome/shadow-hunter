@@ -1,0 +1,89 @@
+# Backlog
+
+Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
+un ID et l'ADR associé.
+
+## Phase 0 — Documentation bootstrap
+
+| ID | Tâche | Statut | Branche |
+|---|---|---|---|
+| D0-1 | Créer la branche programme et la branche docs | done | `feat/pentx-autonomy`, `docs/pentx-autonomy-bootstrap` |
+| D0-2 | Rédiger VISION, GLOSSARY, README docs | done | `docs/pentx-autonomy-bootstrap` |
+| D0-3 | Rédiger les 12 ADR et les résumés FR | done | `docs/pentx-autonomy-bootstrap` |
+| D0-4 | Rédiger design, plan, sprints, dev, ops, schémas | done | `docs/pentx-autonomy-bootstrap` |
+| D0-5 | Aligner AGENTS, README, SKILL et la CI | done | `docs/pentx-autonomy-bootstrap` |
+| D0-6 | Commit, push, PR et checkpoint | review | `docs/pentx-autonomy-bootstrap` |
+
+## Sprint 0 — Fondations
+
+| ID | Tâche | ADR | Statut | Dépend de |
+|---|---|---|---|---|
+| S0-1 | WAL hash-chain, replay, corruption | ADR-0011 | todo | D0 |
+| S0-2 | Ledger TTL/rejeu/altération | ADR-0001 | todo | S0-4 |
+| S0-3 | Auth API token 0600 + `pentx auth init` | ADR-0009 | todo | S0-2 |
+| S0-4 | Scope baseline fail-closed, IDN/IPv6 | ADR-0002 | todo | D0 |
+| S0-5 | Preuves Confirmed + redaction + HTML | ADR-0010 | todo | S0-1 |
+| S0-6 | Suppression shell=True, clé en dur, flags cassés | ADR-0010 | todo | D0 |
+| S0-7 | CI, cache pip, CodeQL, lint/type/security | ADR-0012 | todo | D0 |
+| S0-8 | Cache de gate cible/policy/epoch | ADR-0003 | todo | S0-2, S0-4 |
+| S0-T | Branche `test/refactor-doctrine`, nouveaux tests d'abord | — | todo | S0-1, S0-4 |
+
+## Sprint 1 — Mandat et scope
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S1-1 | Module de mandat HMAC | ADR-0001 | todo |
+| S1-2 | Ledger v2 + migration | ADR-0001 | todo |
+| S1-3 | ScopeResolver complet | ADR-0002 | todo |
+| S1-4 | Attestation ephemeral deux signaux | ADR-0002 | todo |
+| S1-5 | Intégration gate/CLI | ADR-0001 | todo |
+
+## Sprint 2 — Budget et bruit adaptatif
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S2-1 | RiskBudget réservations/règlements | ADR-0003 | todo |
+| S2-2 | Calibration baseline bornée | ADR-0003 | todo |
+| S2-3 | DetectionScore | ADR-0003 | todo |
+| S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | todo |
+| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | todo |
+
+## Sprint 3 — Destruction et suspension
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S3-1 | Modèle de tiers | ADR-0004 | todo |
+| S3-2 | Fenêtres signées | ADR-0004 | todo |
+| S3-3 | Batch destructif + ephemeral | ADR-0004 | todo |
+| S3-4 | Compensation | ADR-0004 | todo |
+| S3-5 | Suspension de branche | ADR-0004 | todo |
+
+## Sprint 4a — AssetGraph
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S4a-1 | Modèle de graphe | ADR-0005 | todo |
+| S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | todo |
+| S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | todo |
+| S4a-4 | Confiance et invalidation | ADR-0007 | todo |
+| S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | todo |
+
+## Sprint 4b — Coût dynamique et planner
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S4b-1 | DynamicCostEngine | ADR-0006 | todo |
+| S4b-2 | Goal selectors | ADR-0006 | todo |
+| S4b-3 | Dijkstra/A*/k-shortest | ADR-0006 | todo |
+| S4b-4 | Alternatives et rationale | ADR-0006 | todo |
+| S4b-5 | Fallback greedy dégradé | ADR-0012 | todo |
+
+## Sprint 5 — Business et UX
+
+| ID | Tâche | ADR | Statut |
+|---|---|---|---|
+| S5-1 | Business impact et cost models | ADR-0008 | todo |
+| S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | todo |
+| S5-3 | Dashboard CLI/Web | ADR-0009 | todo |
+| S5-4 | Modes et notifications | ADR-0009 | todo |
+| S5-5 | Honnêteté docs + release | — | todo |

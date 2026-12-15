@@ -1,0 +1,68 @@
+# Testing
+
+## Principles
+
+- Hermetic: no network, no nmap/nuclei/sqlmap, no real targets.
+- Deterministic: fake clock, fake IDs, fake executor, fixed fixtures.
+- Safety-first: every invariant has a test that fails closed.
+- Fast unit tests; heavier integration/benchmark tests are explicit.
+
+## Test layers
+
+1. **Unit** — parsers, normalization, confidence, cost, budget arithmetic.
+2. **Integration** — mission/gate/planner/executor with a fake executor.
+3. **Security invariants** — scope, mandate, ledger, evidence, secrets, API auth.
+4. **Crash/recovery** — WAL/ledger corruption, snapshot+replay.
+5. **Property-based** — CIDR/IPv6/IDN, budget invariants, confidence bounds.
+6. **Benchmark** — 10k/50k graph, planner, gate.
+7. **Soak** — 4h mission with simulated resistance (nightly/manual).
+
+## Doctrine refactor
+
+Old tests encode the legacy doctrine (advisory scope, non-blocking expiry,
+hard-deny override). Do not delete them blindly.
+
+1. Create `test/refactor-doctrine` from `feat/s0-fondations`.
+2. Write the new invariant tests first (they should fail against the old code).
+3. Implement/fix the behavior.
+4. Adapt the old tests to the new doctrine with an ADR reference.
+5. Merge the branch before the S0 gate.
+
+## Coverage
+
+- Global line coverage >= 85%.
+- Safety modules (`mandate`, `scope_resolver`, `risk_budget`,
+  `destruction_policy`, `action_journal`) >= 90%.
+- Coverage is a floor, not a substitute for invariant tests.
+
+## Required security tests
+
+- Out-of-scope target denied; CNAME/CDN/IPv6/IDN cases.
+- Expired/replayed/tampered approval denied.
+- Tier 3 without two signals denied; with two signals labeled.
+- Unauthenticated API mutation rejected.
+- Finding without evidence cannot be `Confirmed`.
+- Known secret patterns absent from reports.
+- HTML injection escaped.
+- Corrupted WAL/ledger stops execution.
+- Degraded mode preserves all safety checks.
+
+## Fixtures
+
+- Use small synthetic graphs and HTTP exchanges.
+- Do not commit real credentials, cookies, or target data.
+- Use `.jsonl.example`/`.json` examples for docs and tests.
+- Keep fixture sizes small; generate large graphs in code.
+
+## Running
+
+From `agent/skills/pentx/scripts`:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
+python3 benchmark_planner.py
+python3 benchmark_graph.py
+python3 pentx.py --list-skill-packs
+```
+
+CI runs the same checks on Python 3.11–3.14.

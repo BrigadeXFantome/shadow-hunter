@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from action_executor import ActionExecutor, ActionResult
 from action_journal import (
@@ -238,6 +238,7 @@ class MissionController:
         scope: Optional[Iterable[str]] = None,
         excluded: Optional[Iterable[str]] = None,
         ports: Optional[Iterable[int]] = None,
+        scope_resolver: Optional[Callable[[str], Any]] = None,
         approve_plan: Optional[bool] = None,
         approve_actions: Optional[Iterable[str]] = None,
         autonomy: str = "assisted",
@@ -380,6 +381,9 @@ class MissionController:
         self.scope = list(scope or [])
         self.excluded = list(excluded or [])
         self.ports = list(ports or [])
+        self.scope_resolver = scope_resolver
+        if self.gate is not None and scope_resolver is not None:
+            self.gate.scope_resolver = scope_resolver
         self.approve_plan = approve_plan
         self.approve_actions = [
             str(item).strip().upper()
@@ -547,18 +551,23 @@ class MissionController:
             ports = list(self.ports)
             if self.target_port:
                 ports.append(self.target_port)
+            resolver = self.scope_resolver or getattr(
+                self.gate, "scope_resolver", None
+            )
             scope_ctx = ScopeContext.build(
                 self.target,
                 scope=self.scope or None,
                 excluded=self.excluded or None,
                 ports=ports or None,
                 super_audit=self.super_audit,
+                resolver=resolver,
             )
             state.scope_context = scope_ctx.to_dict()
         else:
             scope_ctx = ScopeContext.from_dict(state.scope_context)
         self.context.scope = list(scope_ctx.scope)
         self.context.excluded = list(scope_ctx.excluded)
+        self.context.scope_context = scope_ctx
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
         if self.gate is not None:
@@ -629,6 +638,13 @@ class MissionController:
     def _save_state(self, state: MissionState) -> None:
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
+        gate_scope = (
+            getattr(self.gate, "scope_context", None)
+            if self.gate is not None
+            else None
+        )
+        if isinstance(gate_scope, ScopeContext):
+            state.scope_context = gate_scope.to_dict()
         state.save(self.state_path)
         self._write_execution(state)
         self._write_profile_artifacts(state)

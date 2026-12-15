@@ -160,11 +160,28 @@ class RiskGateTests(unittest.TestCase):
         self.assertTrue(blocked.approval_id)
         self.assertIn("safe mode", " ".join(blocked.reasons).lower())
 
-    def test_scope_is_context_only_and_does_not_block(self):
+    def test_scope_is_fail_closed_and_denies_out_of_scope_target(self):
+        # ADR-0002: an explicit operator scope is enforced before risk or
+        # human authorization can allow the target.
         gate = self.make_gate(grant=OperatorGrant(scope=["example.com"]))
         decision = gate.evaluate("PASSIVE", "RECON", target="other.test")
-        self.assertTrue(decision.allowed)
-        self.assertEqual(decision.authorization_source, "auto")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "scope_denied")
+        self.assertIn("scope denied", " ".join(decision.reasons))
+        scope_records = [
+            record
+            for record in self.audit_records()
+            if record.get("type") == "scope_decision"
+        ]
+        self.assertEqual(len(scope_records), 1)
+        scope = scope_records[0]["scope"]
+        self.assertFalse(scope["allowed"])
+        self.assertEqual(scope["mode"], "active")
+        self.assertEqual(scope["policy_version"], "1")
+        self.assertIn("epoch", scope)
+        self.assertIn("pinned_ips", scope)
 
     def test_invalid_and_expired_grants_are_rejected_at_construction(self):
         with self.assertRaises(InvalidOperatorGrant):

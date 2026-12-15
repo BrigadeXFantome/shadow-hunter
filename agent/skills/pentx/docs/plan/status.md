@@ -4,13 +4,14 @@ Dernière mise à jour : 2026-12-15
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7 et S0-1 mergées ; S0-4 scope à démarrer).**
+**Sprint 0 — Fondations (S0-7 et S0-1 mergées ; S0-4 en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
+- Branche S0-4 : `feat/s0-4-scope-resolver`.
 - Documentation : mergée dans la branche programme.
-- Runtime : journal d'actions hash-chaîné et vérification TLS ajoutés ; aucune
-  fonction d'autonomie activée.
+- Runtime : journal d'actions hash-chaîné, vérification TLS et scope fail-closed
+  avec DNS pinning ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -40,7 +41,7 @@ Dernière mise à jour : 2026-12-15
 
 ## Prochaines actions
 
-1. Démarrer S0-4 (scope fail-closed, IDN/IPv6).
+1. Fusionner S0-4 (scope fail-closed, IDN/IPv6) après revue de la PR.
 2. Enchaîner S0-2 (ledger), S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
 3. Préparer `test/refactor-doctrine` avant la porte S0.
 4. Mettre à jour ce fichier à chaque fin de tâche.
@@ -65,3 +66,6 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | S0-1 : 237 tests verts, action_journal 99 %, mypy 34 fichiers, revue en cours |
 | 2026-12-15 | PR #10 (S0-1 → sprint) mergée ; CI verte (3.11–3.14, quality, CodeQL) |
 | 2026-12-15 | PR #11 (sprint → programme) ouverte pour S0-1 |
+| 2026-12-15 | S0-4 : scope fail-closed, IDNA, IPv6/CIDR, CNAME/CDN, DNS pinning, journalisation |
+| 2026-12-15 | S0-4 : 261 tests verts, scope_context 98 %, mypy 34 fichiers, bandit/coverage OK |
+| 2026-12-15 | PR #12 (S0-4 → sprint) ouverte |

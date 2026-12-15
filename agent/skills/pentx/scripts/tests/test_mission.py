@@ -537,7 +537,9 @@ class MissionTests(unittest.TestCase):
         self.assertIn(8443, state.scope_context["ports"])
         self.assertEqual(state.status, "done")
 
-    def test_scope_is_context_and_not_a_gate(self):
+    def test_scope_is_enforced_by_context_and_gate(self):
+        # ADR-0002: exclusions and out-of-scope targets are denied by both
+        # RunContext and RiskGate, including when a plan is approved.
         controller = self.controller(
             super_audit=True,
             scope=["example.com"],
@@ -549,9 +551,12 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(state.scope_context["scope"], ["example.com"])
         self.assertEqual(state.scope_context["excluded"], ["api.example.com"])
         self.assertEqual(controller.context.scope, ["example.com"])
-        self.assertTrue(controller.context.allows_host("api.example.com"))
+        self.assertFalse(controller.context.allows_host("api.example.com"))
+        self.assertFalse(controller.context.allows_host("third.test"))
+        self.assertTrue(controller.context.allows_host("app.example.com"))
         decision = controller.gate.evaluate("PASSIVE", "RECON", target="api.example.com")
-        self.assertTrue(decision.allowed)
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.authorization_source, "scope_denied")
 
     def test_session_manifest_is_created_and_can_be_reused(self):
         controller = self.controller()

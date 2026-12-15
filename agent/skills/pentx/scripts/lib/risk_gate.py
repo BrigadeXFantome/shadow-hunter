@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Execution gate with absolute human authority.
+"""Execution gate with a fail-closed scope precondition.
 
-The gate still scores risk and selects a conservative execution profile, but
-the human is the final decision-maker.  A human authorization is checked before
-grant expiry, scope, safe mode, identity and hard-deny policy.  Only an explicit
-human denial or revocation can stop an authorized action.
+The gate scores risk and selects a conservative execution profile.  Scope is
+evaluated first and cannot be overridden by a human authorization, manual
+override, or expired grant.  After scope succeeds, the human authorization and
+the remaining safety policies are evaluated.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
-from urllib.parse import urlparse
 
 from approvals import (
     ApprovalChannel,
@@ -38,6 +37,12 @@ from execution_policy import (
 )
 from risk_engine import RiskManager, RiskVerdict
 from risk_policy import Tier
+from scope_context import (
+    ScopeContext,
+    ScopeDecision,
+    host as canonical_host,
+    host_in_scope,
+)
 
 
 DEFAULT_SCOPE: Tuple[str, ...] = ()
@@ -103,21 +108,11 @@ def parse_duration(value: str, now: Optional[datetime] = None) -> str:
 
 
 def _host(value: Any) -> Optional[str]:
-    if value is None:
-        return None
-    text = str(value or "").strip()
-    if not text:
-        return None
-    if "://" not in text:
-        text = f"//{text}"
-    parsed = urlparse(text)
-    return (parsed.hostname or "").strip(".").lower() or None
+    return canonical_host(value) or None
 
 
 def _host_in_scope(target: Any, scope: Iterable[str]) -> bool:
-    """Compatibility helper. Scope is contextual and never a gate."""
-    del target, scope
-    return True
+    return host_in_scope(target, list(scope))
 
 
 def _number(value: Any, name: str, minimum: float = 0.0, maximum: float = 10.0) -> float:
@@ -297,8 +292,9 @@ class OperatorGrant:
         return bool(expiry is not None and expiry <= (now or utc_now()))
 
     def scope_allows(self, target: Any) -> bool:
-        del target
-        return True
+        if not self.scope:
+            return True
+        return host_in_scope(target, self.scope)
 
     def override_for(
         self,
@@ -479,6 +475,7 @@ class RiskGate:
         clock: Optional[Callable[[], datetime]] = None,
         human_authorization: Optional[Any] = None,
         scope_context: Optional[Any] = None,
+        scope_resolver: Optional[Callable[[str], Any]] = None,
         mission_id: str = "",
         session_id: str = "",
         **legacy: Any,
@@ -510,6 +507,8 @@ class RiskGate:
         self._action_authorizations: Dict[str, HumanAuthorization] = {}
         self.human_authorization = self._coerce_authorization(human_authorization)
         self.scope_context = scope_context
+        self.scope_resolver = scope_resolver
+        self._scope_contexts: Dict[str, ScopeContext] = {}
         self.mission_id = str(mission_id or "")
         self.session_id = str(session_id or "")
         self._validate_policy_consistency()
@@ -551,6 +550,63 @@ class RiskGate:
         except (EOFError, KeyboardInterrupt):
             return False
         return answer in ("y", "yes", "o", "oui")
+
+    def _scope_context_for(self, target_host: str) -> ScopeContext:
+        provided = self.scope_context
+        if isinstance(provided, ScopeContext):
+            return provided
+        if isinstance(provided, dict):
+            return ScopeContext.from_dict(provided)
+        cached = self._scope_contexts.get(target_host)
+        if cached is not None:
+            return cached
+        context = ScopeContext.build(
+            target_host,
+            scope=self.grant.scope or None,
+            resolver=self.scope_resolver,
+        )
+        self._scope_contexts[target_host] = context
+        return context
+
+    def _evaluate_scope(
+        self,
+        action: str,
+        target_host: str,
+        *,
+        active: bool = True,
+    ) -> ScopeDecision:
+        context = self._scope_context_for(target_host)
+        resolver = self.scope_resolver or getattr(context, "_resolver", None)
+        decision = context.evaluate(
+            target_host,
+            action=action,
+            resolver=resolver,
+            active=active,
+        )
+        if decision.allowed and self.grant.scope:
+            if not host_in_scope(target_host, self.grant.scope):
+                decision = ScopeDecision(
+                    allowed=False,
+                    mode=decision.mode,
+                    matched_root="",
+                    canonical_host=decision.canonical_host,
+                    pinned_ips=list(decision.pinned_ips),
+                    reason_code="scope_denied",
+                    reason="target is outside the operator grant scope",
+                    policy_version=decision.policy_version,
+                    epoch=decision.epoch,
+                    cname_chain=list(decision.cname_chain),
+                    resolved=decision.resolved,
+                )
+        self.audit.append(
+            {
+                "type": "scope_decision",
+                "action": action,
+                "target": target_host,
+                "scope": decision.to_dict(),
+            }
+        )
+        return decision
 
     def _profile_for(self, level: float, action: str) -> ExecutionProfile:
         raw = self.policy.profile_for_level(level)
@@ -1042,6 +1098,22 @@ class RiskGate:
             max(float(verdict.intensity), float(self.grant.floor)),
         )
         profile = self._profile_for(level, "PASSIVE")
+        scope_decision = self._evaluate_scope("PLAN", target_host, active=False)
+        if not scope_decision.allowed:
+            return self._finalize(
+                GateStatus.DENY,
+                verdict,
+                profile,
+                level,
+                "scope_denied",
+                [
+                    "mission plan approval",
+                    f"scope denied ({scope_decision.reason_code}): "
+                    f"{scope_decision.reason}",
+                ],
+                mode=ExecutionMode.DENY,
+                impact_class=ImpactClass.REVERSIBLE,
+            )
         return self._request_human(
             action="PLAN",
             target=target_host,
@@ -1261,6 +1333,27 @@ class RiskGate:
         level = max(0.0, min(10.0, level))
         profile = self._profile_for(level, action_name)
         impact = impact_for_action(action_name)
+
+        scope_decision = self._evaluate_scope(
+            action_name,
+            target_host,
+            active=action_name != "PASSIVE",
+        )
+        if not scope_decision.allowed:
+            return self._finalize(
+                GateStatus.DENY,
+                verdict,
+                profile,
+                level,
+                "scope_denied",
+                reasons
+                + [
+                    f"scope denied ({scope_decision.reason_code}): "
+                    f"{scope_decision.reason}"
+                ],
+                mode=ExecutionMode.DENY,
+                impact_class=impact,
+            )
 
         authorization = self._find_human_for(action_name, target_host, verdict.goal)
         if authorization is not None:

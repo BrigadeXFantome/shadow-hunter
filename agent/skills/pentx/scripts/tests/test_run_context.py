@@ -77,17 +77,21 @@ class RunContextTests(unittest.TestCase):
         self.assertEqual(gate.calls[0][0], "SCAN")
         self.assertEqual(gate.calls[0][3], "https://example.com")
 
-    def test_out_of_scope_phase_is_delegated_to_gate(self):
+    def test_out_of_scope_phase_is_blocked_before_gate(self):
+        # ADR-0002: scope is fail-closed and checked before any gate call.
         gate = FakeGate()
         context = self.context(gate=gate, phase=2, scope=["example.com"])
 
         auth = context.authorize_phase("SCAN", "Phase 2", target="third.test")
 
-        self.assertTrue(auth.allowed)
-        self.assertEqual(len(gate.calls), 1)
-        self.assertEqual(gate.calls[0][3], "third.test")
+        self.assertFalse(auth.allowed)
+        self.assertTrue(auth.halted)
+        self.assertEqual(auth.reason, "scope_denied")
+        self.assertEqual(gate.calls, [])
 
-    def test_scope_is_context_and_never_a_veto(self):
+    def test_scope_is_enforced_for_hosts_and_exclusions(self):
+        # ADR-0002: scope roots authorize, exclusions deny, and nothing else
+        # is implicitly authorized.
         context = self.context(
             scope=["example.com"],
             excluded=["api.example.com"],
@@ -96,8 +100,8 @@ class RunContextTests(unittest.TestCase):
         self.assertEqual(context.scope, ["example.com"])
         self.assertEqual(context.excluded, ["api.example.com"])
         self.assertTrue(context.allows_host("app.example.com"))
-        self.assertTrue(context.allows_host("api.example.com"))
-        self.assertTrue(context.allows_host("third.test"))
+        self.assertFalse(context.allows_host("api.example.com"))
+        self.assertFalse(context.allows_host("third.test"))
 
     def test_denied_gate_marks_phase_as_halted(self):
         context = self.context(gate=FakeGate(GateStatus.DENY), phase=3)

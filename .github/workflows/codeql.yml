@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, developshadow, feat/pentx-autonomy, "feat/s*"]
   push:
-    branches: [main, feat/pentx-autonomy, "feat/s*"]
+    branches: [main, feat/pentx-autonomy]
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:

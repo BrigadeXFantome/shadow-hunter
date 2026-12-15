@@ -4,16 +4,17 @@ Dernière mise à jour : 2026-12-15
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7, S0-1 et S0-4 mergées ; S0-2 en revue).**
+**Sprint 0 — Fondations (S0-7, S0-1, S0-4 et S0-2 mergées ; S0-3 en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
-- Branche S0-2 : `feat/s0-2-approval-ledger`.
+- Branche S0-3 : `feat/s0-3-approval-api-auth`.
 - Documentation : mergée dans la branche programme.
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
-  avec DNS pinning et ledger d'approbations fail-closed (TTL, usage unique,
-  révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate) ;
-  aucune fonction d'autonomie activée.
+  avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
+  révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate) et
+  API d'approbation loopback authentifiée par token `~/.pentx/token` (`0600`,
+  `pentx auth init`) ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -43,8 +44,8 @@ Dernière mise à jour : 2026-12-15
 
 ## Prochaines actions
 
-1. Fusionner S0-2 (ledger fail-closed, TTL/rejeu/altération) après revue de la PR.
-2. Enchaîner S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
+1. Fusionner S0-3 (auth API Bearer token 0600) après revue de la PR.
+2. Enchaîner S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
 3. Préparer `test/refactor-doctrine` avant la porte S0.
 4. Mettre à jour ce fichier à chaque fin de tâche.
 
@@ -74,3 +75,6 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | PR #12 (S0-4 → sprint) mergée ; S0-4 terminé |
 | 2026-12-15 | S0-2 : ledger fail-closed (TTL, consommation, révocation, hash-chain, mandat/empreinte) et gate/API/mission durcis |
 | 2026-12-15 | S0-2 : 280 tests verts, mypy 34 fichiers, bandit OK, safety 93,3 %, coverage 86,0 %, revue en cours |
+| 2026-12-15 | PR #13 (S0-2 → sprint) mergée ; S0-2 terminé |
+| 2026-12-15 | S0-3 : auth API Bearer token `~/.pentx/token` 0600, `pentx auth init`/`--rotate`, comparaison constante, tokens jamais loggés, bind loopback |
+| 2026-12-15 | S0-3 : 292 tests verts, mypy 34 fichiers, bandit OK, safety 93,3 %, coverage 86,1 %, revue en cours |

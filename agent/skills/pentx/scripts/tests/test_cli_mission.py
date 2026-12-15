@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import io
+import os
+import stat
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -156,6 +158,58 @@ class CliMissionTests(unittest.TestCase):
         self.assertEqual(kwargs["approve_actions"], ["PERSISTENCE"])
         self.assertEqual(kwargs["autonomy"], "full")
         self.assertIs(kwargs["session"], fake_session)
+
+    def _run_auth(self, home, *extra):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "auth", "init", *extra],
+        ), mock.patch.dict(os.environ, {"HOME": str(home)}), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                pentx.main()
+                code = 0
+            except SystemExit as exc:
+                code = int(exc.code or 0)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_auth_init_creates_token_with_0600_permissions(self):
+        home = self.out / "home"
+        home.mkdir()
+        token_path = home / ".pentx" / "token"
+        code, stdout, stderr = self._run_auth(home)
+        self.assertEqual(code, 0)
+        self.assertTrue(token_path.is_file())
+        self.assertEqual(stat.S_IMODE(token_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(token_path.parent.stat().st_mode), 0o700)
+        token = token_path.read_text().strip()
+        self.assertGreaterEqual(len(token), 32)
+        self.assertNotIn(token, stdout)
+        self.assertNotIn(token, stderr)
+        self.assertIn(str(token_path), stdout)
+
+        code, _, stderr = self._run_auth(home)
+        self.assertEqual(code, 1)
+        self.assertIn("pentx auth init --rotate", stderr)
+        self.assertNotIn(token, stderr)
+        self.assertEqual(token_path.read_text().strip(), token)
+
+    def test_auth_init_rotate_cli(self):
+        home = self.out / "home-rotate"
+        home.mkdir()
+        token_path = home / ".pentx" / "token"
+        code, _, _ = self._run_auth(home)
+        self.assertEqual(code, 0)
+        first = token_path.read_text().strip()
+        code, stdout, stderr = self._run_auth(home, "--rotate")
+        self.assertEqual(code, 0)
+        second = token_path.read_text().strip()
+        self.assertNotEqual(first, second)
+        self.assertNotIn(first, stdout + stderr)
+        self.assertNotIn(second, stdout + stderr)
+        self.assertEqual(stat.S_IMODE(token_path.stat().st_mode), 0o600)
 
     def test_cli_rejects_bad_session(self):
         with mock.patch.object(

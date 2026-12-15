@@ -150,12 +150,22 @@ python3 approval_cli.py revoke <APPROVAL_ID> --reason "scope changed"
 ```
 
 The API binds to loopback only (`127.0.0.1` by default; `localhost` and `::1`
-are accepted) and has no transport auth: the operator at the machine is the
-authority. `--operator` sets the actor name. Endpoints: `GET /v1/health`,
+are accepted) and requires `Authorization: Bearer <token>` for approval reads
+and mutations. The token lives at `~/.pentx/token` with `0600` permissions;
+create or rotate it with:
+
+```bash
+python3 pentx.py auth init
+python3 pentx.py auth init --rotate
+```
+
+Never put the token in an environment variable, URL, or log. If it is missing,
+the CLI prints the exact `pentx auth init` command to run. `--operator` sets the
+actor name. Endpoints: `GET /v1/health` (public liveness),
 `GET /v1/approvals`, `GET /v1/approvals/{id}`,
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
-A rate limit is applied. Expiry, use counts and ledger chain integrity are
-audit-only and cannot refuse an approved human decision.
+A rate limit is applied. Expiry, replay, revocation, binding mismatches and
+ledger-chain integrity are enforced fail-closed at the API and gate.
 
 Start the mission with `--wait-approval --approval-timeout 600` to resume
 automatically after the API decision. Without `--wait-approval`, decide through

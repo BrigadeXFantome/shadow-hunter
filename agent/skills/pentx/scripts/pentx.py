@@ -13,6 +13,9 @@ Offensive Mode Options:
   --offensive        Enable offensive methodology (auth bypass, privesc, etc.)
   --attacker-mindset Full attacker simulation across all phases
 
+Auth Options:
+  auth init [--rotate] Create or rotate the local approval API token (~/.pentx/token, 0600)
+
 Gate Options:
   --goal GOAL          Operational goal (default: RECON)
   --operator-cap LEVEL  Maximum profile level (default: Critical)
@@ -469,8 +472,46 @@ def run_owscan(target, out_dir="output"):
         print(f"    [{f['severity']}] {f['name']}: {f['description'][:80]}")
     print(f"\n  Log: {result.get('output_file', 'N/A')}")
 
+def run_auth_cli(argv):
+    """Manage the local approval API token without ever printing it."""
+    from approval_api import ApprovalAuthError, init_token
+
+    parser = argparse.ArgumentParser(
+        prog="pentx auth",
+        description="Manage the local pentx approval API token",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    init_cmd = commands.add_parser(
+        "init",
+        help="create the approval API token at ~/.pentx/token (mode 0600)",
+    )
+    init_cmd.add_argument(
+        "--rotate",
+        action="store_true",
+        help="replace an existing token (invalidates old clients)",
+    )
+    init_cmd.add_argument("--token-file", default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        path = init_token(args.token_file, rotate=args.rotate)
+    except (ApprovalAuthError, OSError) as exc:
+        print(f"pentx auth: {exc}", file=sys.stderr)
+        return 1
+    print(f"Approval API token ready at {path} (mode 0600)")
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Pentx VAPT orchestrator")
+    if len(sys.argv) > 1 and sys.argv[1] == "auth":
+        status = run_auth_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+
+    parser = argparse.ArgumentParser(
+        description="Pentx VAPT orchestrator",
+        epilog="Manage the approval API token: python3 pentx.py auth init [--rotate]",
+    )
     parser.add_argument("target", nargs='?', help="Target URL or host")
     parser.add_argument("output", nargs='?', default="output", help="Output directory")
     parser.add_argument("--phase", type=int, help="Run single phase (1-5) with the legacy pipeline")

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from action_executor import ActionResult
 from action_journal import ActionJournal, SUSPENDED
 from action_registry import ActionRegistry, ActionSpec
-from approval_api import ApprovalApiServer
+from approval_api import ApprovalApiServer, init_token
 from approval_client import ApprovalApiClient
 from approvals import ApprovalIntegrityError, ApprovalLedger
 from coverage_matrix import CoverageEntry, CoverageMatrix
@@ -449,15 +449,18 @@ class MissionTests(unittest.TestCase):
             approval_timeout=5,
             approval_poll_interval=0.02,
         )
+        token_path = self.out / "api-token"
+        init_token(token_path)
         api = ApprovalApiServer(
             controller.gate.approval_channel.ledger,
             port=0,
             operator="e2e-operator",
             source="unittest",
+            token_path=token_path,
         )
         api.start()
         self.addCleanup(api.stop)
-        client = ApprovalApiClient(api.url)
+        client = ApprovalApiClient(api.url, token_path=token_path)
         results = []
         errors = []
 

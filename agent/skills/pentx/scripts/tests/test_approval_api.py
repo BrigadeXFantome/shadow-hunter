@@ -526,9 +526,10 @@ class ApprovalTokenTests(unittest.TestCase):
 
         loose = self.root / "loose-token"
         loose.write_text("token-value\n")
-        os.chmod(loose, 0o640)
-        with self.assertRaises(ApprovalAuthError) as caught:
-            load_token(loose)
+        fake_stat = mock.Mock(st_mode=stat.S_IFREG | 0o640)
+        with mock.patch("pathlib.Path.lstat", return_value=fake_stat):
+            with self.assertRaises(ApprovalAuthError) as caught:
+                load_token(loose)
         self.assertIn("0600", str(caught.exception))
 
         good = self.root / ".pentx" / "token"

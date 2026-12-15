@@ -1,0 +1,201 @@
+# Data model
+
+The canonical schemas live in [`../schemas/`](../schemas/). This document
+describes the entities, relationships, and invariants.
+
+## Mission
+
+```json
+{
+  "mission_id": "msn_01",
+  "target": "https://app.example.test",
+  "goal": "validate authentication and access control",
+  "mandate_id": "mnd_01",
+  "mode": "co-pilot",
+  "status": "active",
+  "created_at": "2026-12-15T00:00:00Z",
+  "branches": ["br_01", "br_02"]
+}
+```
+
+Invariants: one active mandate; branch status is explicit; no action without a
+mission state that allows execution.
+
+## Mandate
+
+See [`mandate.schema.json`](../schemas/mandate.schema.json). Key fields:
+`mandate_id`, `mission_id`, `operator`, `goal`, `scope_roots`, `tier_limits`,
+`budget`, `issued_at`, `expires_at`, `nonce`, `policy_version`, `policy_hash`,
+`plan_hash`, `signature`.
+
+Invariants: canonical JSON for signing; `plan_hash` is audit-only; signature and
+expiry are checked at every gate.
+
+## Scope root
+
+```json
+{
+  "value": "app.example.test",
+  "mode": "active",
+  "ephemeral": false,
+  "notes": "authorized web app"
+}
+```
+
+Modes: `active`, `passive`, `contextual`, `out`. A root may be a hostname,
+domain, wildcard, URL prefix, or CIDR when explicitly granted.
+
+## Action profile
+
+See [`action-profile.schema.json`](../schemas/action-profile.schema.json).
+
+```json
+{
+  "action_id": "http_probe",
+  "tier": 1,
+  "min_confidence": 0.3,
+  "cost_class": "network",
+  "reversible": true,
+  "compensation": null,
+  "required_capabilities": ["http"],
+  "destructive": false
+}
+```
+
+Invariants: every executable action has a tier and a confidence threshold;
+unknown actions are rejected by default.
+
+## Risk budget
+
+```json
+{
+  "mission_id": "msn_01",
+  "branch_id": "br_01",
+  "limits": {
+    "requests": 5000,
+    "concurrency": 4,
+    "detection_score_max": 0.7,
+    "destructive_potential": 0.2
+  },
+  "reserved": {"requests": 10, "concurrency": 1, "destructive_potential": 0.0},
+  "settled": {"requests": 120, "detection_score": 0.18},
+  "epoch": 7,
+  "policy_version": "risk-1.0"
+}
+```
+
+Invariants: `reserved + settled <= limits` at all times; every change is
+journaled; epoch increments on policy/scope change.
+
+## Graph node
+
+```json
+{
+  "id": "svc_https_app",
+  "type": "Service",
+  "version": 4,
+  "confidence": 0.92,
+  "source": "nmap",
+  "labels": [],
+  "properties": {"port": 443, "protocol": "https"},
+  "created_at": "2026-12-15T00:01:00Z",
+  "updated_at": "2026-12-15T00:04:00Z"
+}
+```
+
+Node types: `Host`, `Service`, `Endpoint`, `Identity`, `Data`, `Finding`,
+`Technique`, `Evidence`, `BusinessAsset`.
+
+## Graph edge
+
+```json
+{
+  "id": "edge_01",
+  "from": "host_app",
+  "to": "svc_https_app",
+  "type": "exposes",
+  "dimension": "structural",
+  "confidence": 0.95,
+  "source": "nmap",
+  "version": 2
+}
+```
+
+Dimensions: `structural`, `behavioral`, `contextual`. Edge types include
+`hosts`, `exposes`, `resolves_to`, `contains`, `authenticates`, `reads`,
+`writes`, `triggers`, `depends_on`, `owned_by`, `impacts`, `related_to`,
+`observed_on`.
+
+## Graph event
+
+See [`graph-event.schema.json`](../schemas/graph-event.schema.json).
+
+```json
+{
+  "schema_version": "1.0",
+  "event_id": "evt_01",
+  "graph_version": 12,
+  "mission_id": "msn_01",
+  "type": "node_upserted",
+  "payload": {"node": {"id": "svc_https_app", "type": "Service"}},
+  "timestamp": "2026-12-15T00:04:00Z",
+  "actor": "recon",
+  "prev_hash": "sha256:...",
+  "hash": "sha256:..."
+}
+```
+
+Invariants: immutable; hash-chained; replay is deterministic; corrections are
+new events.
+
+## Evidence
+
+```json
+{
+  "evidence_id": "evd_01",
+  "finding_id": "fnd_01",
+  "artifact_path": "evidence/evd_01/http.txt",
+  "artifact_sha256": "sha256:...",
+  "tool": "nuclei",
+  "tool_version": "3.x",
+  "command": ["nuclei", "-u", "https://app.example.test"],
+  "target": "https://app.example.test",
+  "captured_at": "2026-12-15T00:05:00Z",
+  "status": "Executed",
+  "redaction": {"applied": true, "patterns": ["authorization", "cookie"]}
+}
+```
+
+Invariants: content-addressed; no raw secrets in the report; missing artifact
+cannot be `Confirmed`.
+
+## Business context
+
+See [`business-context.schema.json`](../schemas/business-context.schema.json).
+Labels: `Operator-Provided`, `Model-Based-Estimate`, `Not-Quantified`.
+
+## Cost model
+
+See [`cost-models.schema.json`](../schemas/cost-models.schema.json). Fields:
+`model_id`, `version`, `source`, `source_date`, `region`, `currency`, `unit`,
+`low`, `high`, `confidence`, `assumptions`, `limitations`.
+
+## Relationships
+
+```text
+Host 1--* Service 1--* Endpoint
+Host 1--* Identity
+Endpoint *--* Data
+Finding *--* Evidence
+Finding *--* Technique
+BusinessAsset 1--* Data
+Finding *--* BusinessAsset (impacts)
+```
+
+## Global invariants
+
+- No secrets in any persisted entity.
+- Every fact has provenance and confidence.
+- Every mutation has a timestamp and version.
+- No hard delete; use invalidation/supersession events.
+- A business estimate always carries a source and label.

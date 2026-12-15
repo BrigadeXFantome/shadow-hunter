@@ -2,9 +2,9 @@ name: tests
 
 on:
   pull_request:
-    branches: [main, developshadow]
+    branches: [main, developshadow, feat/pentx-autonomy]
   push:
-    branches: [main]
+    branches: [main, feat/pentx-autonomy]
   workflow_dispatch:
 
 permissions:

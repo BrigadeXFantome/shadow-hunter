@@ -33,7 +33,7 @@ except ImportError:
 try:
     import fcntl
 except ImportError:
-    fcntl = None
+    fcntl = None  # type: ignore[assignment]
 
 # ──────────────────────────────────────────────────────────────────────
 # Findings store (JSONL v2 + in-memory dedup + atomic persistence)
@@ -175,7 +175,7 @@ class FindingsStore:
     def add(self, host: str, port: int, category: str, name: str,
             severity: str, status: str, evidence: Dict[str, Any],
             description: str = "", remediation: str = "", cvss: float = 0.0,
-            references: List[str] = None, poc_request: str = "", poc_response: str = "",
+            references: Optional[List[str]] = None, poc_request: str = "", poc_response: str = "",
             *, risk: Any = None, confidence: Optional[float] = None,
             capability: str = "", effects: Optional[List[str]] = None,
             source_action: str = "") -> str:
@@ -544,8 +544,8 @@ DEFAULT_HEADERS = {
     "Connection": "close",
 }
 
-def http_request(method: str, url: str, headers: Dict = None,
-                 data: str = None, timeout: int = 15, verify_ssl: bool = False,
+def http_request(method: str, url: str, headers: Optional[Dict] = None,
+                 data: Optional[str] = None, timeout: int = 15, verify_ssl: bool = False,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
     """
     Returns (raw_request, raw_response, status_code).
@@ -606,7 +606,7 @@ def http_request(method: str, url: str, headers: Dict = None,
         return raw_req, f"ERROR: {e}", 0
 
 
-def _http_raw(method: str, url: str, headers: Dict, data: str,
+def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str],
               timeout: int, verify_ssl: bool) -> Tuple[str, str, int]:
     """Minimal raw socket HTTP for when requests is unavailable."""
     parsed = urlparse(url)
@@ -698,7 +698,7 @@ DEFAULT_WORDLIST = [
     "actuator", "health", "metrics", "swagger", "api-docs", "graphql"
 ]
 
-def dir_brute(base_url: str, wordlist: List[str] = None, threads: int = 30,
+def dir_brute(base_url: str, wordlist: Optional[List[str]] = None, threads: int = 30,
               timeout: int = 10, recursive: bool = False) -> List[Dict]:
     """
     Returns list of dicts: {url, status, length, title}.
@@ -736,7 +736,7 @@ def dir_brute(base_url: str, wordlist: List[str] = None, threads: int = 30,
 # Utility: run shell command with timeout, return (stdout, stderr, rc)
 # ──────────────────────────────────────────────────────────────────────
 
-def run_cmd(cmd: str, timeout: int = 120, cwd: Path = None) -> Tuple[str, str, int]:
+def run_cmd(cmd: str, timeout: int = 120, cwd: Optional[Path] = None) -> Tuple[str, str, int]:
     try:
         proc = subprocess.run(cmd, shell=True, capture_output=True, text=True,
                               timeout=timeout, cwd=cwd)

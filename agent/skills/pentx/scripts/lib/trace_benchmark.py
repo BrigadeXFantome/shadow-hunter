@@ -222,7 +222,7 @@ class TraceVariantReport:
     reports: Dict[str, TraceReplayReport] = field(default_factory=dict)
 
     def _iterations(self) -> List[int]:
-        iterations = set()
+        iterations: set[int] = set()
         for name in self.variants:
             report = self.reports.get(name)
             if report is not None:
@@ -569,6 +569,7 @@ class TraceBenchmarkRunner:
             error = error or "decision has no recorded action"
         elif registry.get(recorded) is None:
             error = error or f"recorded action not in replay registry: {recorded}"
+        recorded_spec = registry.get(recorded)
         result = data.results.get(iteration) or {}
         result_payload = result.get("result") or {}
         if not isinstance(result_payload, dict):
@@ -591,8 +592,8 @@ class TraceBenchmarkRunner:
             match=bool(recorded) and planned_action == recorded and not error,
             coverage_percent=coverage_percent,
             terminal=bool(
-                registry.get(recorded) is not None
-                and registry.get(recorded).terminal
+                recorded_spec is not None
+                and recorded_spec.terminal
             ),
             result_status=str(result_payload.get("status", "") or ""),
             result_reason=str(

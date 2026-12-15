@@ -12,6 +12,7 @@ from action_registry import ActionRegistry, ActionSpec
 from execution_policy import (
     AdaptiveDirective,
     ExecutionMode,
+    ImpactClass,
     ResistanceSignal,
     is_irreversible,
     reduce_profile,
@@ -266,11 +267,13 @@ class ActionExecutor:
             directive = AdaptiveDirective(
                 mode=getattr(auth.decision, "mode", ExecutionMode.EXECUTE),
                 profile=getattr(auth.decision, "profile", None),
-                impact_class=getattr(auth.decision, "impact_class", None),
+                impact_class=getattr(
+                    auth.decision, "impact_class", ImpactClass.DEGRADING
+                ) or ImpactClass.DEGRADING,
                 constraints={"apply_profile": True},
             )
         retry_budget = int(getattr(directive, "retry_budget", 0) or 0)
-        impact = getattr(directive, "impact_class", None)
+        impact = getattr(directive, "impact_class", ImpactClass.DEGRADING)
         if (
             directive is not None
             and getattr(directive, "profile", None) is not None
@@ -324,7 +327,9 @@ class ActionExecutor:
             current = AdaptiveDirective(
                 mode=ExecutionMode.EXECUTE_ADAPTIVE,
                 profile=reduced,
-                impact_class=getattr(current, "impact_class", None),
+                impact_class=getattr(
+                    current, "impact_class", ImpactClass.DEGRADING
+                ) or ImpactClass.DEGRADING,
                 constraints={
                     "phase": spec.phase,
                     "apply_profile": True,

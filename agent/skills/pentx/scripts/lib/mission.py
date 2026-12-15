@@ -263,8 +263,9 @@ class MissionController:
         self.session_store = SessionStore(
             session_root if session_root is not None else base_out / "sessions"
         )
-        self.session = session
-        if self.session is not None:
+        self.session: SessionRecord
+        if session is not None:
+            self.session = session
             self.session.target = self.target
             self.session.goal = self.goal
             self.out_dir = Path(self.session.workspace)

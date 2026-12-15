@@ -10,6 +10,7 @@ import sys
 import json
 import re
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 # ── OWScan paths ──
@@ -37,7 +38,7 @@ def _which(tool):
     except:
         return False
 
-def run_owscan(target: str, output_dir: str = None, timeout: int = 300) -> dict:
+def run_owscan(target: str, output_dir: Optional[str] = None, timeout: int = 300) -> dict:
     """
     Run owscan against target.
     Returns dict with findings parsed from owscan output.
@@ -84,7 +85,7 @@ def run_owscan(target: str, output_dir: str = None, timeout: int = 300) -> dict:
 
 def _parse_owscan_output(output: str, target: str) -> list:
     """Parse owscan output into pentx-compatible findings format."""
-    findings = []
+    findings: List[Dict[str, Any]] = []
     host = urlparse(target).hostname or "unknown"
     
     # OWScan typically outputs in format:

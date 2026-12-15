@@ -129,7 +129,7 @@ class RiskPolicy:
         return float(self.lambda_weight) * float(self.k[action])
 
 
-def _require(condition: bool, message: str) -> None:
+def _require(condition: Any, message: str) -> None:
     if not condition:
         raise ValueError(message)
 
@@ -233,7 +233,12 @@ def load_policy(path: Optional[str] = None) -> RiskPolicy:
         action: {goal: float(value) for goal, value in zip(goals, raw["action_scores"][action])}
         for action in actions
     }
-    thresholds = tuple(float(raw["thresholds"][key]) for key in ("low", "medium", "high", "catastrophic"))
+    thresholds = (
+        float(raw["thresholds"]["low"]),
+        float(raw["thresholds"]["medium"]),
+        float(raw["thresholds"]["high"]),
+        float(raw["thresholds"]["catastrophic"]),
+    )
     regime_floor = {action: Tier(tier) for action, tier in raw["regime_floor"].items()}
     return RiskPolicy(
         version=str(raw["version"]),

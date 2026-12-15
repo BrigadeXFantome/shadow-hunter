@@ -526,7 +526,7 @@ class ApprovalTokenTests(unittest.TestCase):
 
         loose = self.root / "loose-token"
         loose.write_text("token-value\n")
-        os.chmod(loose, 0o644)
+        os.chmod(loose, 0o640)
         with self.assertRaises(ApprovalAuthError) as caught:
             load_token(loose)
         self.assertIn("0600", str(caught.exception))

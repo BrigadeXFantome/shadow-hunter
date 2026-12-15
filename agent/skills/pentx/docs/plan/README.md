@@ -8,8 +8,8 @@ ici, en français.
 
 | Élément | État |
 |---|---|
-| Phase 0 — bootstrap documentaire | En revue dans la PR `docs/pentx-autonomy-bootstrap` |
-| Branche programme | `feat/pentx-autonomy` créée, aucun code runtime modifié |
+| Phase 0 — bootstrap documentaire | En revue dans la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
+| Branche programme | `feat/pentx-autonomy` poussée, aucun code runtime modifié |
 | Sprint 0 — fondations de sûreté | Prêt à démarrer après merge de la Phase 0 |
 | `main` | Baseline stable, non modifiée |
 | Runtime actuel | Ancienne doctrine : scope consultatif, approbations non bloquantes, API loopback non authentifiée |

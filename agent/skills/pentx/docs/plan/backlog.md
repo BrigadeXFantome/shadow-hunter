@@ -12,7 +12,7 @@ un ID et l'ADR associé.
 | D0-3 | Rédiger les 12 ADR et les résumés FR | done | `docs/pentx-autonomy-bootstrap` |
 | D0-4 | Rédiger design, plan, sprints, dev, ops, schémas | done | `docs/pentx-autonomy-bootstrap` |
 | D0-5 | Aligner AGENTS, README, SKILL et la CI | done | `docs/pentx-autonomy-bootstrap` |
-| D0-6 | Commit, push, PR et checkpoint | in-progress | `docs/pentx-autonomy-bootstrap` |
+| D0-6 | Commit, push, PR et checkpoint | review | `docs/pentx-autonomy-bootstrap` |
 
 ## Sprint 0 — Fondations
 

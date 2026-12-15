@@ -6,9 +6,9 @@ Dernière mise à jour : 2026-12-15
 
 **Phase 0 — Documentation bootstrap.**
 
-- Branche programme : `feat/pentx-autonomy` (créée depuis `main`).
-- Branche docs : `docs/pentx-autonomy-bootstrap`.
-- Documentation : rédigée et validée localement (liens et schémas JSON).
+- Branche programme : `feat/pentx-autonomy` (poussée).
+- Branche docs : `docs/pentx-autonomy-bootstrap` (poussée).
+- Documentation : rédigée, validée, PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) ouverte.
 - Runtime : inchangé ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - Sprint 0 : prêt à démarrer après merge de la Phase 0.
@@ -34,20 +34,15 @@ Dernière mise à jour : 2026-12-15
 
 ## Blocages
 
-- **GitHub CLI non authentifié** : `gh auth status` indique « not logged in ».
-  Le push SSH peut fonctionner si la clé est configurée ; sinon, l'ouverture de
-  la PR devra être faite après `gh auth login` ou via l'URL de comparaison.
-- Aucun blocage technique sur la rédaction ou le code.
+- Aucun blocage technique. La PR #7 attend la CI puis la revue.
 
 ## Prochaines actions
 
-1. Valider les liens, les schémas JSON et l'absence de contradictions.
-2. Commiter la Phase 0 en commits logiques.
-3. Pousser `feat/pentx-autonomy` et `docs/pentx-autonomy-bootstrap`.
-4. Ouvrir la PR docs → `feat/pentx-autonomy`.
-5. Après merge : créer `feat/s0-fondations`.
-6. Exécuter S0-7 (CI), puis S0-1, S0-4, S0-2, S0-3, S0-5, S0-6, S0-8.
-7. Mettre à jour ce fichier à chaque fin de tâche.
+1. Attendre et vérifier la CI de la PR #7.
+2. Merger `docs/pentx-autonomy-bootstrap` dans `feat/pentx-autonomy` (checkpoint Phase 0).
+3. Créer `feat/s0-fondations`.
+4. Exécuter S0-7 (CI), puis S0-1, S0-4, S0-2, S0-3, S0-5, S0-6, S0-8.
+5. Mettre à jour ce fichier à chaque fin de tâche.
 
 ## Journal
 
@@ -57,3 +52,5 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | Rédaction VISION, GLOSSARY, 12 ADR, plan, design, dev, ops |
 | 2026-12-15 | Alignement AGENTS/README/SKILL et trigger CI |
 | 2026-12-15 | Validation locale des liens et des schémas JSON |
+| 2026-12-15 | Commits logiques, push des branches programme et docs |
+| 2026-12-15 | Ouverture de la PR #7 (docs → programme) |

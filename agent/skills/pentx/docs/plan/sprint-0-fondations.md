@@ -206,7 +206,10 @@ Sous-tâches :
 - Cache pip (`actions/setup-python` avec `cache: pip` et
   `cache-dependency-path`).
 - `ruff`, typecheck (`mypy` ou `pyright`), `bandit`, `pip-audit`, coverage.
-- Seuils de couverture : global 85 %, 90 % sur les modules de sûreté.
+- Seuils de couverture : global 85 % sur le cœur (`lib/` hors wrappers legacy
+  explicitement exclus jusqu'à S0-6), 90 % sur les modules de sûreté. Tant que
+  les nouveaux modules n'existent pas, le seuil 90 % s'applique à `approvals`,
+  `execution_policy` et `risk_policy`.
 - Benchmark planner + futur benchmark graphe.
 - CodeQL pour Python (analyse statique de sécurité).
 - Déclencher les tests sur les PR vers `feat/pentx-autonomy` et sur les push de

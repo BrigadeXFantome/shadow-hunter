@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 1 in progress — S0 gate merged to `main` (tag `pentx-autonomy-s0`); S1-1 mandate module implemented.**
+Status: **Sprint 1 in progress — S0 gate merged to `main` (tag `pentx-autonomy-s0`); S1-1 mandate module and S1-2 ledger v2 implemented.**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -46,8 +46,10 @@ only by a new superseding ADR.
   the milestone was merged into `main` via PR #20 with tag `pentx-autonomy-s0`.
 - Sprint 1: in progress on `feat/s1-scope-mandate`; S1-1 added canonical
   HMAC-SHA256 mandate verification and the local `~/.pentx/mandate.key` CLI
-  (`pentx mandate init`). Ledger v2, full scope resolver, ephemeral
-  attestation, and gate/CLI integration remain.
+  (`pentx mandate init`). S1-2 added the versioned hash-chained approval ledger
+  v2 (`issued_at`, `decision`, `use_limit`, `used_count`, `revoked_at`) with
+  strict v1 refusal and explicit validated migration. Full scope resolver,
+  ephemeral attestation, and gate/CLI integration remain.
 - `main` contains the S0 milestone; S1 is not merged to `main`.
 - The runtime now enforces fail-closed scope, blocking approval expiry/replay
   and ledger integrity, authenticated loopback approval API, content-addressed

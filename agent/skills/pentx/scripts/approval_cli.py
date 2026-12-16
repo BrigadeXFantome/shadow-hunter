@@ -35,11 +35,22 @@ def _print_approval(approval: Dict[str, Any]) -> None:
         ("mode", (approval.get("metadata") or {}).get("mode", "")),
         ("notice", (approval.get("metadata") or {}).get("operator_notice", "")),
         ("mission_id", approval.get("mission_id", "")),
+        ("mandate_id", approval.get("mandate_id", "")),
         ("requested_by", approval.get("requested_by", "")),
-        ("requested_at", approval.get("requested_at", "")),
+        (
+            "issued_at",
+            approval.get("issued_at", approval.get("requested_at", "")),
+        ),
         ("expires_at", approval.get("expires_at", "")),
-        ("use_count", approval.get("use_count", 0)),
-        ("max_uses", approval.get("max_uses", 0)),
+        ("revoked_at", approval.get("revoked_at", "")),
+        (
+            "use_limit",
+            approval.get("use_limit", approval.get("max_uses", 0)),
+        ),
+        (
+            "used_count",
+            approval.get("used_count", approval.get("use_count", 0)),
+        ),
     )
     width = max(len(name) for name, _ in fields)
     for name, value in fields:

@@ -21,12 +21,13 @@
 
 > **Status: alpha / Sprint 1.** Sprint 0 hardening is merged to `main` under tag
 > `pentx-autonomy-s0`. Fail-closed scope, blocking approval checks, an
-> authenticated loopback API, content-addressed evidence, and the signed mandate
-> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`) are
-> implemented. Mandate enforcement in the mission gate, ledger v2, risk budget,
-> two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting are not
-> yet complete. The target doctrine (signed mandate, fail-closed scope, risk
-> budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default) is
+> authenticated loopback API, content-addressed evidence, the signed mandate
+> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`), and
+> the versioned hash-chained approval ledger v2 with explicit v1 migration are
+> implemented. Mandate enforcement in the mission gate, risk budget, two-signal
+> Tier 3, Co-Pilot default, and full evidence-backed reporting are not yet
+> complete. The target doctrine (signed mandate, fail-closed scope, risk budget,
+> two-signal Tier 3, evidence-backed reporting, Co-Pilot by default) is
 > specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do not
 > treat the claims below as already enforced. Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
@@ -169,7 +170,10 @@ actor name. Endpoints: `GET /v1/health` (public liveness),
 `GET /v1/approvals`, `GET /v1/approvals/{id}`,
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
 A rate limit is applied. Expiry, replay, revocation, binding mismatches and
-ledger-chain integrity are enforced fail-closed at the API and gate.
+ledger-chain integrity are enforced fail-closed at the API and gate. The
+approval ledger is versioned (`schema_version: 2`) with canonical `issued_at`,
+`use_limit`, `used_count`, `decision`, and `revoked_at` fields; v1 ledgers are
+rejected until explicitly migrated with `lib.approvals.migrate_v1_to_v2`.
 
 The mandate signing key lives at `~/.pentx/mandate.key` with `0600` permissions
 and is created or rotated without ever printing the key:

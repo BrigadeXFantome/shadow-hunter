@@ -634,7 +634,7 @@ class MandateKeyTests(unittest.TestCase):
 
         loose = self.root / "loose-mandate.key"
         loose.write_text("secret-key-value\n", encoding="utf-8")
-        os.chmod(loose, 0o640)
+        os.chmod(loose, 0o700)
         with self.assertRaises(MandateKeyUnavailable) as caught:
             load_key(loose)
         self.assertIn("0600", str(caught.exception))

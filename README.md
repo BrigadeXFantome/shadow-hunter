@@ -122,6 +122,8 @@ python3 lib/tool_manager.py auto                    # install missing tools
 | Local extensions | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
 | Built-in tools | read, bash, edit, write, grep, find, ls | pi runtime |
 
+Provider credentials are not stored in the repository. `agent/models.json` contains a placeholder; put any local override in untracked `agent/models.local.json` or provide `PENTX_9ROUTER_API_KEY` in the environment.
+
 ### pentx skill structure
 
 ```
@@ -260,7 +262,7 @@ This is configured in `agent/AGENTS.md`.
 └── README.md                # this file
 ```
 
-Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/sessions/`, `agent/tmp/`, `agent/npm/node_modules/`, `__pycache__/`, `*.pyc`.
+Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.local.json`, `agent/sessions/`, `agent/tmp/`, `agent/npm/node_modules/`, `__pycache__/`, `*.pyc`.
 
 ---
 

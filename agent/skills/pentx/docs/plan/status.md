@@ -4,11 +4,11 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7, S0-1, S0-4, S0-2 et S0-3 mergées ; S0-5 en revue).**
+**Sprint 0 — Fondations (S0-7, S0-1, S0-4, S0-2, S0-3 et S0-5 mergées ; S0-6 en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
-- Branche S0-5 : `feat/s0-5-evidence-integrity`.
+- Branche S0-6 : `feat/s0-6-security-hygiene`.
 - Documentation : mergée dans la branche programme.
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -16,7 +16,9 @@ Dernière mise à jour : 2026-12-16
   API d'approbation loopback authentifiée par token `~/.pentx/token` (`0600`,
   `pentx auth init`) et preuves content-addressed (`0600`) avec statuts
   explicites, redaction centralisée, échappement HTML et scan de rapport
-  fail-closed ; aucune fonction d'autonomie activée.
+  fail-closed ; wrappers d'outils exécutés sans shell avec arguments en liste,
+  clé locale remplacée par un placeholder non versionné et flags incomplets
+  rejetés explicitement ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -46,8 +48,8 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Fusionner S0-5 (preuves rejouables, redaction, HTML) après revue de la PR.
-2. Enchaîner S0-6 (hygiène), S0-8 (cache de gate).
+1. Fusionner S0-6 (hygiène) après revue et CI verte de la PR.
+2. Enchaîner S0-8 (cache de gate).
 3. Préparer `test/refactor-doctrine` avant la porte S0.
 4. Mettre à jour ce fichier à chaque fin de tâche.
 
@@ -83,3 +85,6 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-15 | PR #14 (S0-3 → sprint) mergée ; S0-3 terminé |
 | 2026-12-16 | S0-5 : artefacts content-addressed 0600, statuts explicites, downgrade `Suspected`, redaction persistée/rendue, HTML échappé, scan fail-closed, résumé exécutif avec impacts |
 | 2026-12-16 | S0-5 : 303 tests verts, mypy 34 fichiers, bandit OK, pip-audit sans vulnérabilité, safety 93,3 %, coverage 85,4 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #15 (S0-5 → sprint) mergée ; S0-5 terminé ; branche `feat/s0-6-security-hygiene` créée |
+| 2026-12-16 | S0-6 : `run_cmd` et wrappers sans shell, arguments en liste, `shutil.which`, clé API remplacée par placeholder, flags `--swarm`/`--obscura` rejetés explicitement |
+| 2026-12-16 | S0-6 : 315 tests verts, tests d'injection de commande, mypy 34 fichiers, bandit HIGH OK, safety 93,3 %, coverage 85,4 %, revue en cours |

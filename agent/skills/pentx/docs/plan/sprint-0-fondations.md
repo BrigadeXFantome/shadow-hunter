@@ -177,6 +177,8 @@ dans le rapport.
 **Fichiers :** `pentx_common.py`, `agent/models.json`, `pentx.py`,
 `report_gen.py`, tests.
 
+**État :** implémenté sur `feat/s0-6-security-hygiene`, revue en cours.
+
 Sous-tâches :
 
 - Supprimer `shell=True` des chemins de production ; arguments en liste.

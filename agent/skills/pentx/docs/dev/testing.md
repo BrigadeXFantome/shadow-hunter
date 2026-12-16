@@ -31,9 +31,10 @@ hard-deny override). Do not delete them blindly.
 ## Coverage
 
 - Global line coverage >= 85% on the autonomy core (`lib/`).
-- Legacy phase/tool wrappers excluded from the denominator by `pyproject.toml`
-  remain out until S0-6 removes `shell=True` and splits `pentx_common`; they
-  rejoin the perimeter at that point.
+- Legacy phase/tool wrappers stay outside the unit coverage denominator in
+  `pyproject.toml`; S0-6 covers their command construction with targeted
+  injection tests. Rejoining the coverage perimeter requires an integration
+  harness and remains a tracked follow-up.
 - Safety modules (`mandate`, `scope_resolver`, `risk_budget`,
   `destruction_policy`, `action_journal`) >= 90%. Until those modules exist,
   the same 90% gate applies to `approvals`, `execution_policy`, `risk_policy`,

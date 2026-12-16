@@ -36,7 +36,7 @@ Phases:
   5. Reporting                (HTML + Markdown + Executive Summary + Attack Surface)
 """
 
-import sys, os, json, subprocess, argparse
+import sys, argparse
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -45,7 +45,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 LIB_DIR = SCRIPT_DIR / "lib"
 sys.path.insert(0, str(LIB_DIR))
 
-from pentx_common import run_cmd
 from run_context import RunContext
 from session import SessionStore, format_sessions
 
@@ -69,7 +68,6 @@ def tools_check():
     
     status = check_pentx_tools()
     for tool, info in status.items():
-        out, _, _ = run_cmd(f"command -v {tool}", timeout=5)
         avail = "✅ AVAILABLE" if info["installed"] else "❌ MISSING"
         req = "[REQUIRED]" if info["required"] else "[optional]"
         print(f"  {tool:<14s} {avail} {req}")
@@ -425,7 +423,12 @@ def run_swarm_pipeline(target, out_dir="output", agents=4, rounds=3,
                 "severity": "dry_run",
             }
 
-    from swarm.orchestrator import run_swarm
+    try:
+        from swarm.orchestrator import run_swarm
+    except ImportError as exc:
+        raise RuntimeError(
+            "--swarm is unavailable: the swarm orchestrator is not installed"
+        ) from exc
     summary = run_swarm(
         target,
         out_dir=str(out),
@@ -560,7 +563,7 @@ def main():
     parser.add_argument("--attacker-mindset", action="store_true", help="Full attacker simulation across all phases")
     # ── Swarm mode ──
     parser.add_argument("--swarm", action="store_true",
-                        help="Run coordinated multi-agent swarm (authorized targets only)")
+                        help="Unavailable: swarm orchestrator module is not installed")
     parser.add_argument("--agents", type=int, default=4, help="Swarm: number of agents (default: 4)")
     parser.add_argument("--rounds", type=int, default=3, help="Swarm: max coordination rounds (default: 3)")
     parser.add_argument("--per-round-seconds", type=int, default=300,
@@ -608,9 +611,19 @@ def main():
     parser.add_argument("--report", help="Regenerate report from output dir")
     parser.add_argument("--tools", nargs='+', help="Tool manager commands: status|install|list|auto")
     parser.add_argument("--owscan", help="Run owscan standalone")
-    parser.add_argument("--obscura", help="Run obscura fetch/render against a URL (if installed)")
+    parser.add_argument("--obscura", help="Unavailable: obscura wrapper is not installed")
     parser.add_argument("--timeout", type=int, default=300, help="Per-phase timeout")
     args = parser.parse_args()
+
+    if args.swarm:
+        parser.error(
+            "--swarm is unavailable: the swarm orchestrator module is not installed"
+        )
+
+    if args.obscura:
+        parser.error(
+            "--obscura is unavailable: the obscura wrapper is not installed"
+        )
 
     if args.check:
         tools_check()
@@ -630,16 +643,6 @@ def main():
 
     if args.owscan:
         run_owscan(args.owscan, args.output)
-        return
-
-    if args.obscura:
-        try:
-            from lib.obscura_wrapper import run_obscura_fetch
-        except ImportError:
-            sys.path.insert(0, str(LIB_DIR))
-            from obscura_wrapper import run_obscura_fetch
-        res = run_obscura_fetch(args.obscura, out_dir=args.output)
-        print(json.dumps(res, indent=2, default=str))
         return
 
     session_root = (

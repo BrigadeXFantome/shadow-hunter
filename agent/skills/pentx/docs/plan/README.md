@@ -9,20 +9,21 @@ ici, en français.
 | Élément | État |
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
-| Branche programme | `feat/pentx-autonomy` ; aucun code runtime modifié par la Phase 0 |
-| Sprint 0 — fondations de sûreté | Terminé sur `feat/s0-fondations` (S0-1 à S0-8 et S0-T mergées) ; PR de gate vers `feat/pentx-autonomy` en cours |
-| `main` | Baseline stable, non modifiée |
-| Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations bloquant, API loopback authentifiée, preuves content-addressed ; refus hard-deny avant autorisation humaine et overrides legacy inopérants ; mandat signé, budget de risque et Tier 3 deux signaux encore à venir |
+| Branche programme | `feat/pentx-autonomy` ; Phase 0 et S0 intégrés ; S1 développé sur `feat/s1-scope-mandate` |
+| Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
+| Sprint 1 — mandat et scope | En cours sur `feat/s1-scope-mandate` ; S1-1 (module de mandat HMAC) implémenté, S1-2 à S1-5 à venir |
+| `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 non fusionné |
+| Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations bloquant, API loopback authentifiée, preuves content-addressed, refus hard-deny avant autorisation humaine et overrides legacy inopérants, module de mandat signé HMAC-SHA256 avec clé locale `~/.pentx/mandate.key` (`pentx mandate init`) ; intégration du mandat au gate et à la CLI de mission, budget de risque et Tier 3 deux signaux encore à venir |
 
 **Important :** la documentation décrit la cible. Le code actuel n'est pas encore
 conforme. Les sprints S0 à S5 corrigent cet écart.
 
 ## Prochaines décisions à prendre
 
-1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
-2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
-3. Démarrer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
-   attestation ephemeral, intégration gate/CLI).
+1. Finaliser S1-1 (revue et CI) puis enchaîner S1-2 (ledger v2), S1-3
+   (ScopeResolver complet) et S1-4 (attestation ephemeral deux signaux).
+2. Intégrer mandat, scope, ledger et budget au gate et à la CLI en S1-5.
+3. Préparer la revue de sécurité de fin de Sprint 1 avant la suite du programme.
 
 ## Derniers ADR
 
@@ -83,5 +84,6 @@ conforme. Les sprints S0 à S5 corrigent cet écart.
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
-doctrine cible est fail-closed. Tant que S0 n'est pas terminé, le runtime actuel
-ne doit pas être considéré comme conforme aux invariants de sûreté décrits ici.
+doctrine cible est fail-closed. Tant que S1 n'est pas terminé et intégré au gate,
+le runtime actuel ne doit pas être considéré comme conforme aux invariants de
+sûreté décrits ici.

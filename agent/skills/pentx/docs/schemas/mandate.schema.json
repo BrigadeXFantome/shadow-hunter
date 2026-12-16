@@ -18,6 +18,7 @@
     "nonce",
     "policy_version",
     "policy_hash",
+    "plan_hash",
     "signature"
   ],
   "properties": {

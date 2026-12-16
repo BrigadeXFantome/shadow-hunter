@@ -16,6 +16,9 @@ Offensive Mode Options:
 Auth Options:
   auth init [--rotate] Create or rotate the local approval API token (~/.pentx/token, 0600)
 
+Mandate Options:
+  mandate init [--rotate] Create or rotate the local mandate signing key (~/.pentx/mandate.key, 0600)
+
 Gate Options:
   --goal GOAL          Operational goal (default: RECON)
   --operator-cap LEVEL  Maximum profile level (default: Critical)
@@ -504,16 +507,53 @@ def run_auth_cli(argv):
     return 0
 
 
+def run_mandate_cli(argv):
+    """Manage the local mandate signing key without ever printing it."""
+    from mandate import MandateError, init_key
+
+    parser = argparse.ArgumentParser(
+        prog="pentx mandate",
+        description="Manage the local pentx mandate signing key",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    init_cmd = commands.add_parser(
+        "init",
+        help="create the mandate signing key at ~/.pentx/mandate.key (mode 0600)",
+    )
+    init_cmd.add_argument(
+        "--rotate",
+        action="store_true",
+        help="replace an existing key (invalidates mandates signed with it)",
+    )
+    init_cmd.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        path = init_key(args.key_file, rotate=args.rotate)
+    except (MandateError, OSError) as exc:
+        print(f"pentx mandate: {exc}", file=sys.stderr)
+        return 1
+    print(f"Mandate signing key ready at {path} (mode 0600)")
+    return 0
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "auth":
         status = run_auth_cli(sys.argv[2:])
         if status:
             raise SystemExit(status)
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "mandate":
+        status = run_mandate_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
 
     parser = argparse.ArgumentParser(
         description="Pentx VAPT orchestrator",
-        epilog="Manage the approval API token: python3 pentx.py auth init [--rotate]",
+        epilog=(
+            "Manage local credentials: python3 pentx.py auth init [--rotate] ; "
+            "python3 pentx.py mandate init [--rotate]"
+        ),
     )
     parser.add_argument("target", nargs='?', help="Target URL or host")
     parser.add_argument("output", nargs='?', default="output", help="Output directory")

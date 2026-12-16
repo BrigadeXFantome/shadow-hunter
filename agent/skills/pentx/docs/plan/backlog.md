@@ -32,7 +32,7 @@ un ID et l'ADR associé.
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S1-1 | Module de mandat HMAC | ADR-0001 | todo |
+| S1-1 | Module de mandat HMAC | ADR-0001 | done |
 | S1-2 | Ledger v2 + migration | ADR-0001 | todo |
 | S1-3 | ScopeResolver complet | ADR-0002 | todo |
 | S1-4 | Attestation ephemeral deux signaux | ADR-0002 | todo |

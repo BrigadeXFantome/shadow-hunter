@@ -388,7 +388,8 @@ class ScopeResolverTests(unittest.TestCase):
         self.assertFalse(_host_in_scope("other.test", ["example.com"]))
         self.assertFalse(OperatorGrant(scope=["example.com"]).scope_allows("other.test"))
         self.assertTrue(OperatorGrant(scope=["example.com"]).scope_allows("app.example.com"))
-        self.assertTrue(OperatorGrant().scope_allows("other.test"))
+        # ADR-0002: an empty grant scope fails closed.
+        self.assertFalse(OperatorGrant().scope_allows("other.test"))
 
 
 class GateScopeTests(unittest.TestCase):
@@ -423,10 +424,11 @@ class GateScopeTests(unittest.TestCase):
         )
         gate = self.gate(scope_context=context)
         gate.approve_plan("example.com", "IMPACT", source="test", reason="lab")
-        self.assertFalse(gate.human_covers("DOS", "other.test", "IMPACT"))
+        self.assertFalse(gate.human_covers("PERSISTENCE", "other.test", "IMPACT"))
         gate.approve_plan("other.test", "IMPACT", source="test", reason="lab")
-        self.assertTrue(gate.human_covers("DOS", "other.test", "IMPACT"))
+        self.assertTrue(gate.human_covers("PERSISTENCE", "other.test", "IMPACT"))
 
+        # ADR-0002/ADR-0004: scope denial still wins over a hard-deny class.
         denied = gate.evaluate("DOS", "IMPACT", target="other.test")
         self.assertFalse(denied.allowed)
         self.assertEqual(denied.status, GateStatus.DENY)

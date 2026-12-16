@@ -67,7 +67,7 @@
 
 ### S0
 
-- S0-1 à S0-8 terminés.
+- S0-1 à S0-8 et S0-T terminés.
 - Anciens tests de doctrine réécrits.
 - Aucune nouvelle autonomie activée.
 - Baseline performance enregistrée.

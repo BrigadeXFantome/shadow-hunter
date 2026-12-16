@@ -19,9 +19,11 @@
 
 </div>
 
-> **Status: alpha / foundation remediation.** The current runtime is legacy: scope
-> is advisory, approval checks are not consistently blocking, and the loopback API
-> is unauthenticated. The target doctrine (signed mandate, fail-closed scope,
+> **Status: alpha / foundation remediation.** Sprint 0 hardening is in progress:
+> fail-closed scope, blocking approval checks, an authenticated loopback API, and
+> content-addressed evidence are implemented, but the signed mandate, risk
+> budget, two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting
+> are not yet complete. The target doctrine (signed mandate, fail-closed scope,
 > risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)
 > is specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do
 > not treat the claims below as already enforced. Start with
@@ -450,7 +452,7 @@ Options:
   --wait-approval     Wait for an external approval decision
   --approval-timeout N  Approval wait timeout (default: 300s)
   --approval-id ID    Resume with a specific approved approval ID
-  --override A        Authorize a hard-deny action (repeatable)
+  --override A        Legacy flag: hard-deny actions remain denied (ADR-0004)
   --override-reason T Justification for --override
   --override-expires T Override expiry, e.g. 30m
   --no-exploit        Skip exploitation

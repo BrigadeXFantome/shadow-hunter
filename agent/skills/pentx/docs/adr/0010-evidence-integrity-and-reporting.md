@@ -120,4 +120,4 @@ Rules:
 - Code: `pentx_common.py`, `findings_schema.py`, `report_gen.py`,
   `mission_report.py`
 - Tests: `test_findings_schema.py`, `test_report_gen.py`,
-  `scripts/tests/test_evidence_integrity.py` (planned)
+  `scripts/tests/test_evidence_integrity.py`

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from pentx_common import FindingsStore
+from pentx_common import FindingsStore, make_evidence_artifact
 from risk_engine import RiskManager
 from risk_policy import load_policy
 
@@ -20,7 +20,20 @@ class FindingsStoreTests(unittest.TestCase):
     def tearDown(self):
         self.tempdir.cleanup()
 
+    def _artifact(self):
+        return make_evidence_artifact(
+            "HTTP/1.1 200 OK\nSQL syntax error",
+            tool="pytest",
+            tool_version="1.0",
+            command="GET /?id='",
+            target="https://example.com",
+            mission_id="m-1",
+            action_id="a-1",
+        )
+
     def _add(self, store, name="SQLi", status="Confirmed", severity="High", cvss=8.2, **kwargs):
+        if status == "Confirmed" and "evidence_artifact" not in kwargs and "artifact" not in kwargs:
+            kwargs["evidence_artifact"] = self._artifact()
         return store.add(
             "example.com", 443, "sqli", name, severity, status, {"payload": "'"},
             "SQL injection", "Use prepared statements", cvss,
@@ -59,7 +72,8 @@ class FindingsStoreTests(unittest.TestCase):
         store = FindingsStore(self.out_dir)
         loaded = store.get_all()[0]
         self.assertEqual(loaded["schema_version"], 2)
-        self.assertEqual(loaded["confidence"], 1.0)
+        self.assertEqual(loaded["status"], "Suspected")
+        self.assertEqual(loaded["confidence"], 0.5)
         self.assertEqual(loaded["capability"], "sqli")
 
         self._add(store, name="New SQLi")
@@ -135,7 +149,8 @@ class FindingsStoreTests(unittest.TestCase):
         store = FindingsStore(self.out_dir)
         self._add(store)
         store.add(
-            "example.com", 443, "xss", "XSS", "High", "Confirmed", {}, cvss=6.1
+            "example.com", 443, "xss", "XSS", "High", "Confirmed", {}, cvss=6.1,
+            evidence_artifact=self._artifact(),
         )
         self.assertEqual(len(store.get_by_capability("sqli")), 1)
         self.assertEqual(len(store.get_by_capability("xss")), 1)
@@ -149,14 +164,17 @@ class FindingsStoreTests(unittest.TestCase):
         phase1.add(
             "example.com", 443, "sqli", "SQLi", "High", "Confirmed",
             {"parameter": "id"}, "SQL injection", "Patch", 8.2,
+            evidence_artifact=self._artifact(),
         )
         phase1.add(
             "other.test", 443, "xss", "XSS", "Medium", "Confirmed",
             {}, "XSS", "Patch", 6.1,
+            evidence_artifact=self._artifact(),
         )
         phase2.add(
             "example.com", 80, "service", "open-port", "Info", "Confirmed",
             {}, "Open port", "Review", 0.0,
+            evidence_artifact=self._artifact(),
         )
         phase3.add(
             "example.com", 443, "web", "false-positive", "Low", "FalsePositive",

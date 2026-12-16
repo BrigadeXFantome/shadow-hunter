@@ -2,6 +2,7 @@
 import sys
 import os
 import time
+import shlex
 import subprocess
 import datetime
 
@@ -31,7 +32,13 @@ def simulate_session(commands):
         # Run command and capture output
         try:
             start_run = time.time()
-            res = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            res = subprocess.run(
+                shlex.split(os.path.expanduser(cmd)),
+                shell=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
             elapsed = time.time() - start_run
             output = res.stdout
         except Exception as e:

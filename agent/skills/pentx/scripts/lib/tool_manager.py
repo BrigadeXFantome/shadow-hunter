@@ -8,6 +8,8 @@ tool_manager.py — onex integration for pentx tool installation
 """
 
 import sys
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, List, Dict, Tuple, Optional
@@ -38,14 +40,22 @@ PENTX_OPTIONAL = ["nikto", "amass", "subfinder", "gobuster", "whatweb", "hydra"]
 
 def have(tool: str) -> bool:
     """Check if tool is in PATH."""
-    out, _, rc = run_cmd(f"command -v {tool}", timeout=5)
-    return rc == 0 and bool(out.strip())
+    return shutil.which(str(tool)) is not None
 
-def run_cmd(cmd: str, timeout: int = 120) -> Tuple[str, str, int]:
-    """Run shell command, return (stdout, stderr, returncode)."""
+def run_cmd(cmd, timeout: int = 120, cwd=None) -> Tuple[str, str, int]:
+    """Run a command without a shell, return (stdout, stderr, returncode)."""
+    if isinstance(cmd, str):
+        try:
+            args = shlex.split(cmd)
+        except ValueError as exc:
+            return "", f"INVALID COMMAND: {exc}", 2
+    else:
+        args = [str(part) for part in cmd]
+    if not args:
+        return "", "INVALID COMMAND: empty command", 2
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True,
-                              timeout=timeout)
+        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
+                              timeout=timeout, cwd=cwd)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:
         return "", f"TIMEOUT after {timeout}s", 124
@@ -65,8 +75,8 @@ def onex_install(tool: str) -> Tuple[bool, str]:
         return False, f"onex not found at {ONEX_BIN}. Run: git clone https://github.com/jackind424/onex.git {ONEX_DIR}"
 
     pkg = TOOL_ONEX_MAP.get(tool, tool)
-    cmd = f"cd {ONEX_DIR} && sh onex install {pkg}"
-    out, err, rc = run_cmd(cmd, timeout=300)
+    cmd = ["sh", str(ONEX_BIN), "install", str(pkg)]
+    out, err, rc = run_cmd(cmd, timeout=300, cwd=str(ONEX_DIR))
 
     if rc == 0 or have(tool):
         return True, f"Installed {tool} (package: {pkg})"

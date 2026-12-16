@@ -24,13 +24,21 @@ import base64
 from pathlib import Path
 from urllib.parse import urlparse, urljoin, quote
 
-from pentx_common import run_cmd, FindingsStore, http_request
+from pentx_common import run_cmd, command_available, FindingsStore, http_request
 from run_context import ensure_context
 
 # ── Tool availability ──
 def have(tool):
-    out, _, _ = run_cmd(f"command -v {tool}")
-    return bool(out.strip())
+    return command_available(tool)
+
+
+def _append_output(path, content):
+    if not content:
+        return
+    with Path(path).open("a") as handle:
+        handle.write(content)
+        if not content.endswith("\n"):
+            handle.write("\n")
 
 def get_out_dir(out_dir, phase="phase1-recon"):
     d = Path(out_dir) / phase
@@ -93,12 +101,19 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     print("  1a. Subdomain enumeration (amass + subfinder) + takeover detection...")
     assets = set()
     if have("subfinder"):
-        out, _, rc = run_cmd(f"subfinder -d {domain} -silent -timeout 10", timeout=60)
+        out, _, rc = run_cmd(
+            ["subfinder", "-d", str(domain), "-silent", "-timeout", "10"],
+            timeout=60,
+        )
         assets.update([x for x in out.splitlines() if x.strip()])
         Path(d/"subfinder.txt").write_text("\n".join(sorted(assets)))
     if have("amass"):
         amass_out = d/"amass.txt"
-        run_cmd(f"amass enum -d {domain} -passive -src -o {amass_out} -timeout 60", timeout=90)
+        run_cmd(
+            ["amass", "enum", "-d", str(domain), "-passive", "-src",
+             "-o", str(amass_out), "-timeout", "60"],
+            timeout=90,
+        )
         if amass_out.exists():
             for line in amass_out.read_text().splitlines():
                 parts = line.split()
@@ -125,8 +140,11 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     nuc_takeover = d/"nuclei-takeover"
     nuc_takeover.mkdir(exist_ok=True)
     if have("nuclei"):
-        takeover_args = f"-l {d}/assets.txt -silent -tags takeover -o {takeover_path} -rate-limit 10"
-        run_cmd(f"nuclei {takeover_args}", timeout=300)
+        run_cmd(
+            ["nuclei", "-l", str(d / "assets.txt"), "-silent", "-tags", "takeover",
+             "-o", str(takeover_path), "-rate-limit", "10"],
+            timeout=300,
+        )
     # Parse nuclei takeover results into findings
     if Path(takeover_path).exists():
         for line in Path(takeover_path).read_text().splitlines():
@@ -183,9 +201,11 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     if have("httpx"):
         live_path = d/"live.txt"
         run_cmd(
-            f"httpx -l {d}/assets.txt -silent -status-code -title -tech-detect "
-            f"-cdn -ports 80,443,8080,8443 -o {live_path} -nc -rate-limit 50",
-            timeout=120)
+            ["httpx", "-l", str(d / "assets.txt"), "-silent", "-status-code",
+             "-title", "-tech-detect", "-cdn", "-ports", "80,443,8080,8443",
+             "-o", str(live_path), "-nc", "-rate-limit", "50"],
+            timeout=120,
+        )
         if Path(live_path).exists():
             live_hosts = Path(live_path).read_text().splitlines()
             Path(live_path).write_text("\n".join(live_hosts))
@@ -213,14 +233,15 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     nuc_dir = d/"nuclei"
     nuc_dir.mkdir(exist_ok=True)
     nuc_out = nuc_dir/"initial.txt"
-    nuc_args = f"-l {d}/live.txt -silent -severity low,medium,high,critical " \
-               f"-o {nuc_out} -rate-limit 20 -headless-timeout 10"
+    nuc_args = ["nuclei", "-l", str(d / "live.txt"), "-silent",
+                "-severity", "low,medium,high,critical", "-o", str(nuc_out),
+                "-rate-limit", "20", "-headless-timeout", "10"]
     if templates_dir and Path(templates_dir).exists():
-        nuc_args += f" -templates {templates_dir}"
+        nuc_args += ["-templates", str(templates_dir)]
     else:
-        nuc_args += " -tags misconfig,vuln,tech,default-login"
+        nuc_args += ["-tags", "misconfig,vuln,tech,default-login"]
     if have("nuclei"):
-        run_cmd(f"nuclei {nuc_args}", timeout=300)
+        run_cmd(nuc_args, timeout=300)
     else:
         print("      -> nuclei not installed, skipping")
         nuc_out.write_text("")
@@ -294,28 +315,40 @@ def enhanced_httpx_probes(d, assets, base_url):
     # Enhanced probing with more details
     live_path = d/"live-enhanced.txt"
     run_cmd(
-        f"httpx -l {d}/assets.txt -silent -status-code -title -tech-detect "
-        f"-cdn -web-server -asn -cname -ports 80,443,8080,8443,3000,5000,8000,8888,9000 "
-        f"-o {live_path} -nc -rate-limit 50",
-        timeout=180)
+        ["httpx", "-l", str(d / "assets.txt"), "-silent", "-status-code",
+         "-title", "-tech-detect", "-cdn", "-web-server", "-asn", "-cname",
+         "-ports", "80,443,8080,8443,3000,5000,8000,8888,9000",
+         "-o", str(live_path), "-nc", "-rate-limit", "50"],
+        timeout=180,
+    )
     
     # Additional tech detection with whatweb if available
     if have("whatweb"):
         for a in list(assets)[:20]:  # Limit to top 20
-            run_cmd(f"whatweb -q --no-errors --color=never {a} >> {d}/whatweb.txt 2>/dev/null", timeout=30)
+            out, _, _ = run_cmd(
+                ["whatweb", "-q", "--no-errors", "--color=never", str(a)],
+                timeout=30,
+            )
+            _append_output(d / "whatweb.txt", out)
     
     # SSL/TLS fingerprinting
     if have("sslscan"):
         for a in list(assets)[:10]:
-            run_cmd(f"sslscan --no-colour {a} >> {d}/sslscan.txt 2>/dev/null", timeout=30)
+            out, _, _ = run_cmd(["sslscan", "--no-colour", str(a)], timeout=30)
+            _append_output(d / "sslscan.txt", out)
 
     # WAF detection
     waf_path = d/"waf-detection.txt"
     if have("wafw00f"):
         for a in list(assets)[:20]:
-            run_cmd(f"wafw00f {a} >> {waf_path} 2>/dev/null", timeout=30)
+            out, _, _ = run_cmd(["wafw00f", str(a)], timeout=30)
+            _append_output(waf_path, out)
     elif have("nuclei"):
-        run_cmd(f"nuclei -l {d}/assets.txt -silent -tags waf -o {waf_path} -rate-limit 10", timeout=120)
+        run_cmd(
+            ["nuclei", "-l", str(d / "assets.txt"), "-silent", "-tags", "waf",
+             "-o", str(waf_path), "-rate-limit", "10"],
+            timeout=120,
+        )
 
 # ── Cloud service enumeration & metadata ──
 def cloud_metadata(d, assets, base_url):
@@ -360,17 +393,23 @@ def historical_mining(d, domain, assets, base_url):
     # Wayback Machine URLs
     if have("waybackurls"):
         for a in list(assets)[:20]:
-            run_cmd(f"waybackurls {a} >> {hist_dir}/wayback.txt 2>/dev/null", timeout=60)
+            out, _, _ = run_cmd(["waybackurls", str(a)], timeout=60)
+            _append_output(hist_dir / "wayback.txt", out)
     
     # GauPlus for additional historical URLs
     if have("gauplus"):
         for a in list(assets)[:20]:
-            run_cmd(f"gauplus {a} >> {hist_dir}/gauplus.txt 2>/dev/null", timeout=60)
+            out, _, _ = run_cmd(["gauplus", str(a)], timeout=60)
+            _append_output(hist_dir / "gauplus.txt", out)
     
     # Katana crawling for JS endpoints
     if have("katana"):
         for a in list(assets)[:10]:
-            run_cmd(f"katana -u https://{a} -js-crawl -silent -o {hist_dir}/katana-{a}.txt 2>/dev/null", timeout=60)
+            run_cmd(
+                ["katana", "-u", f"https://{a}", "-js-crawl", "-silent",
+                 "-o", str(hist_dir / f"katana-{a}.txt")],
+                timeout=60,
+            )
     
     # GitHub dorking for secrets
     if have("gitleaks"):
@@ -459,12 +498,20 @@ def parameter_mining(d, base_url, assets):
     # ParamSpider for parameter discovery
     if have("paramspider"):
         for a in list(assets)[:10]:
-            run_cmd(f"paramspider -d {a} -o {param_dir}/paramspider-{a}.txt 2>/dev/null", timeout=60)
+            run_cmd(
+                ["paramspider", "-d", str(a), "-o",
+                 str(param_dir / f"paramspider-{a}.txt")],
+                timeout=60,
+            )
     
     # Arjun for parameter discovery (if available)
     if have("arjun"):
         for a in list(assets)[:10]:
-            run_cmd(f"arjun -u https://{a} -o {param_dir}/arjun-{a}.json 2>/dev/null", timeout=60)
+            run_cmd(
+                ["arjun", "-u", f"https://{a}", "-o",
+                 str(param_dir / f"arjun-{a}.json")],
+                timeout=60,
+            )
     
     # Common parameter names from wordlists
     common_params = [

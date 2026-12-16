@@ -17,13 +17,11 @@ warn_unused_ignores = false
 
 [tool.bandit]
 exclude_dirs = ["tests", "output"]
-# B602 is known Sprint 0 debt; S0-6 removes the remaining shell=True calls.
-skips = ["B602"]
 
 [tool.coverage.run]
 source = ["lib"]
-# Legacy tool wrappers and phase modules are excluded from the coverage
-# denominator until S0-6 removes shell=True and splits pentx_common.
+# Legacy tool wrappers and phase modules stay outside the unit coverage
+# denominator; S0-6 covers their command construction with security tests.
 omit = [
   "lib/phase_*.py",
   "lib/owscan_wrapper.py",

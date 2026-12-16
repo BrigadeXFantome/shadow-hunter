@@ -16,8 +16,9 @@ import contextlib
 import copy
 import subprocess
 import shlex
+import shutil
 from pathlib import Path
-from typing import Dict, List, Any, Iterable, Optional, Tuple
+from typing import Dict, List, Any, Iterable, Optional, Sequence, Tuple, Union
 from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -1041,12 +1042,37 @@ def dir_brute(base_url: str, wordlist: Optional[List[str]] = None, threads: int 
 
 
 # ──────────────────────────────────────────────────────────────────────
-# Utility: run shell command with timeout, return (stdout, stderr, rc)
+# Utility: run command without a shell, return (stdout, stderr, rc)
 # ──────────────────────────────────────────────────────────────────────
 
-def run_cmd(cmd: str, timeout: int = 120, cwd: Optional[Path] = None) -> Tuple[str, str, int]:
+def which_tool(tool: Any) -> Optional[str]:
+    if tool is None or not str(tool).strip():
+        return None
+    return shutil.which(str(tool))
+
+
+def command_available(tool: Any) -> bool:
+    return which_tool(tool) is not None
+
+
+def run_cmd(
+    cmd: Union[str, Sequence[Any]],
+    timeout: int = 120,
+    cwd: Optional[Union[str, Path]] = None,
+) -> Tuple[str, str, int]:
+    if isinstance(cmd, str):
+        try:
+            args = shlex.split(cmd)
+        except ValueError as exc:
+            return "", f"INVALID COMMAND: {exc}", 2
+    elif isinstance(cmd, (list, tuple)):
+        args = [str(part) for part in cmd]
+    else:
+        return "", "INVALID COMMAND: expected a string or argument list", 2
+    if not args:
+        return "", "INVALID COMMAND: empty command", 2
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
                               timeout=timeout, cwd=cwd)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:

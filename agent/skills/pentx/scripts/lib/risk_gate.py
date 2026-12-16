@@ -9,10 +9,13 @@ the remaining safety policies are evaluated.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import sys
 import uuid
-from dataclasses import dataclass, field
+from collections import OrderedDict
+from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
@@ -138,6 +141,53 @@ def _detection_risk(stealth: float) -> str:
     return "Low"
 
 
+def _canonical_value(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, datetime):
+        return _format_datetime(value)
+    if isinstance(value, Mapping):
+        return {
+            str(key): _canonical_value(item)
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
+        }
+    if isinstance(value, (set, frozenset)):
+        items = [_canonical_value(item) for item in value]
+        return sorted(
+            items,
+            key=lambda item: json.dumps(item, sort_keys=True, default=str),
+        )
+    if isinstance(value, (list, tuple)):
+        return [_canonical_value(item) for item in value]
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            item.name: _canonical_value(getattr(value, item.name))
+            for item in fields(value)
+        }
+    to_dict = getattr(value, "to_dict", None)
+    if callable(to_dict):
+        try:
+            return _canonical_value(to_dict())
+        except Exception:
+            pass
+    return str(value)
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        _canonical_value(value),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+        default=str,
+    )
+
+
+def _digest(value: Any) -> str:
+    payload = _canonical_json(value).encode("utf-8")
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
 @dataclass
 class GatePolicy:
     hard_deny_actions: frozenset
@@ -148,6 +198,7 @@ class GatePolicy:
     profiles: List[Mapping[str, Any]]
     approval: Mapping[str, Any]
     autonomous: Mapping[str, Any]
+    version: str = "0.1.0"
 
     def ceiling_for(self, action: str) -> float:
         return float(self.ceilings.get(str(action).upper(), self.default_ceiling))
@@ -214,6 +265,7 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
         profiles=list(raw["profiles"]),
         approval=dict(raw.get("approval", {})),
         autonomous=dict(raw.get("autonomous", {})),
+        version=str(raw.get("version", "0.1.0") or "0.1.0"),
     )
 
 
@@ -419,6 +471,10 @@ class GateDecision:
     human_authority: bool = False
     authorization: Optional[HumanAuthorization] = None
     execution_brief: Optional[Dict[str, Any]] = None
+    policy_version: str = ""
+    epoch: int = 0
+    cache_key: str = ""
+    cache_hit: bool = False
 
     @property
     def allowed(self) -> bool:
@@ -455,7 +511,231 @@ class GateDecision:
             "operator_grant": dict(self.operator_grant),
             "execution_brief": dict(self.execution_brief or {}),
             "directive": self.directive.to_dict() if self.directive else None,
+            "policy_version": self.policy_version,
+            "epoch": int(self.epoch),
+            "cache_key": self.cache_key,
+            "cache_hit": bool(self.cache_hit),
         }
+
+
+@dataclass
+class GateCacheEntry:
+    key: str
+    decision: GateDecision
+    created_at: datetime
+    expires_at: datetime
+    policy_version: str
+    policy_fingerprint: str
+    epoch: int
+    target: str
+    action_fingerprint: str
+
+
+class GateDecisionCache:
+    """Bounded, fail-closed cache for automatically allowed gate decisions."""
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = 5.0,
+        max_entries: int = 128,
+        clock: Optional[Callable[[], datetime]] = None,
+    ):
+        self.ttl_seconds = max(0.001, float(ttl_seconds))
+        self.max_entries = max(1, int(max_entries))
+        self.clock = clock or utc_now
+        self._entries: "OrderedDict[str, GateCacheEntry]" = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+        self.expirations = 0
+        self.invalidations = 0
+        self.corruptions = 0
+
+    @property
+    def size(self) -> int:
+        try:
+            return len(self._entries)
+        except Exception:
+            return 0
+
+    def __len__(self) -> int:
+        return self.size
+
+    def __contains__(self, key: object) -> bool:
+        try:
+            return key in self._entries
+        except Exception:
+            return False
+
+    def _drop(self, key: str) -> Optional[GateCacheEntry]:
+        try:
+            return self._entries.pop(key, None)
+        except Exception:
+            return None
+
+    def _prune(self, now: datetime) -> None:
+        expired = []
+        for key, entry in list(self._entries.items()):
+            if not isinstance(entry, GateCacheEntry) or not isinstance(
+                entry.expires_at, datetime
+            ):
+                expired.append(key)
+                self.corruptions += 1
+            elif now >= entry.expires_at:
+                expired.append(key)
+                self.expirations += 1
+        for key in expired:
+            self._drop(key)
+
+    def get(
+        self,
+        key: str,
+        *,
+        now: Optional[datetime] = None,
+        policy_version: Optional[str] = None,
+        policy_fingerprint: Optional[str] = None,
+        epoch: Optional[int] = None,
+        target: Optional[str] = None,
+        action_fingerprint: Optional[str] = None,
+    ) -> Optional[GateDecision]:
+        if not key:
+            self.misses += 1
+            return None
+        try:
+            observed = now or self.clock()
+            self._prune(observed)
+            entry = self._entries.get(key)
+            if entry is None:
+                self.misses += 1
+                return None
+            if not isinstance(entry, GateCacheEntry):
+                self.corruptions += 1
+                self._drop(key)
+                self.misses += 1
+                return None
+            if (
+                entry.key != key
+                or not isinstance(entry.decision, GateDecision)
+                or not isinstance(entry.expires_at, datetime)
+                or not entry.decision.allowed
+                or entry.decision.authorization_source != "auto"
+                or entry.decision.override is not None
+                or entry.decision.human_authority
+            ):
+                self.corruptions += 1
+                self._drop(key)
+                self.misses += 1
+                return None
+            mismatched = (
+                policy_version is not None
+                and entry.policy_version != policy_version
+            ) or (
+                policy_fingerprint is not None
+                and entry.policy_fingerprint != policy_fingerprint
+            ) or (epoch is not None and entry.epoch != int(epoch)) or (
+                target is not None and entry.target != target
+            ) or (
+                action_fingerprint is not None
+                and entry.action_fingerprint != action_fingerprint
+            )
+            if mismatched or observed >= entry.expires_at:
+                if observed >= entry.expires_at:
+                    self.expirations += 1
+                self._drop(key)
+                self.misses += 1
+                return None
+            self._entries.move_to_end(key)
+            self.hits += 1
+            return copy.deepcopy(entry.decision)
+        except Exception:
+            self.corruptions += 1
+            self.misses += 1
+            try:
+                self._drop(key)
+            except Exception:
+                pass
+            return None
+
+    def put(
+        self,
+        key: str,
+        decision: GateDecision,
+        *,
+        now: Optional[datetime] = None,
+        ttl_seconds: Optional[float] = None,
+        policy_version: str = "",
+        policy_fingerprint: str = "",
+        epoch: int = 0,
+        target: str = "",
+        action_fingerprint: str = "",
+    ) -> bool:
+        try:
+            if not key or not isinstance(decision, GateDecision):
+                return False
+            if (
+                not decision.allowed
+                or decision.authorization_source != "auto"
+                or decision.override is not None
+                or decision.human_authority
+            ):
+                return False
+            observed = now or self.clock()
+            ttl = self.ttl_seconds if ttl_seconds is None else float(ttl_seconds)
+            ttl = min(max(0.001, ttl), self.ttl_seconds)
+            self._prune(observed)
+            if key not in self._entries and len(self._entries) >= self.max_entries:
+                while len(self._entries) >= self.max_entries:
+                    self._entries.popitem(last=False)
+                    self.evictions += 1
+            entry = GateCacheEntry(
+                key=key,
+                decision=copy.deepcopy(decision),
+                created_at=observed,
+                expires_at=observed + timedelta(seconds=ttl),
+                policy_version=str(policy_version),
+                policy_fingerprint=str(policy_fingerprint),
+                epoch=int(epoch),
+                target=str(target),
+                action_fingerprint=str(action_fingerprint),
+            )
+            self._entries[key] = entry
+            self._entries.move_to_end(key)
+            return True
+        except Exception:
+            self.corruptions += 1
+            return False
+
+    def invalidate(self, reason: str = "") -> None:
+        try:
+            self._entries.clear()
+        except Exception:
+            self._entries = OrderedDict()
+        self.invalidations += 1
+
+    def clear(self) -> None:
+        self.invalidate("clear")
+
+    def stats(self) -> Dict[str, Any]:
+        total = self.hits + self.misses
+        return {
+            "size": self.size,
+            "max_entries": self.max_entries,
+            "ttl_seconds": self.ttl_seconds,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": (float(self.hits) / total) if total else 0.0,
+            "evictions": self.evictions,
+            "expirations": self.expirations,
+            "invalidations": self.invalidations,
+            "corruptions": self.corruptions,
+        }
+
+    def metrics(self) -> Dict[str, Any]:
+        return self.stats()
+
+    def snapshot(self) -> Dict[str, Any]:
+        return self.stats()
 
 
 class GateBlocked(PermissionError):
@@ -484,6 +764,14 @@ class RiskGate:
         mission_id: str = "",
         mandate_id: str = "",
         session_id: str = "",
+        policy_version: str = "",
+        epoch: int = 0,
+        graph_version: str = "",
+        asset_graph_version: str = "",
+        cache_ttl_seconds: float = 5.0,
+        cache_max_entries: int = 128,
+        cache: Optional[GateDecisionCache] = None,
+        gate_cache: Optional[GateDecisionCache] = None,
         **legacy: Any,
     ):
         del legacy
@@ -520,7 +808,366 @@ class RiskGate:
         self.mission_id = str(mission_id or "")
         self.mandate_id = str(mandate_id or "")
         self.session_id = str(session_id or "")
+        self._policy_version_override = str(policy_version or "")
+        self._epoch = int(epoch or 0)
+        self.graph_version = str(graph_version or asset_graph_version or "")
+        self.asset_graph_version = str(
+            asset_graph_version or graph_version or ""
+        )
+        selected_cache = cache if cache is not None else gate_cache
+        if selected_cache is None:
+            selected_cache = GateDecisionCache(
+                ttl_seconds=cache_ttl_seconds,
+                max_entries=cache_max_entries,
+                clock=self.clock,
+            )
+        else:
+            try:
+                if getattr(selected_cache, "clock", None) is None:
+                    selected_cache.clock = self.clock
+                cache_ttl_seconds = float(selected_cache.ttl_seconds)
+                cache_max_entries = int(selected_cache.max_entries)
+            except Exception:
+                pass
+        self.cache = selected_cache
+        self.cache_ttl_seconds = max(0.001, float(cache_ttl_seconds))
+        self.cache_max_entries = max(1, int(cache_max_entries))
+        self._evaluation_cache_key = ""
+        self._evaluation_epoch = self._epoch
+        self._evaluation_policy_version = ""
+        self._last_policy_fingerprint: Optional[str] = None
+        self._last_context_fingerprint: Optional[str] = None
+        self._last_scope_decision: Optional[ScopeDecision] = None
+        self._last_scope_fingerprints: Dict[str, str] = {}
         self._validate_policy_consistency()
+
+    @property
+    def decision_cache(self) -> GateDecisionCache:
+        return self.cache
+
+    @decision_cache.setter
+    def decision_cache(self, value: GateDecisionCache) -> None:
+        self.cache = value
+
+    @property
+    def gate_cache(self) -> GateDecisionCache:
+        return self.cache
+
+    @gate_cache.setter
+    def gate_cache(self, value: GateDecisionCache) -> None:
+        self.cache = value
+
+    @property
+    def policy_version(self) -> str:
+        if self._policy_version_override:
+            return self._policy_version_override
+        return str(getattr(self.policy, "version", "") or "unknown")
+
+    @policy_version.setter
+    def policy_version(self, value: Any) -> None:
+        self._policy_version_override = str(value or "")
+
+    @property
+    def epoch(self) -> int:
+        return int(self._epoch)
+
+    @epoch.setter
+    def epoch(self, value: Any) -> None:
+        try:
+            epoch = int(value)
+        except (TypeError, ValueError):
+            raise ValueError("epoch must be an integer")
+        if epoch != self._epoch:
+            self._epoch = epoch
+            self._cache_invalidate("epoch_set")
+
+    def _policy_fingerprint(self) -> str:
+        return _digest(
+            {
+                "gate_policy": self.policy,
+                "risk_policy": getattr(self.manager, "policy", None),
+                "strict_spec": getattr(self.manager, "strict_spec", None),
+                "require_attestation": getattr(
+                    self.manager, "require_attestation", None
+                ),
+            }
+        )
+
+    def _context_fingerprint(self) -> str:
+        provided = getattr(self, "scope_context", None)
+        to_dict = getattr(provided, "to_dict", None)
+        if callable(to_dict):
+            try:
+                provided = to_dict()
+            except Exception:
+                provided = str(provided)
+        grant_payload = self.grant.to_dict() if hasattr(self.grant, "to_dict") else self.grant
+        return _digest(
+            {
+                "grant": grant_payload,
+                "mission_id": getattr(self, "mission_id", ""),
+                "mandate_id": getattr(self, "mandate_id", ""),
+                "graph_version": getattr(self, "graph_version", ""),
+                "asset_graph_version": getattr(
+                    self, "asset_graph_version", ""
+                ),
+                "safe_mode": bool(getattr(self, "safe_mode", False)),
+                "scope_context": provided,
+                "adaptive_factors": getattr(self, "_adaptive_factors", {}),
+                "successes": getattr(self, "_successes", {}),
+            }
+        )
+
+    def _sync_cache_epoch(
+        self,
+        policy_fingerprint: str,
+        scope_decision: Optional[ScopeDecision] = None,
+        target_host: str = "",
+    ) -> Tuple[int, str]:
+        context_fingerprint = self._context_fingerprint()
+        changed = False
+        if (
+            self._last_policy_fingerprint is not None
+            and policy_fingerprint != self._last_policy_fingerprint
+        ):
+            changed = True
+        if (
+            self._last_context_fingerprint is not None
+            and context_fingerprint != self._last_context_fingerprint
+        ):
+            changed = True
+        scope_fingerprint = ""
+        if scope_decision is not None and target_host:
+            scope_fingerprint = _digest(scope_decision.to_dict())
+            previous_scope = self._last_scope_fingerprints.get(target_host)
+            if (
+                previous_scope is not None
+                and previous_scope != scope_fingerprint
+            ):
+                changed = True
+        if changed:
+            self._epoch += 1
+            self._cache_invalidate("state_changed")
+        self._last_policy_fingerprint = policy_fingerprint
+        self._last_context_fingerprint = context_fingerprint
+        if scope_fingerprint and target_host:
+            self._last_scope_fingerprints[target_host] = scope_fingerprint
+        return self._epoch, policy_fingerprint
+
+    def _cache_invalidate(self, reason: str = "") -> None:
+        cache = getattr(self, "cache", None)
+        if cache is None:
+            return
+        try:
+            cache.invalidate(reason)
+        except Exception:
+            try:
+                setattr(self, "cache", GateDecisionCache(
+                    ttl_seconds=self.cache_ttl_seconds,
+                    max_entries=self.cache_max_entries,
+                    clock=self.clock,
+                ))
+            except Exception:
+                pass
+
+    def invalidate_cache(
+        self, reason: str = "manual", *, bump_epoch: bool = True
+    ) -> None:
+        if bump_epoch:
+            self._epoch += 1
+        self._cache_invalidate(reason)
+        self._last_scope_decision = None
+
+    def advance_epoch(self) -> int:
+        self._epoch += 1
+        self._cache_invalidate("epoch_advanced")
+        self._last_scope_decision = None
+        return self._epoch
+
+    def invalidate_scope(self, reason: str = "scope_changed") -> None:
+        self._scope_contexts.clear()
+        self._last_scope_fingerprints.clear()
+        self.invalidate_cache(reason)
+
+    def invalidate_mandate(self, reason: str = "mandate_changed") -> None:
+        self.invalidate_cache(reason)
+
+    def invalidate_graph(self, reason: str = "graph_changed") -> None:
+        self.invalidate_cache(reason)
+
+    def invalidate_policy(self, reason: str = "policy_changed") -> None:
+        self.invalidate_cache(reason)
+
+    def cache_metrics(self) -> Dict[str, Any]:
+        cache = getattr(self, "cache", None)
+        if cache is None:
+            return {"size": 0, "hits": 0, "misses": 0}
+        try:
+            return cache.stats()
+        except Exception:
+            return {"size": 0, "hits": 0, "misses": 0}
+
+    def _current_cache_key(
+        self,
+        target_host: str,
+        action_fingerprint: str,
+        policy_version: str,
+        epoch: int,
+    ) -> str:
+        return _digest(
+            {
+                "target": target_host,
+                "action_fingerprint": action_fingerprint,
+                "policy_version": policy_version,
+                "epoch": int(epoch),
+            }
+        )
+
+    def _action_fingerprint(
+        self,
+        *,
+        action: str,
+        goal: str,
+        findings: Any,
+        target_host: str,
+        cvss: Any,
+        stealth: Any,
+        identity: Any,
+        phase: Optional[int],
+        scope_decision: Optional[ScopeDecision],
+    ) -> str:
+        return _digest(
+            {
+                "action": action,
+                "goal": goal,
+                "findings": findings,
+                "target": target_host,
+                "cvss": cvss,
+                "stealth": stealth,
+                "identity": identity,
+                "phase": phase,
+                "scope": (
+                    scope_decision.to_dict()
+                    if scope_decision is not None
+                    else None
+                ),
+                "grant": (
+                    self.grant.to_dict()
+                    if hasattr(self.grant, "to_dict")
+                    else self.grant
+                ),
+                "safe_mode": bool(self.safe_mode),
+                "mission_id": self.mission_id,
+                "mandate_id": self.mandate_id,
+                "graph_version": self.graph_version,
+                "asset_graph_version": self.asset_graph_version,
+                "adaptive_factors": dict(self._adaptive_factors),
+                "successes": dict(self._successes),
+            }
+        )
+
+    def _cache_get(
+        self,
+        key: str,
+        *,
+        now: datetime,
+        policy_version: str,
+        policy_fingerprint: str,
+        epoch: int,
+        target: str,
+        action_fingerprint: str,
+    ) -> Optional[GateDecision]:
+        cache = getattr(self, "cache", None)
+        if cache is None:
+            return None
+        try:
+            decision = cache.get(
+                key,
+                now=now,
+                policy_version=policy_version,
+                policy_fingerprint=policy_fingerprint,
+                epoch=epoch,
+                target=target,
+                action_fingerprint=action_fingerprint,
+            )
+        except Exception:
+            self._cache_invalidate("cache_unavailable")
+            return None
+        if decision is None:
+            return None
+        if not isinstance(decision, GateDecision):
+            self._cache_invalidate("cache_invalid_decision")
+            return None
+        if (
+            not decision.allowed
+            or decision.authorization_source != "auto"
+            or decision.override is not None
+            or decision.human_authority
+            or decision.policy_version != policy_version
+            or int(decision.epoch) != int(epoch)
+            or decision.cache_key != key
+        ):
+            self._cache_invalidate("cache_invalid_decision")
+            return None
+        return decision
+
+    def _cache_put(
+        self,
+        key: str,
+        decision: GateDecision,
+        *,
+        now: datetime,
+        policy_version: str,
+        policy_fingerprint: str,
+        epoch: int,
+        target: str,
+        action_fingerprint: str,
+    ) -> None:
+        if not decision.allowed or decision.authorization_source != "auto":
+            return
+        if decision.override is not None or decision.human_authority:
+            return
+        ttl = self.cache_ttl_seconds
+        expiry = _as_datetime(self.grant.expires_at)
+        if expiry is not None:
+            remaining = (expiry - now).total_seconds()
+            if remaining <= 0:
+                return
+            ttl = min(ttl, remaining)
+        cache = getattr(self, "cache", None)
+        if cache is None:
+            return
+        try:
+            cache.put(
+                key,
+                decision,
+                now=now,
+                ttl_seconds=ttl,
+                policy_version=policy_version,
+                policy_fingerprint=policy_fingerprint,
+                epoch=epoch,
+                target=target,
+                action_fingerprint=action_fingerprint,
+            )
+        except Exception:
+            self._cache_invalidate("cache_unavailable")
+
+    def _cache_hit_decision(
+        self,
+        cached: GateDecision,
+        *,
+        key: str,
+        policy_version: str,
+        epoch: int,
+    ) -> GateDecision:
+        decision = cached
+        decision.audit_id = uuid.uuid4().hex
+        decision.policy_version = policy_version
+        decision.epoch = int(epoch)
+        decision.cache_key = key
+        decision.cache_hit = True
+        self.audit.append(decision.to_dict())
+        return decision
 
     def _validate_policy_consistency(self) -> None:
         gate_deny = set(self.policy.hard_deny_actions)
@@ -1112,7 +1759,29 @@ class RiskGate:
         human_authority: bool = False,
         authorization: Optional[HumanAuthorization] = None,
         execution_brief: Optional[Dict[str, Any]] = None,
+        policy_version: Optional[str] = None,
+        epoch: Optional[int] = None,
+        cache_key: Optional[str] = None,
     ) -> GateDecision:
+        resolved_policy_version = (
+            str(policy_version)
+            if policy_version is not None
+            else str(self._evaluation_policy_version or self.policy_version)
+        )
+        resolved_epoch = (
+            int(epoch)
+            if epoch is not None
+            else (
+                int(self._evaluation_epoch)
+                if self._evaluation_cache_key
+                else int(self._epoch)
+            )
+        )
+        resolved_cache_key = (
+            str(cache_key)
+            if cache_key is not None
+            else str(self._evaluation_cache_key)
+        )
         impact = impact_class or impact_for_action(verdict.action)
         if mode is None:
             if status in (GateStatus.DENY, GateStatus.SAFE_BLOCKED, GateStatus.SCOPE_BLOCKED):
@@ -1149,6 +1818,10 @@ class RiskGate:
             human_authority=human_authority,
             authorization=authorization,
             execution_brief=dict(execution_brief or {}),
+            policy_version=resolved_policy_version,
+            epoch=resolved_epoch,
+            cache_key=resolved_cache_key,
+            cache_hit=False,
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -1720,6 +2393,124 @@ class RiskGate:
         interactive: Optional[bool] = None,
         phase: Optional[int] = None,
     ) -> GateDecision:
+        self._evaluation_cache_key = ""
+        self._evaluation_epoch = int(self._epoch)
+        self._evaluation_policy_version = self.policy_version
+        try:
+            return self._evaluate_impl(
+                action,
+                goal,
+                findings,
+                target=target,
+                cvss=cvss,
+                stealth=stealth,
+                identity=identity,
+                interactive=interactive,
+                phase=phase,
+            )
+        finally:
+            self._evaluation_cache_key = ""
+            self._evaluation_epoch = int(self._epoch)
+            self._evaluation_policy_version = ""
+
+    def _evaluate_impl(
+        self,
+        action: Any,
+        goal: Any = "RECON",
+        findings: Any = None,
+        *,
+        target: Any = None,
+        cvss: Any = None,
+        stealth: Any = None,
+        identity: Any = None,
+        interactive: Optional[bool] = None,
+        phase: Optional[int] = None,
+    ) -> GateDecision:
+        target_host = _host(target) or str(target or "")
+        now = self.clock()
+        action_preview: Optional[str]
+        try:
+            normalizer = getattr(self.manager, "_normalize_action", None)
+            action_preview = (
+                normalizer(action)
+                if callable(normalizer)
+                else str(action or "").strip().upper()
+            )
+        except Exception:
+            action_preview = None
+        try:
+            goal_normalizer = getattr(self.manager, "_normalize_goal", None)
+            goal_preview = (
+                goal_normalizer(goal)
+                if callable(goal_normalizer)
+                else str(goal or "").strip().upper()
+            )
+        except Exception:
+            goal_preview = str(goal or "").strip().upper()
+
+        cache_key = ""
+        action_fingerprint = ""
+        policy_fingerprint = self._policy_fingerprint()
+        epoch = int(self._epoch)
+        policy_version = self.policy_version
+        scope_decision: Optional[ScopeDecision] = None
+        if action_preview is not None:
+            scope_decision = self._evaluate_scope(
+                action_preview,
+                target_host,
+                active=action_preview != "PASSIVE",
+            )
+            epoch, policy_fingerprint = self._sync_cache_epoch(
+                policy_fingerprint,
+                scope_decision,
+                target_host,
+            )
+            policy_version = self.policy_version
+            self._evaluation_epoch = int(epoch)
+            self._evaluation_policy_version = policy_version
+            action_fingerprint = self._action_fingerprint(
+                action=action_preview,
+                goal=goal_preview,
+                findings=findings,
+                target_host=target_host,
+                cvss=cvss,
+                stealth=stealth,
+                identity=identity,
+                phase=phase,
+                scope_decision=scope_decision,
+            )
+            cache_key = self._current_cache_key(
+                target_host,
+                action_fingerprint,
+                policy_version,
+                epoch,
+            )
+            self._evaluation_cache_key = cache_key
+            self._last_scope_decision = scope_decision
+            if scope_decision.allowed and not self.grant.is_expired(now):
+                cached = self._cache_get(
+                    cache_key,
+                    now=now,
+                    policy_version=policy_version,
+                    policy_fingerprint=policy_fingerprint,
+                    epoch=epoch,
+                    target=target_host,
+                    action_fingerprint=action_fingerprint,
+                )
+                if cached is not None:
+                    try:
+                        self._assert_approval_integrity()
+                    except Exception:
+                        self._cache_invalidate("approval_integrity")
+                        cached = None
+                    if cached is not None:
+                        return self._cache_hit_decision(
+                            cached,
+                            key=cache_key,
+                            policy_version=policy_version,
+                            epoch=epoch,
+                        )
+
         verdict = self.manager.assess(
             action,
             goal,
@@ -1730,8 +2521,6 @@ class RiskGate:
             identity=identity,
         )
         action_name = verdict.action
-        target_host = _host(target) or str(target or "")
-        now = self.clock()
         reasons = list(verdict.reasons)
         ceiling = self.policy.ceiling_for(action_name)
         level = min(
@@ -1743,11 +2532,12 @@ class RiskGate:
         profile = self._profile_for(level, action_name)
         impact = impact_for_action(action_name)
 
-        scope_decision = self._evaluate_scope(
-            action_name,
-            target_host,
-            active=action_name != "PASSIVE",
-        )
+        if scope_decision is None:
+            scope_decision = self._evaluate_scope(
+                action_name,
+                target_host,
+                active=action_name != "PASSIVE",
+            )
         if not scope_decision.allowed:
             return self._finalize(
                 GateStatus.DENY,
@@ -1918,7 +2708,7 @@ class RiskGate:
             )
 
         if verdict.applied_tier == Tier.HIGH:
-            return self._finalize(
+            decision = self._finalize(
                 GateStatus.ALLOW_LOG,
                 verdict,
                 profile,
@@ -1926,8 +2716,20 @@ class RiskGate:
                 DecisionSource.AUTO.value,
                 reasons + ["high-risk action allowed with logging"],
             )
+            if cache_key and policy_version and scope_decision.allowed:
+                self._cache_put(
+                    cache_key,
+                    decision,
+                    now=now,
+                    policy_version=policy_version,
+                    policy_fingerprint=policy_fingerprint,
+                    epoch=epoch,
+                    target=target_host,
+                    action_fingerprint=action_fingerprint,
+                )
+            return decision
 
-        return self._finalize(
+        decision = self._finalize(
             GateStatus.ALLOW,
             verdict,
             profile,
@@ -1935,6 +2737,18 @@ class RiskGate:
             DecisionSource.AUTO.value,
             reasons + ["action allowed"],
         )
+        if cache_key and policy_version and scope_decision.allowed:
+            self._cache_put(
+                cache_key,
+                decision,
+                now=now,
+                policy_version=policy_version,
+                policy_fingerprint=policy_fingerprint,
+                epoch=epoch,
+                target=target_host,
+                action_fingerprint=action_fingerprint,
+            )
+        return decision
 
     def authorize(self, *args: Any, **kwargs: Any) -> GateDecision:
         return self.evaluate(*args, **kwargs)
@@ -1972,6 +2786,12 @@ class RiskGate:
                 factor = min(1.0, factor + float(config.get("step_up", 0.25)))
                 self._successes[action] = 0
         self._adaptive_factors[action] = round(factor, 4)
+        self._epoch += 1
+        self._cache_invalidate("feedback_changed")
+        self._evaluation_cache_key = ""
+        self._last_scope_decision = None
+        self._last_policy_fingerprint = self._policy_fingerprint()
+        self._last_context_fingerprint = self._context_fingerprint()
         result = {
             "applied": reduction,
             "factor": self._adaptive_factors[action],

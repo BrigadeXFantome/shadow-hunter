@@ -177,7 +177,7 @@ dans le rapport.
 **Fichiers :** `pentx_common.py`, `agent/models.json`, `pentx.py`,
 `report_gen.py`, tests.
 
-**État :** implémenté sur `feat/s0-6-security-hygiene`, revue en cours.
+**État :** mergé dans la branche sprint via la PR #16.
 
 Sous-tâches :
 
@@ -234,6 +234,8 @@ Tests :
 ## S0-8 — Cache de gate par cible, politique et epoch
 
 **Fichiers :** `risk_gate.py`, tests.
+
+**État :** implémenté sur `feat/s0-8-gate-cache`, revue en cours.
 
 Sous-tâches :
 

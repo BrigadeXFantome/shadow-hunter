@@ -11,17 +11,17 @@ ici, en français.
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
 | Branche programme | `feat/pentx-autonomy` ; Phase 0 et S0 intégrés ; S1 développé sur `feat/s1-scope-mandate` |
 | Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
-| Sprint 1 — mandat et scope | En cours sur `feat/s1-scope-mandate` ; S1-1 (module de mandat HMAC) et S1-2 (ledger v2 + migration explicite) terminés, S1-3 à S1-5 à venir |
+| Sprint 1 — mandat et scope | En cours sur `feat/s1-scope-mandate` ; S1-1 (module de mandat HMAC), S1-2 (ledger v2 + migration explicite) et S1-3 (ScopeResolver complet) terminés, S1-4 à S1-5 à venir |
 | `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 non fusionné |
-| Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations v2 versionné/hash-chaîné avec migration v1 explicite, API loopback authentifiée, preuves content-addressed, refus hard-deny avant autorisation humaine et overrides legacy inopérants, module de mandat signé HMAC-SHA256 avec clé locale `~/.pentx/mandate.key` (`pentx mandate init`) ; intégration du mandat au gate et à la CLI de mission, budget de risque et Tier 3 deux signaux encore à venir |
+| Runtime actuel | ScopeResolver complet (modes par root `active`/`passive`/`contextual`/`out`, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), façade `scope_context`, intégration `run_context`/`risk_gate`, ledger d'approbations v2 versionné/hash-chaîné avec migration v1 explicite, API loopback authentifiée, preuves content-addressed, refus hard-deny avant autorisation humaine et overrides legacy inopérants, module de mandat signé HMAC-SHA256 avec clé locale `~/.pentx/mandate.key` (`pentx mandate init`) ; attestation ephemeral deux signaux et intégration complète du mandat au gate et à la CLI de mission encore à venir |
 
 **Important :** la documentation décrit la cible. Le code actuel n'est pas encore
 conforme. Les sprints S0 à S5 corrigent cet écart.
 
 ## Prochaines décisions à prendre
 
-1. Finaliser la revue et la CI de S1-2 (ledger v2) puis enchaîner S1-3
-   (ScopeResolver complet) et S1-4 (attestation ephemeral deux signaux).
+1. Finaliser la revue et la CI de S1-3 (ScopeResolver complet) puis enchaîner
+   S1-4 (attestation ephemeral deux signaux).
 2. Intégrer mandat, scope, ledger et budget au gate et à la CLI en S1-5.
 3. Préparer la revue de sécurité de fin de Sprint 1 avant la suite du programme.
 

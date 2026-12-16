@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import urlparse
 
 from scope_context import ScopeContext
+from scope_resolver import ScopeResolver, canonical_root
 
 SAFE_PHASE_ACTIONS = frozenset({"PASSIVE", "SCAN"})
 
@@ -72,6 +73,29 @@ def _host_matches(host: str, allowed: Iterable[str]) -> bool:
     return False
 
 
+def _scope_item(value: Any) -> Any:
+    if isinstance(value, dict):
+        copied = dict(value)
+        if "value" in copied:
+            copied["value"] = canonical_root(copied.get("value")) or str(
+                copied.get("value") or ""
+            )
+        return copied
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return value
+
+
+def _scope_items(values: Optional[Iterable[Any]]) -> list:
+    items = []
+    for item in values or []:
+        normalized = _scope_item(item)
+        if normalized:
+            items.append(normalized)
+    return items
+
+
 def _findings_payload(store: Any = None, findings: Any = None) -> Any:
     if findings is not None:
         return findings
@@ -93,9 +117,10 @@ class RunContext:
         gate: Any = None,
         safe_mode: bool = False,
         phase: Optional[int] = None,
-        scope: Optional[Iterable[str]] = None,
-        excluded: Optional[Iterable[str]] = None,
+        scope: Optional[Iterable[Any]] = None,
+        excluded: Optional[Iterable[Any]] = None,
         scope_context: Optional[Any] = None,
+        scope_resolver: Optional[Any] = None,
     ):
         self.target = str(target)
         self.out_dir = Path(out_dir)
@@ -104,9 +129,10 @@ class RunContext:
         self.gate = gate
         self.safe_mode = bool(safe_mode)
         self.phase = int(phase) if phase is not None else None
-        self.scope = [str(item) for item in (scope or []) if str(item).strip()]
-        self.excluded = [str(item) for item in (excluded or []) if str(item).strip()]
+        self.scope = _scope_items(scope)
+        self.excluded = _scope_items(excluded)
         self.scope_context = scope_context
+        self.scope_resolver = scope_resolver
         self._phase_cache: Dict[Tuple[int, str, str], PhaseAuthorization] = {}
         self._action_cache: Dict[str, Any] = {}
         self._runtime: Dict[str, Any] = {}
@@ -122,9 +148,10 @@ class RunContext:
         gate: Any = None,
         safe_mode: bool = False,
         phase: Optional[int] = None,
-        scope: Optional[Iterable[str]] = None,
-        excluded: Optional[Iterable[str]] = None,
+        scope: Optional[Iterable[Any]] = None,
+        excluded: Optional[Iterable[Any]] = None,
         scope_context: Optional[Any] = None,
+        scope_resolver: Optional[Any] = None,
     ) -> "RunContext":
         return cls(
             target,
@@ -137,6 +164,7 @@ class RunContext:
             scope=scope,
             excluded=excluded,
             scope_context=scope_context,
+            scope_resolver=scope_resolver,
         )
 
     def for_phase(
@@ -157,6 +185,7 @@ class RunContext:
             scope=self.scope,
             excluded=self.excluded,
             scope_context=self.scope_context,
+            scope_resolver=self.scope_resolver,
         )
         child._phase_cache = self._phase_cache
         child._action_cache = self._action_cache
@@ -182,26 +211,36 @@ class RunContext:
         self._phase_cache.clear()
         self._action_cache.clear()
 
-    def _scope_context(self) -> ScopeContext:
+    def _scope_context(self) -> Any:
+        if isinstance(self.scope_context, ScopeResolver):
+            return self.scope_context
         if isinstance(self.scope_context, ScopeContext):
             return self.scope_context
         if isinstance(self.scope_context, dict):
             return ScopeContext.from_dict(self.scope_context)
         gate_scope = getattr(self.gate, "scope_context", None)
-        if isinstance(gate_scope, ScopeContext):
+        if isinstance(gate_scope, (ScopeContext, ScopeResolver)):
             return gate_scope
         if isinstance(gate_scope, dict):
             return ScopeContext.from_dict(gate_scope)
+        resolver = self.scope_resolver or getattr(
+            self.gate, "scope_resolver", None
+        )
+        if isinstance(resolver, ScopeResolver) and not self.scope:
+            return resolver
         return ScopeContext.build(
             self.target,
             scope=self.scope or None,
             excluded=self.excluded or None,
-            resolver=getattr(self.gate, "scope_resolver", None),
+            resolver=resolver,
         )
 
-    def allows_host(self, target: Any = None) -> bool:
+    def allows_host(self, target: Any = None, *, action: str = "") -> bool:
         try:
-            return self._scope_context().allows(target or self.target)
+            return self._scope_context().allows(
+                target or self.target,
+                action=action,
+            )
         except Exception:
             return False
 
@@ -224,7 +263,7 @@ class RunContext:
         if cached is not None:
             return cached
 
-        if not self.allows_host(phase_target):
+        if not self.allows_host(phase_target, action=action_name):
             auth = PhaseAuthorization(False, reason="scope_denied")
             self._phase_cache[key] = auth
             return auth

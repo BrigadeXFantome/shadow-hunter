@@ -8,8 +8,25 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import findings_schema
+
 MARKER = "<!-- mission-control -->"
 HTML_MARKER = "<!-- mission-control -->"
+
+
+def _redact_and_verify(text: str, label: str = "mission summary") -> str:
+    try:
+        redacted = findings_schema.redact_text(text)
+        detected = findings_schema.find_secret_patterns(redacted)
+    except findings_schema.SecretRedactionError as exc:
+        raise findings_schema.SecretRedactionError(
+            f"cannot verify redaction for {label}: {exc}"
+        ) from exc
+    if detected:
+        raise findings_schema.SecretRedactionError(
+            f"secret patterns detected in {label}: {', '.join(sorted(set(detected)))}"
+        )
+    return redacted
 
 
 def _count_audit(path: Path) -> Dict[str, int]:
@@ -238,7 +255,7 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
     else:
         lines.append("- none")
     lines.append("")
-    return "\n".join(lines)
+    return _redact_and_verify("\n".join(lines), "mission summary")
 
 
 def _append_text(path: Path, section: str) -> None:
@@ -247,7 +264,9 @@ def _append_text(path: Path, section: str) -> None:
     text = path.read_text(errors="replace")
     if MARKER in text:
         return
-    path.write_text(text.rstrip() + "\n\n---\n\n" + section)
+    combined = text.rstrip() + "\n\n---\n\n" + section
+    safe_text = _redact_and_verify(combined, f"{path.name} mission section")
+    path.write_text(safe_text)
 
 
 def _append_html(path: Path, section: str) -> None:
@@ -256,12 +275,14 @@ def _append_html(path: Path, section: str) -> None:
     text = path.read_text(errors="replace")
     if HTML_MARKER in text:
         return
-    safe = html.escape(section)
+    safe = html.escape(section, quote=True)
     block = (
         f"\n<section id=\"mission-control\">{HTML_MARKER}"
         f"<h2>Mission Control</h2><pre>{safe}</pre></section>\n"
     )
-    path.write_text(text.replace("</body>", block + "</body>"))
+    combined = text.replace("</body>", block + "</body>")
+    safe_text = _redact_and_verify(combined, f"{path.name} mission section")
+    path.write_text(safe_text)
 
 
 def write_summary(out_dir: Any, state: Any, audit_path: Any = None) -> Path:

@@ -12,10 +12,15 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from action_executor import ActionExecutor, ActionResult
-from approvals import ApprovalError, ApprovalStatus
+from action_journal import (
+    ActionJournal,
+    JOURNAL_FILENAME,
+    SUSPENDED,
+)
+from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
 from mission_trace import TRACE_FILENAME, MissionTrace
@@ -233,6 +238,7 @@ class MissionController:
         scope: Optional[Iterable[str]] = None,
         excluded: Optional[Iterable[str]] = None,
         ports: Optional[Iterable[int]] = None,
+        scope_resolver: Optional[Callable[[str], Any]] = None,
         approve_plan: Optional[bool] = None,
         approve_actions: Optional[Iterable[str]] = None,
         autonomy: str = "assisted",
@@ -263,8 +269,9 @@ class MissionController:
         self.session_store = SessionStore(
             session_root if session_root is not None else base_out / "sessions"
         )
-        self.session = session
-        if self.session is not None:
+        self.session: SessionRecord
+        if session is not None:
+            self.session = session
             self.session.target = self.target
             self.session.goal = self.goal
             self.out_dir = Path(self.session.workspace)
@@ -374,6 +381,9 @@ class MissionController:
         self.scope = list(scope or [])
         self.excluded = list(excluded or [])
         self.ports = list(ports or [])
+        self.scope_resolver = scope_resolver
+        if self.gate is not None and scope_resolver is not None:
+            self.gate.scope_resolver = scope_resolver
         self.approve_plan = approve_plan
         self.approve_actions = [
             str(item).strip().upper()
@@ -407,6 +417,8 @@ class MissionController:
         self.coverage_path = self.mission_dir / "coverage.json"
         self.trace_path = self.mission_dir / TRACE_FILENAME
         self.trace: Optional[MissionTrace] = None
+        self.journal_path = self.mission_dir / JOURNAL_FILENAME
+        self.journal: Optional[ActionJournal] = None
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
 
@@ -539,18 +551,23 @@ class MissionController:
             ports = list(self.ports)
             if self.target_port:
                 ports.append(self.target_port)
+            resolver = self.scope_resolver or getattr(
+                self.gate, "scope_resolver", None
+            )
             scope_ctx = ScopeContext.build(
                 self.target,
                 scope=self.scope or None,
                 excluded=self.excluded or None,
                 ports=ports or None,
                 super_audit=self.super_audit,
+                resolver=resolver,
             )
             state.scope_context = scope_ctx.to_dict()
         else:
             scope_ctx = ScopeContext.from_dict(state.scope_context)
         self.context.scope = list(scope_ctx.scope)
         self.context.excluded = list(scope_ctx.excluded)
+        self.context.scope_context = scope_ctx
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
         if self.gate is not None:
@@ -621,6 +638,13 @@ class MissionController:
     def _save_state(self, state: MissionState) -> None:
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
+        gate_scope = (
+            getattr(self.gate, "scope_context", None)
+            if self.gate is not None
+            else None
+        )
+        if isinstance(gate_scope, ScopeContext):
+            state.scope_context = gate_scope.to_dict()
         state.save(self.state_path)
         self._write_execution(state)
         self._write_profile_artifacts(state)
@@ -629,6 +653,72 @@ class MissionController:
             self.session_store.register(self.session)
         except Exception as exc:
             print(f"  [MISSION] session update failed: {type(exc).__name__}: {exc}")
+
+    def _open_journal(self, state: MissionState) -> bool:
+        try:
+            journal = ActionJournal(
+                self.journal_path,
+                mission_id=state.mission_id,
+            )
+            journal.replay()
+            pending = journal.pending_decisions
+            if pending:
+                for event in pending:
+                    journal.record_settlement(
+                        decision_event_id=str(event.get("event_id", "")),
+                        action_id=str(event.get("action_id", "")),
+                        decision=str(event.get("decision", "")),
+                        tier=str(event.get("tier", "")),
+                        target=str(event.get("target", "")),
+                        status=SUSPENDED,
+                        details={
+                            "reason_code": "interrupted_decision",
+                            "recovered_on_startup": True,
+                        },
+                    )
+                state.status = "halted"
+                state.safe_mode = True
+                state.stop_reason = (
+                    f"{len(pending)} interrupted action decision(s) recovered "
+                    "as Suspended; operator review required"
+                )
+                state.error = state.stop_reason
+                state.operator_notices.append(
+                    {
+                        "action_id": str(pending[0].get("action_id", "")),
+                        "mode": "safe",
+                        "impact_class": "",
+                        "notice": state.stop_reason,
+                    }
+                )
+                self._save_state(state)
+                print(f"  [JOURNAL] {state.stop_reason}")
+            self.journal = journal
+            if hasattr(self.executor, "set_journal"):
+                self.executor.set_journal(journal)
+            return not pending
+        except Exception as exc:
+            state.status = "halted"
+            state.safe_mode = True
+            state.error = (
+                "action journal integrity error: "
+                f"{type(exc).__name__}: {exc}"
+            )
+            state.stop_reason = state.error
+            state.operator_notices.append(
+                {
+                    "action_id": "",
+                    "mode": "safe",
+                    "impact_class": "",
+                    "notice": (
+                        "Action journal integrity error; mission is read-only. "
+                        "Inspect mission/actions.jsonl before resuming."
+                    ),
+                }
+            )
+            self._save_state(state)
+            print(f"  [JOURNAL] {state.error}")
+            return False
 
     def _ensure_trace(self, state: MissionState) -> Optional[MissionTrace]:
         if self.trace is not None:
@@ -738,6 +828,8 @@ class MissionController:
                     goal=self.goal,
                     mission_id=state.mission_id,
                 )
+            except ApprovalIntegrityError:
+                raise
             except (ApprovalError, ValueError, TypeError) as exc:
                 print(f"  [MISSION] --approve-action ignored for {action}: {exc}")
                 continue
@@ -975,6 +1067,9 @@ class MissionController:
                 else ""
             )
             state.stop_reason = result.reason or result.status
+            if getattr(result, "journal_error", False):
+                state.safe_mode = True
+                state.error = result.error or result.reason
             notice = getattr(result.decision, "operator_notice", None)
             if notice:
                 state.operator_notices.append(
@@ -1027,17 +1122,23 @@ class MissionController:
             status = request.effective_status(self.gate.clock())
             if status == ApprovalStatus.APPROVED.value:
                 authorization = self.gate.activate_approval(approval_id)
-                if authorization is not None:
-                    if authorization.scope == "mission":
-                        state.human_authorization = authorization.to_dict()
-                    self._remember_authorization(
-                        state,
-                        {
-                            "approval_id": authorization.approval_id,
-                            "authorization": authorization.to_dict(),
-                        },
-                        "resume",
+                if authorization is None:
+                    state.status = "halted"
+                    state.stop_reason = (
+                        f"approval {approval_id} failed binding or integrity validation"
                     )
+                    self._save_state(state)
+                    return "invalid"
+                if authorization.scope == "mission":
+                    state.human_authorization = authorization.to_dict()
+                self._remember_authorization(
+                    state,
+                    {
+                        "approval_id": authorization.approval_id,
+                        "authorization": authorization.to_dict(),
+                    },
+                    "resume",
+                )
                 self.context.clear_authorization_cache()
                 state.status = "running"
                 state.stop_reason = ""
@@ -1113,17 +1214,20 @@ class MissionController:
             ):
                 raise ValueError("approval does not match the pending action")
         authorization = self.gate.activate_approval(requested)
-        if authorization is not None:
-            if authorization.scope == "mission":
-                state.human_authorization = authorization.to_dict()
-            self._remember_authorization(
-                state,
-                {
-                    "approval_id": authorization.approval_id,
-                    "authorization": authorization.to_dict(),
-                },
-                "resume",
+        if authorization is None:
+            raise ValueError(
+                f"approval {requested} failed binding or integrity validation"
             )
+        if authorization.scope == "mission":
+            state.human_authorization = authorization.to_dict()
+        self._remember_authorization(
+            state,
+            {
+                "approval_id": authorization.approval_id,
+                "authorization": authorization.to_dict(),
+            },
+            "resume",
+        )
         state.pending_approval_id = ""
         state.pending_action = ""
         self._save_state(state)
@@ -1132,6 +1236,9 @@ class MissionController:
     def run(self) -> MissionState:
         state = self._load_state()
         self._ensure_session_scope(state)
+        if not self._open_journal(state):
+            self._write_summary(state)
+            return state
         self._validate_requested_approval(state)
         if state.status in ("done", "halted") and not self.fresh:
             print(f"  [MISSION] existing state is {state.status}: {state.stop_reason}")
@@ -1192,6 +1299,9 @@ class MissionController:
                     else ""
                 )
                 state.stop_reason = result.reason or result.status
+                if getattr(result, "journal_error", False):
+                    state.safe_mode = True
+                    state.error = result.error or result.reason
                 notice = getattr(result.decision, "operator_notice", None)
                 if notice:
                     state.operator_notices.append(

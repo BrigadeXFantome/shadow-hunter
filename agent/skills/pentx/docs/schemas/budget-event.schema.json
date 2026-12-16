@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pentx.local/schemas/budget-event.schema.json",
+  "title": "Pentx Budget Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "mission_id",
+    "branch_id",
+    "type",
+    "timestamp",
+    "prev_hash",
+    "hash"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0"},
+    "event_id": {"type": "string", "minLength": 1},
+    "mission_id": {"type": "string", "minLength": 1},
+    "branch_id": {"type": "string", "minLength": 1},
+    "type": {
+      "type": "string",
+      "enum": ["reserve", "settle", "release", "score_update", "circuit_break", "suspension", "policy_change"]
+    },
+    "reservation_id": {"type": "string"},
+    "estimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {"type": "integer", "minimum": 0},
+        "concurrency": {"type": "integer", "minimum": 0},
+        "destructive_potential": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "actual": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {"type": "integer", "minimum": 0},
+        "detection_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "destructive_potential": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "detection_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "reason": {"type": "string"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "prev_hash": {"type": "string", "pattern": "^(sha256:|genesis$)"},
+    "hash": {"type": "string", "pattern": "^sha256:"}
+  }
+}

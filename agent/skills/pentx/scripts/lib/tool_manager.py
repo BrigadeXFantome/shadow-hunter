@@ -8,9 +8,11 @@ tool_manager.py — onex integration for pentx tool installation
 """
 
 import sys
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional
+from typing import Any, List, Dict, Tuple, Optional
 
 ONEX_DIR = Path(__file__).resolve().parent.parent.parent / "tools" / "onex"
 ONEX_BIN = ONEX_DIR / "onex"
@@ -38,14 +40,22 @@ PENTX_OPTIONAL = ["nikto", "amass", "subfinder", "gobuster", "whatweb", "hydra"]
 
 def have(tool: str) -> bool:
     """Check if tool is in PATH."""
-    out, _, rc = run_cmd(f"command -v {tool}", timeout=5)
-    return rc == 0 and bool(out.strip())
+    return shutil.which(str(tool)) is not None
 
-def run_cmd(cmd: str, timeout: int = 120) -> Tuple[str, str, int]:
-    """Run shell command, return (stdout, stderr, returncode)."""
+def run_cmd(cmd, timeout: int = 120, cwd=None) -> Tuple[str, str, int]:
+    """Run a command without a shell, return (stdout, stderr, returncode)."""
+    if isinstance(cmd, str):
+        try:
+            args = shlex.split(cmd)
+        except ValueError as exc:
+            return "", f"INVALID COMMAND: {exc}", 2
+    else:
+        args = [str(part) for part in cmd]
+    if not args:
+        return "", "INVALID COMMAND: empty command", 2
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True,
-                              timeout=timeout)
+        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
+                              timeout=timeout, cwd=cwd)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:
         return "", f"TIMEOUT after {timeout}s", 124
@@ -54,7 +64,7 @@ def run_cmd(cmd: str, timeout: int = 120) -> Tuple[str, str, int]:
 
 def onex_available() -> bool:
     """Check if onex is installed and accessible."""
-    return ONEX_BIN.exists() and ONEX_BIN.stat().st_mode & 0o111
+    return ONEX_BIN.exists() and bool(ONEX_BIN.stat().st_mode & 0o111)
 
 def onex_install(tool: str) -> Tuple[bool, str]:
     """
@@ -65,15 +75,15 @@ def onex_install(tool: str) -> Tuple[bool, str]:
         return False, f"onex not found at {ONEX_BIN}. Run: git clone https://github.com/jackind424/onex.git {ONEX_DIR}"
 
     pkg = TOOL_ONEX_MAP.get(tool, tool)
-    cmd = f"cd {ONEX_DIR} && sh onex install {pkg}"
-    out, err, rc = run_cmd(cmd, timeout=300)
+    cmd = ["sh", str(ONEX_BIN), "install", str(pkg)]
+    out, err, rc = run_cmd(cmd, timeout=300, cwd=str(ONEX_DIR))
 
     if rc == 0 or have(tool):
         return True, f"Installed {tool} (package: {pkg})"
     else:
         return False, f"Failed to install {tool}: {err[:200]}"
 
-def install_missing(tools: List[str] = None) -> Dict[str, Tuple[bool, str]]:
+def install_missing(tools: Optional[List[str]] = None) -> Dict[str, Tuple[bool, str]]:
     """
     Install all missing pentx tools via onex.
     Returns dict of {tool: (success, message)}.
@@ -174,7 +184,7 @@ if __name__ == "__main__":
     elif cmd == "list":
         tools = list_available_tools()
         print(f"\n=== Onex Tools ({len(tools)} total) ===\n")
-        cats = {}
+        cats: Dict[str, List[Dict[str, Any]]] = {}
         for t in tools:
             cats.setdefault(t["category"], []).append(t)
         for cat, items in sorted(cats.items()):

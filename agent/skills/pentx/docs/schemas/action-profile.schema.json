@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pentx.local/schemas/action-profile.schema.json",
+  "title": "Pentx Action Profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "action_id",
+    "tier",
+    "min_confidence",
+    "cost_class",
+    "reversible",
+    "destructive",
+    "required_capabilities"
+  ],
+  "properties": {
+    "action_id": {"type": "string", "minLength": 1},
+    "tier": {"type": "integer", "minimum": 0, "maximum": 3},
+    "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "cost_class": {
+      "type": "string",
+      "enum": ["passive", "network", "content", "exploit", "destructive"]
+    },
+    "reversible": {"type": "boolean"},
+    "destructive": {"type": "boolean"},
+    "compensation": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "required": {"type": "boolean"},
+        "description": {"type": "string"},
+        "verification": {"type": "string"}
+      }
+    },
+    "required_capabilities": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "timeout_seconds": {"type": "integer", "minimum": 1},
+    "notes": {"type": "string"}
+  }
+}

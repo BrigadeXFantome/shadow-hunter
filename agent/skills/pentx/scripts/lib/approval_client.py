@@ -4,10 +4,16 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+
+from approval_api import ApprovalAuthError, load_token
+
+
+__all__ = ["ApprovalApiClient", "ApprovalApiError", "ApprovalAuthError"]
 
 
 class ApprovalApiError(RuntimeError):
@@ -24,9 +30,16 @@ class ApprovalApiError(RuntimeError):
 
 
 class ApprovalApiClient:
-    def __init__(self, base_url: str, *, timeout: float = 10.0):
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 10.0,
+        token_path: Optional[Union[str, Path]] = None,
+    ):
         self.base_url = str(base_url or "").rstrip("/")
         self.timeout = float(timeout)
+        self.token_path = token_path
         if not self.base_url.startswith(("http://", "https://")):
             raise ValueError("approval API URL must start with http:// or https://")
 
@@ -36,8 +49,11 @@ class ApprovalApiClient:
         path: str,
         payload: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        token = load_token(self.token_path)
         body = None
-        headers: Dict[str, str] = {}
+        headers: Dict[str, str] = {
+            "Authorization": f"Bearer {token}",
+        }
         if payload is not None:
             body = json.dumps(payload).encode()
             headers["Content-Type"] = "application/json"
@@ -64,8 +80,14 @@ class ApprovalApiClient:
                 if isinstance(parsed, dict)
                 else ""
             )
+            message = message or f"approval API returned HTTP {exc.code}"
+            if exc.code == 401:
+                message = (
+                    f"{message}; check token permissions or run: "
+                    "pentx auth init --rotate"
+                )
             raise ApprovalApiError(
-                message or f"approval API returned HTTP {exc.code}",
+                message,
                 status=exc.code,
                 payload=parsed if isinstance(parsed, dict) else {},
             ) from exc

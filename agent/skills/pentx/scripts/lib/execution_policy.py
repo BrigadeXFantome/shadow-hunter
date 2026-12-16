@@ -176,7 +176,10 @@ class ResistanceSignal:
                 if any(token in server for token in waf_tokens):
                     waf = True
             try:
-                observed_latency = float(row.get("latency_ms"))
+                raw_latency = row.get("latency_ms")
+                if raw_latency is None:
+                    raise TypeError("missing latency")
+                observed_latency = float(raw_latency)
             except (TypeError, ValueError):
                 observed_latency = None
             if observed_latency is not None:
@@ -246,7 +249,10 @@ class DecisionSource(str, Enum):
 
 @dataclass
 class HumanAuthorization:
-    """A human decision that outranks every system check for its scope."""
+    """A bounded human decision for covered non-hard-deny actions.
+
+    It never outranks scope, ledger integrity, expiry, or the hard-deny rules.
+    """
 
     approval_id: str
     operator: str

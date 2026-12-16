@@ -1,0 +1,87 @@
+# Critères d'acceptation
+
+## Definition of Done d'une tâche
+
+- [ ] L'ADR et le design document liés sont respectés.
+- [ ] Les tests de conformité de l'ADR existent et passent.
+- [ ] Les tests existants contraires sont réécrits avec référence ADR.
+- [ ] Aucun secret ni donnée sensible dans le code, les logs, le graphe, le
+      journal ou le rapport.
+- [ ] Les erreurs sont explicites et fail-closed.
+- [ ] La performance est mesurée si le chemin critique change.
+- [ ] `status.md` et le backlog sont à jour.
+- [ ] La PR contient résumé, risque, rollback et checklist.
+- [ ] CI verte sur Python 3.11–3.14.
+- [ ] Revue sécurité effectuée pour les modules critiques.
+
+## Invariants de sûreté
+
+| Invariant | Test obligatoire |
+|---|---|
+| Aucune action active hors scope | Cible hors root refusée ; CNAME/CDN/IPv6/IDN |
+| Aucun Tier 3 sans deux signaux ou fenêtre signée | Un signal → refus ; deux signaux → label |
+| Aucun `Confirmed` sans artefact rejouable | Finding sans artefact → `Suspected` |
+| Aucune mutation d'approbation sans auth | Requête sans token → 401 |
+| Aucun secret dans les sorties | Patterns de secrets absents |
+| Aucune continuation après `Integrity-Error` | Corruption WAL/ledger → arrêt |
+| Aucun élargissement de scope silencieux | Événement opérateur requis |
+| Aucun contournement du budget en mode dégradé | Fallback greedy avec contrôles |
+
+## Performance
+
+- Graph load + plan, 10k/50k : CI p95 < 500 ms ; Termux p95 < 1 000 ms.
+- Gate sans réseau : p95 < 20 ms.
+- Décision planner : p95 < 100 ms.
+- Fallback `degraded` loggé et visible ; aucun bypass de sûreté.
+- Caches bornés et invalidés par policy/scope/graph version.
+
+## Sécurité et qualité
+
+- `ruff`, typecheck, `bandit`, `pip-audit` verts.
+- Couverture globale ≥ 85 % ; modules de sûreté ≥ 90 %.
+- Tests hermétiques, sans réseau ni outils hôte.
+- Tests de concurrence pour budget/ledger/WAL.
+- Tests de corruption et de replay.
+- Tests d'injection shell/HTML.
+- Tests d'accessibilité du dashboard (texte + couleur).
+
+## Documentation
+
+- ADR accepté pour toute décision de sécurité/architecture/dépendance.
+- Design document pour chaque nouveau module.
+- Résumé FR pour chaque ADR.
+- `status.md` mis à jour à chaque sprint.
+- Liens relatifs valides.
+- README/SKILL conformes au runtime réel.
+
+## Revue et merge
+
+- PR de tâche → branche de sprint → branche programme.
+- PR programme → `main` uniquement aux portes S0, S3, S5.
+- CI verte, pas de force-push, squash merge.
+- Revue sécurité explicite pour `mandate`, `scope_resolver`, `risk_gate`,
+  `destruction_policy`, `action_journal`, `approval_api`.
+- Tag de jalon : `pentx-autonomy-s0`, `-s3`, `-s5`.
+
+## Critères de sortie par jalon
+
+### S0
+
+- S0-1 à S0-8 et S0-T terminés.
+- Anciens tests de doctrine réécrits.
+- Aucune nouvelle autonomie activée.
+- Baseline performance enregistrée.
+- Merge `main` + tag.
+
+### S3
+
+- Tiers, fenêtres, compensation et suspension opérationnels.
+- Tier 3 impossible sans deux signaux/fenêtre.
+- Merge `main` + tag.
+
+### S5
+
+- Impact business labellisé.
+- Dashboard et résumé exécutif.
+- README/SKILL honnêtes.
+- Merge `main` + tag.

@@ -1,0 +1,19 @@
+stateDiagram-v2
+  [*] --> Created
+  Created --> AwaitingMandate
+  AwaitingMandate --> Active: valid mandate
+  AwaitingMandate --> Denied: invalid mandate
+  Active --> BranchActive
+  BranchActive --> BranchSuspended: scope/tier/budget/batch
+  BranchActive --> BranchCompleted: goal reached
+  BranchSuspended --> BranchActive: operator decision
+  BranchSuspended --> BranchDenied: operator deny
+  Active --> IntegrityError: WAL/ledger corruption
+  IntegrityError --> ReadOnly
+  Active --> Paused: operator pause
+  Paused --> Active: operator resume
+  Active --> Completed: mission end
+  Active --> Aborted: operator abort
+  Completed --> [*]
+  Aborted --> [*]
+  ReadOnly --> [*]

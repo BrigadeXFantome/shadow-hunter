@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import urlparse
 
+from scope_context import ScopeContext
+
 SAFE_PHASE_ACTIONS = frozenset({"PASSIVE", "SCAN"})
 
 
@@ -93,6 +95,7 @@ class RunContext:
         phase: Optional[int] = None,
         scope: Optional[Iterable[str]] = None,
         excluded: Optional[Iterable[str]] = None,
+        scope_context: Optional[Any] = None,
     ):
         self.target = str(target)
         self.out_dir = Path(out_dir)
@@ -103,7 +106,8 @@ class RunContext:
         self.phase = int(phase) if phase is not None else None
         self.scope = [str(item) for item in (scope or []) if str(item).strip()]
         self.excluded = [str(item) for item in (excluded or []) if str(item).strip()]
-        self._phase_cache: Dict[Tuple[int, str], PhaseAuthorization] = {}
+        self.scope_context = scope_context
+        self._phase_cache: Dict[Tuple[int, str, str], PhaseAuthorization] = {}
         self._action_cache: Dict[str, Any] = {}
         self._runtime: Dict[str, Any] = {}
 
@@ -120,6 +124,7 @@ class RunContext:
         phase: Optional[int] = None,
         scope: Optional[Iterable[str]] = None,
         excluded: Optional[Iterable[str]] = None,
+        scope_context: Optional[Any] = None,
     ) -> "RunContext":
         return cls(
             target,
@@ -131,6 +136,7 @@ class RunContext:
             phase=phase,
             scope=scope,
             excluded=excluded,
+            scope_context=scope_context,
         )
 
     def for_phase(
@@ -150,6 +156,7 @@ class RunContext:
             phase=phase,
             scope=self.scope,
             excluded=self.excluded,
+            scope_context=self.scope_context,
         )
         child._phase_cache = self._phase_cache
         child._action_cache = self._action_cache
@@ -175,10 +182,28 @@ class RunContext:
         self._phase_cache.clear()
         self._action_cache.clear()
 
+    def _scope_context(self) -> ScopeContext:
+        if isinstance(self.scope_context, ScopeContext):
+            return self.scope_context
+        if isinstance(self.scope_context, dict):
+            return ScopeContext.from_dict(self.scope_context)
+        gate_scope = getattr(self.gate, "scope_context", None)
+        if isinstance(gate_scope, ScopeContext):
+            return gate_scope
+        if isinstance(gate_scope, dict):
+            return ScopeContext.from_dict(gate_scope)
+        return ScopeContext.build(
+            self.target,
+            scope=self.scope or None,
+            excluded=self.excluded or None,
+            resolver=getattr(self.gate, "scope_resolver", None),
+        )
+
     def allows_host(self, target: Any = None) -> bool:
-        """Compatibility helper. Scope is human context, never a veto."""
-        del target
-        return True
+        try:
+            return self._scope_context().allows(target or self.target)
+        except Exception:
+            return False
 
     def authorize_phase(
         self,
@@ -192,13 +217,17 @@ class RunContext:
     ) -> PhaseAuthorization:
         action_name = str(action).strip().upper()
         phase_no = int(phase) if phase is not None else (self.phase or 0)
-        key = (phase_no, action_name)
+        label = label or f"Phase {phase_no or '?'}"
+        phase_target = target or self.base_url
+        key = (phase_no, action_name, str(phase_target or ""))
         cached = self._phase_cache.get(key)
         if cached is not None:
             return cached
 
-        label = label or f"Phase {phase_no or '?'}"
-        phase_target = target or self.base_url
+        if not self.allows_host(phase_target):
+            auth = PhaseAuthorization(False, reason="scope_denied")
+            self._phase_cache[key] = auth
+            return auth
         if self.gate is None:
             if self.safe_mode and action_name not in SAFE_PHASE_ACTIONS:
                 auth = PhaseAuthorization(False, skipped=True, reason="safe mode")
@@ -258,6 +287,10 @@ class RunContext:
         return decision
 
     def to_dict(self) -> Dict[str, Any]:
+        scope_context = self.scope_context
+        to_dict = getattr(scope_context, "to_dict", None)
+        if callable(to_dict):
+            scope_context = to_dict()
         return {
             "target": self.target,
             "out_dir": str(self.out_dir),
@@ -267,6 +300,7 @@ class RunContext:
             "safe_mode": self.safe_mode,
             "scope": list(self.scope),
             "excluded": list(self.excluded),
+            "scope_context": scope_context,
             "gate": self.gate is not None,
         }
 

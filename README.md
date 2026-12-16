@@ -2,6 +2,15 @@
 
 Autonomous bug-hunting harness — paste a URL, get a report. The default `assisted` mission asks for one plan approval before execution (`--approve-plan` for non-interactive runs, or `--autonomy full` to skip the plan gate). Uses OWASP Top 10 2021 as its vulnerability framework.
 
+> **Program status (2026-12-15):** Pentx is in the foundation-remediation phase for the **Pentx Autonomy** program. S0-1 (action journal), S0-2 (fail-closed approval ledger), S0-4 (fail-closed scope), S0-7 (quality/security CI) are merged and S0-3 (authenticated loopback approval API) is in review. Remaining legacy paths (evidence integrity/redaction, shell hygiene, gate cache) are scheduled in S0-5/S0-6/S0-8. The target doctrine — signed mandate, fail-closed scope, risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default — is documented in [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md) and will be fully implemented in sprints S0–S5. Do not use the current runtime on targets where these guarantees are required.
+
+## Documentation
+
+- [Vision and safety principles](agent/skills/pentx/docs/VISION.md)
+- [Architecture Decision Records](agent/skills/pentx/docs/adr/README.md)
+- [Operator plan and status (FR)](agent/skills/pentx/docs/plan/README.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+
 ## Usage
 
 ```bash
@@ -112,6 +121,8 @@ python3 lib/tool_manager.py auto                    # install missing tools
 | Extensions | oh-my-pi (orchestrator), pi-9router-ext (9router provider) | `agent/npm/` |
 | Local extensions | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
 | Built-in tools | read, bash, edit, write, grep, find, ls | pi runtime |
+
+Provider credentials are not stored in the repository. `agent/models.json` contains a placeholder; put any local override in untracked `agent/models.local.json` or provide `PENTX_9ROUTER_API_KEY` in the environment.
 
 ### pentx skill structure
 
@@ -251,7 +262,7 @@ This is configured in `agent/AGENTS.md`.
 └── README.md                # this file
 ```
 
-Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/sessions/`, `agent/tmp/`, `agent/npm/node_modules/`, `__pycache__/`, `*.pyc`.
+Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.local.json`, `agent/sessions/`, `agent/tmp/`, `agent/npm/node_modules/`, `__pycache__/`, `*.pyc`.
 
 ---
 

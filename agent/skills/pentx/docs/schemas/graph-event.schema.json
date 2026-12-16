@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pentx.local/schemas/graph-event.schema.json",
+  "title": "Pentx Graph Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "graph_version",
+    "mission_id",
+    "type",
+    "payload",
+    "timestamp",
+    "actor",
+    "prev_hash",
+    "hash"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0"},
+    "event_id": {"type": "string", "minLength": 1},
+    "graph_version": {"type": "integer", "minimum": 0},
+    "mission_id": {"type": "string", "minLength": 1},
+    "type": {
+      "type": "string",
+      "enum": [
+        "node_upserted",
+        "node_invalidated",
+        "edge_upserted",
+        "edge_invalidated",
+        "confidence_updated",
+        "evidence_linked",
+        "fact_superseded",
+        "budget_signal",
+        "policy_changed"
+      ]
+    },
+    "payload": {"type": "object"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "actor": {"type": "string", "minLength": 1},
+    "prev_hash": {"type": "string", "pattern": "^(sha256:|genesis$)"},
+    "hash": {"type": "string", "pattern": "^sha256:"}
+  }
+}

@@ -1,0 +1,17 @@
+flowchart LR
+  CLI[CLI / Dashboard] --> MC[Mission Controller]
+  MC --> MV[Mandate Verifier]
+  MC --> SR[Scope Resolver]
+  MC --> RB[Risk Budget]
+  MC --> GATE[Gate]
+  GATE --> EX[Action Executor]
+  EX --> J[Action Journal WAL]
+  EX --> EV[Evidence Store]
+  EX --> GR[Asset Graph]
+  GR --> CE[Dynamic Cost Engine]
+  CE --> PL[Planner]
+  PL --> MC
+  GR --> RP[Report Generator]
+  EV --> RP
+  J --> REC[Recovery / Replay]
+  REC --> GR

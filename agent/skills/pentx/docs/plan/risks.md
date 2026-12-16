@@ -1,0 +1,29 @@
+# Registre des risques
+
+Échelle : impact `faible/moyen/élevé/critique`, probabilité
+`faible/moyenne/élevée`. Chaque risque a un déclencheur observable et une
+mitigation testable.
+
+| ID | Risque | Impact | Prob. | Mitigation | Déclencheur |
+|---|---|---|---|---|---|
+| R-01 | Les anciens tests encodent la doctrine opposée et masquent une régression | Élevé | Élevée | Branche `test/refactor-doctrine`; nouveaux tests d'invariants avant adaptation; revue dédiée | Un test de scope/approbation passe avec l'ancien comportement |
+| R-02 | Le scope enforcement casse des missions légitimes | Moyen | Moyenne | Erreurs explicites; note de migration; roots explicites; pas de warn-only | Refus inattendu d'une cible autorisée |
+| R-03 | L'auth API casse les clients existants | Moyen | Élevée | `pentx auth init`; token `~/.pentx/token` 0600; mise à jour CLI/dashboard; message actionnable | 401 au premier lancement |
+| R-04 | Suppression de `shell=True` casse des wrappers | Moyen | Moyenne | Tests par outil; arguments en liste; fallback explicite | Commande outil échoue après refactor |
+| R-05 | Attestation ephemeral spoofée | Critique | Faible | Deux signaux; binding au nonce; TTL; audit; label visible | Un seul signal suffit à autoriser Tier 3 |
+| R-06 | Compensation échoue et laisse l'état modifié | Élevé | Moyenne | Vérification post-compensation; notification; statut `Compensation-Failed`; arrêt de branche | La vérification de compensation échoue |
+| R-07 | Coût dynamique trop lent sur Termux | Élevé | Moyenne | Cache borné; lazy eval; fallback greedy loggé; benchmark ARM | p95 > 1 000 ms |
+| R-08 | Dérive documentaire entre ADR, design et code | Moyen | Moyenne | ADR + PR template; `status.md`; revue docs; tests de conformité | Une PR change un comportement sans ADR/design |
+| R-09 | Perte de clé de mandat | Élevé | Faible | Runbook; sauvegarde opérateur; pas de régénération silencieuse | `mandate.key` absent/illisible |
+| R-10 | Fuite de token API dans les logs | Critique | Faible | Jamais de token en clair; relection; tests de logs | Pattern token détecté dans un log |
+| R-11 | Croissance non bornée du journal/graphe | Moyen | Moyenne | Rotation par mission; snapshots; rétention; compaction | Taille de session au-delà du seuil |
+| R-12 | Benchmark synthétique non représentatif | Moyen | Moyenne | Scénarios variés; traces réelles; mesure Termux | Optimisation CI sans gain réel |
+| R-13 | Mode dégradé contourne une garantie | Critique | Faible | Tests d'invariants en mode dégradé; revue sécurité | Un contrôle de sûreté est sauté en `degraded` |
+| R-14 | Pression pour auto-approuver les batchs destructifs | Élevé | Moyenne | Blast radius explicite; batchs groupés; décisions journalisées; pas d'auto-approbation agent | Taux d'approbation anormalement élevé |
+| R-15 | Dépendance à un service externe pour l'impact business | Moyen | Faible | Local-first; opt-in explicite; aucune donnée cible par défaut | Appel réseau non demandé |
+
+## Suivi
+
+- Revue des risques à chaque début de sprint.
+- Un risque critique non mitigé bloque le merge vers `main`.
+- Les risques fermés sont conservés avec la date et la preuve de mitigation.

@@ -9,6 +9,17 @@ import findings_schema as schema
 
 
 class FindingsSchemaTests(unittest.TestCase):
+    def _artifact(self):
+        return schema.make_evidence_artifact(
+            "HTTP/1.1 200 OK\nSQL syntax error",
+            tool="sqlmap",
+            tool_version="1.7.2",
+            command="sqlmap -u https://example.com/?id=1 --batch",
+            target="https://example.com/?id=1",
+            mission_id="m-1",
+            action_id="a-1",
+        )
+
     def _v1_finding(self, **overrides):
         finding = {
             "key": "example.com:443:sqli:Error-based SQLi",
@@ -26,6 +37,7 @@ class FindingsSchemaTests(unittest.TestCase):
             "poc_request": "GET /?id='",
             "poc_response": "SQL syntax error",
             "timestamp": "2026-01-01T00:00:00Z",
+            "evidence_artifact": self._artifact(),
         }
         finding.update(overrides)
         return finding

@@ -1,0 +1,19 @@
+flowchart TD
+  A[Candidate action] --> B{Mandate valid?}
+  B -- no --> DENY[Deny: mandate_invalid]
+  B -- yes --> C{Scope resolved and allowed?}
+  C -- no --> DENY2[Deny: scope_denied]
+  C -- yes --> D{Tier authorized?}
+  D -- no --> SUSPEND[Suspend / request authorization]
+  D -- yes --> E{Confidence >= min?}
+  E -- no --> DISAMB[Choose disambiguation]
+  E -- yes --> F{Budget reservation?}
+  F -- no --> SUSPEND2[Suspend: budget_exceeded]
+  F -- yes --> G{Cache valid?}
+  G -- no --> H[Evaluate policy]
+  G -- yes --> H
+  H --> I{Allow?}
+  I -- no --> DENY3[Deny with reason]
+  I -- yes --> J[Journal decision]
+  J --> K[Execute or simulate]
+  K --> L[Journal settlement]

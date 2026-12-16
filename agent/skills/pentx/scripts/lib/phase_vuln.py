@@ -15,17 +15,16 @@ phase_vuln.py — Phase 3: Vulnerability Assessment + Proof-of-Concept Generatio
 
 import sys, re, json, ssl, socket, datetime, time
 from pathlib import Path
-from urllib.parse import urlparse, quote, urlencode
+from urllib.parse import urlparse, quote, urlencode, urljoin
 try:
     from bs4 import BeautifulSoup
 except ImportError:
     BeautifulSoup = None
-from pentx_common import run_cmd, FindingsStore, http_request
+from pentx_common import run_cmd, command_available, FindingsStore, http_request
 from run_context import ensure_context
 
 def have(t):
-    out,_,_ = run_cmd(f"command -v {t}")
-    return bool(out.strip())
+    return command_available(t)
 
 def _get(d):
     d = Path(d); d.mkdir(parents=True, exist_ok=True); return d
@@ -47,11 +46,12 @@ def sqli_check(base_url, d, profile=None):
     threads = max(1, int(getattr(profile, "concurrency", 4) or 4))
     timeout = max(30, int(getattr(profile, "timeout", 60) or 60))
     delay = 1.0 / max(0.1, float(getattr(profile, "rate_limit", 5.0) or 5.0))
-    cmd = (
-        f"sqlmap -u '{base_url}' --batch --crawl=1 --level=2 --risk=1 "
-        f"--threads {threads} --delay {delay:.2f} --random-agent"
-    )
-    out,err,rc = run_cmd(cmd, timeout=timeout * 7)
+    cmd = [
+        "sqlmap", "-u", str(base_url), "--batch", "--crawl=1", "--level=2",
+        "--risk=1", "--threads", str(threads), "--delay", f"{delay:.2f}",
+        "--random-agent",
+    ]
+    out, err, rc = run_cmd(cmd, timeout=timeout * 7)
     log.write_text(out + "\n---STDERR---\n"+err)
     # parse
     inj_match = re.search(r'is vulnerable', out+err, re.I)

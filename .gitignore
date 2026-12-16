@@ -6,3 +6,4 @@ agent/npm/node_modules/
 **/*.pyc
 agent/auth.json
 agent/trust.json
+agent/models.local.json

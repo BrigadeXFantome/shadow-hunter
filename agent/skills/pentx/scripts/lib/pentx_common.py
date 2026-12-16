@@ -16,8 +16,9 @@ import contextlib
 import copy
 import subprocess
 import shlex
+import shutil
 from pathlib import Path
-from typing import Dict, List, Any, Iterable, Optional, Tuple
+from typing import Dict, List, Any, Iterable, Optional, Sequence, Tuple, Union
 from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -33,7 +34,7 @@ except ImportError:
 try:
     import fcntl
 except ImportError:
-    fcntl = None
+    fcntl = None  # type: ignore[assignment]
 
 # ──────────────────────────────────────────────────────────────────────
 # Findings store (JSONL v2 + in-memory dedup + atomic persistence)
@@ -54,6 +55,36 @@ PHASE_CONTEXT = {
     4: (1, 2, 3, 4),
     5: (1, 2, 3, 4, 5),
 }
+
+
+def redact_text(
+    text: Any,
+    extra_patterns: Optional[Any] = None,
+) -> str:
+    return findings_schema.redact_text(text, extra_patterns=extra_patterns)
+
+
+def redact_data(
+    value: Any,
+    extra_patterns: Optional[Any] = None,
+) -> Any:
+    return findings_schema.redact_data(value, extra_patterns=extra_patterns)
+
+
+def find_secret_patterns(
+    text: Any,
+    extra_patterns: Optional[Any] = None,
+) -> List[str]:
+    return findings_schema.find_secret_patterns(text, extra_patterns=extra_patterns)
+
+
+def make_evidence_artifact(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    return findings_schema.make_evidence_artifact(*args, **kwargs)
+
+
+create_evidence_artifact = make_evidence_artifact
+EvidenceArtifactError = findings_schema.EvidenceArtifactError
+SecretRedactionError = findings_schema.SecretRedactionError
 
 
 def _snapshot_host(value: Any) -> Optional[str]:
@@ -79,14 +110,21 @@ def _snapshot_in_scope(finding: Dict[str, Any], target_host: Optional[str]) -> b
 
 
 class FindingsStore:
-    def __init__(self, out_dir: Path):
+    def __init__(self, out_dir: Path, *, redaction_patterns: Optional[Any] = None):
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.out_dir / "findings.jsonl"
         self.lock_path = self.out_dir / ".findings.jsonl.lock"
+        self.evidence_dir = self.out_dir / "evidence"
+        self.redaction_patterns = redaction_patterns
         self._by_key: Dict[str, Dict] = {}
         self._lock = threading.RLock()
         self._load()
+
+    def _patterns(self, extra_patterns: Optional[Any] = None) -> Optional[Any]:
+        if extra_patterns is not None:
+            return extra_patterns
+        return self.redaction_patterns
 
     def _load(self):
         if not self.path.exists():
@@ -96,14 +134,19 @@ class FindingsStore:
             if not line:
                 continue
             try:
-                finding = findings_schema.migrate_finding(json.loads(line))
+                finding = self._prepare_finding(json.loads(line))
             except Exception:
                 continue
             key = finding.get("key")
             if not key:
                 continue
             if key in self._by_key:
-                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+                self._by_key[key] = findings_schema.merge_findings(
+                    self._by_key[key],
+                    finding,
+                    base_dir=self.out_dir,
+                    extra_patterns=self.redaction_patterns,
+                )
             else:
                 self._by_key[key] = finding
 
@@ -129,14 +172,19 @@ class FindingsStore:
             if not line.strip():
                 continue
             try:
-                finding = findings_schema.migrate_finding(json.loads(line))
+                finding = self._prepare_finding(json.loads(line))
             except Exception:
                 continue
             key = finding.get("key")
             if not key:
                 continue
             if key in self._by_key:
-                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+                self._by_key[key] = findings_schema.merge_findings(
+                    self._by_key[key],
+                    finding,
+                    base_dir=self.out_dir,
+                    extra_patterns=self.redaction_patterns,
+                )
             else:
                 self._by_key[key] = finding
 
@@ -145,11 +193,20 @@ class FindingsStore:
             f".{self.path.name}.tmp.{os.getpid()}.{threading.get_ident()}"
         )
         try:
-            with temp_path.open("w") as handle:
+            fd = os.open(
+                temp_path,
+                os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                0o600,
+            )
+            with os.fdopen(fd, "w") as handle:
                 for finding in records:
                     handle.write(json.dumps(finding, sort_keys=True, default=str) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
+            try:
+                os.chmod(temp_path, 0o600)
+            except OSError:
+                pass
             os.replace(temp_path, self.path)
         finally:
             if temp_path.exists():
@@ -165,8 +222,111 @@ class FindingsStore:
                 for key, fields in (overrides or {}).items():
                     if key in self._by_key:
                         self._by_key[key].update(fields)
-                records = sorted(self._by_key.values(), key=lambda f: str(f.get("key", "")))
+                records = []
+                for key in sorted(self._by_key):
+                    try:
+                        prepared = self._prepare_finding(self._by_key[key])
+                    except Exception:
+                        prepared = findings_schema.redact_finding(
+                            self._by_key[key],
+                            extra_patterns=self.redaction_patterns,
+                        )
+                    self._by_key[key] = prepared
+                    records.append(prepared)
                 self._atomic_write(records)
+
+    def _store_artifact(self, artifact: Dict[str, Any]) -> Dict[str, Any]:
+        raw = findings_schema.artifact_raw_content(artifact)
+        if raw is None:
+            return artifact
+        digest = findings_schema.sha256_hex(raw)
+        self.evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            os.chmod(self.evidence_dir, 0o700)
+        except OSError:
+            pass
+        target = self.evidence_dir / f"{digest}.txt"
+        if target.exists():
+            try:
+                existing = target.read_bytes()
+            except OSError as exc:
+                raise findings_schema.EvidenceArtifactError(
+                    "stored evidence artifact cannot be read"
+                ) from exc
+            if findings_schema.sha256_hex(existing) != digest:
+                raise findings_schema.EvidenceArtifactError(
+                    "content-addressed evidence artifact integrity failure"
+                )
+            try:
+                os.chmod(target, 0o600)
+            except OSError:
+                pass
+        else:
+            temp_path = target.with_name(
+                f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}"
+            )
+            try:
+                fd = os.open(
+                    temp_path,
+                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                    0o600,
+                )
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(raw)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                try:
+                    os.chmod(temp_path, 0o600)
+                except OSError:
+                    pass
+                os.replace(temp_path, target)
+            finally:
+                if temp_path.exists():
+                    try:
+                        temp_path.unlink()
+                    except OSError:
+                        pass
+        clean = findings_schema.strip_artifact_raw(artifact)
+        checksum = (
+            clean.get("artifact_sha256")
+            or clean.get("sha256")
+            or clean.get("hash")
+            or digest
+        )
+        clean["artifact_sha256"] = checksum
+        clean["artifact_path"] = f"evidence/{digest}.txt"
+        return clean
+
+    def _prepare_finding(
+        self,
+        finding: Dict[str, Any],
+        extra_patterns: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        patterns = self._patterns(extra_patterns)
+        migrated = findings_schema.migrate_finding(
+            copy.deepcopy(finding),
+            base_dir=self.out_dir,
+            extra_patterns=patterns,
+        )
+        field, artifact = findings_schema.locate_evidence_artifact(migrated)
+        if field and artifact is not None and findings_schema.artifact_raw_content(artifact) is not None:
+            probe = {
+                key: copy.deepcopy(value)
+                for key, value in artifact.items()
+                if key not in ("artifact_path", "path")
+            }
+            if findings_schema.evidence_artifact_valid(
+                probe, migrated, base_dir=self.out_dir
+            ):
+                migrated[field] = self._store_artifact(artifact)
+            else:
+                migrated[field] = findings_schema.strip_artifact_raw(artifact)
+            migrated = findings_schema.migrate_finding(
+                migrated,
+                base_dir=self.out_dir,
+                extra_patterns=patterns,
+            )
+        return migrated
 
     @staticmethod
     def make_key(host: str, port: int, category: str, name: str) -> str:
@@ -175,23 +335,103 @@ class FindingsStore:
     def add(self, host: str, port: int, category: str, name: str,
             severity: str, status: str, evidence: Dict[str, Any],
             description: str = "", remediation: str = "", cvss: float = 0.0,
-            references: List[str] = None, poc_request: str = "", poc_response: str = "",
+            references: Optional[List[str]] = None, poc_request: str = "", poc_response: str = "",
             *, risk: Any = None, confidence: Optional[float] = None,
             capability: str = "", effects: Optional[List[str]] = None,
-            source_action: str = "") -> str:
+            source_action: str = "",
+            evidence_artifact: Optional[Dict[str, Any]] = None,
+            artifact: Optional[Dict[str, Any]] = None,
+            mission_id: str = "", action_id: str = "", mission_action_id: str = "",
+            tool: str = "", tool_version: Any = "", command: Any = None,
+            target: str = "", artifact_path: str = "", timestamp: Optional[str] = None,
+            simulated: bool = False, placeholder: bool = False,
+            business_impact: Any = None,
+            redaction_patterns: Optional[Any] = None) -> str:
         key = self.make_key(host, port, category, name)
+        patterns = self._patterns(redaction_patterns)
         inferred_capability = capability or findings_schema.infer_capability(category, name)
+        status_value = status
+        if simulated and status_value in (
+            findings_schema.CONFIRMED,
+            findings_schema.EXECUTED,
+        ):
+            status_value = findings_schema.SIMULATED
+        if placeholder and status_value == findings_schema.CONFIRMED:
+            status_value = findings_schema.SUSPECTED
         try:
             confidence_value = (
                 float(confidence)
                 if confidence is not None
-                else float(findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1))
+                else float(findings_schema.CONFIDENCE_BY_STATUS.get(status_value, 0.1))
             )
         except (TypeError, ValueError):
-            confidence_value = float(findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1))
+            confidence_value = float(findings_schema.CONFIDENCE_BY_STATUS.get(status_value, 0.1))
         if hasattr(risk, "to_dict"):
             risk = risk.to_dict()
-        finding = {
+        safe_poc_request = findings_schema.redact_text(
+            poc_request or "", extra_patterns=patterns
+        )
+        safe_poc_response = findings_schema.redact_text(
+            poc_response or "", extra_patterns=patterns
+        )[:50000]
+        selected_artifact = (
+            evidence_artifact if evidence_artifact is not None else artifact
+        )
+        if isinstance(selected_artifact, dict):
+            selected_artifact = copy.deepcopy(selected_artifact)
+            defaults = {
+                "mission_id": mission_id,
+                "action_id": action_id,
+                "mission_action_id": mission_action_id,
+                "tool": tool,
+                "tool_version": tool_version,
+                "command": command,
+                "target": target,
+                "artifact_path": artifact_path,
+                "timestamp": timestamp,
+            }
+            for field_name, value in defaults.items():
+                if value not in (None, "") and not selected_artifact.get(field_name):
+                    selected_artifact[field_name] = value
+            if simulated:
+                selected_artifact["simulated"] = True
+            if placeholder:
+                selected_artifact["placeholder"] = True
+        elif (
+            selected_artifact is None
+            and status_value == findings_schema.CONFIRMED
+            and tool
+            and tool_version not in (None, "")
+            and command
+            and target
+        ):
+            raw_parts: List[str] = []
+            if safe_poc_request:
+                raw_parts.append(safe_poc_request)
+            if safe_poc_response:
+                raw_parts.append(safe_poc_response)
+            if not raw_parts and evidence:
+                raw_parts.append(json.dumps(evidence, sort_keys=True, default=str))
+            raw_content = "\n\n".join(raw_parts)
+            if raw_content:
+                selected_artifact = findings_schema.make_evidence_artifact(
+                    raw_content,
+                    tool=tool,
+                    tool_version=tool_version,
+                    command=command,
+                    target=target,
+                    mission_id=mission_id,
+                    action_id=action_id,
+                    mission_action_id=mission_action_id,
+                    timestamp=timestamp,
+                    extra_patterns=patterns,
+                    artifact_path=artifact_path or None,
+                )
+                if simulated:
+                    selected_artifact["simulated"] = True
+                if placeholder:
+                    selected_artifact["placeholder"] = True
+        finding: Dict[str, Any] = {
             "schema_version": findings_schema.SCHEMA_VERSION,
             "key": key,
             "host": host,
@@ -199,7 +439,7 @@ class FindingsStore:
             "category": category,
             "name": name,
             "severity": severity,
-            "status": status,
+            "status": status_value,
             "confidence": confidence_value,
             "capability": inferred_capability,
             "effects": (
@@ -212,17 +452,35 @@ class FindingsStore:
             "remediation": remediation,
             "cvss": cvss,
             "references": references or [],
-            "poc_request": poc_request or "",
-            "poc_response": (poc_response or "")[:50000],
+            "poc_request": safe_poc_request,
+            "poc_response": safe_poc_response,
             "risk": risk if isinstance(risk, dict) else None,
             "source_action": source_action or "",
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        if selected_artifact is not None:
+            finding["evidence_artifact"] = selected_artifact
+        if simulated:
+            finding["simulated"] = True
+        if placeholder:
+            finding["placeholder"] = True
+        if mission_id:
+            finding["mission_id"] = mission_id
+        if action_id:
+            finding["action_id"] = action_id
+        if business_impact is not None:
+            finding["business_impact"] = copy.deepcopy(business_impact)
+        prepared = self._prepare_finding(finding, extra_patterns=patterns)
         with self._lock:
             if key in self._by_key:
-                self._by_key[key] = findings_schema.merge_findings(self._by_key[key], finding)
+                self._by_key[key] = findings_schema.merge_findings(
+                    self._by_key[key],
+                    prepared,
+                    base_dir=self.out_dir,
+                    extra_patterns=patterns,
+                )
             else:
-                self._by_key[key] = findings_schema.migrate_finding(finding)
+                self._by_key[key] = prepared
             self._save()
         return key
 
@@ -239,19 +497,52 @@ class FindingsStore:
     def set_status(self, key: str, status: str):
         with self._lock:
             if key in self._by_key:
-                confidence = findings_schema.CONFIDENCE_BY_STATUS.get(status, 0.1)
-                self._by_key[key]["status"] = status
-                self._by_key[key]["confidence"] = confidence
-                self._save({key: {"status": status, "confidence": confidence}})
+                finding = self._by_key[key]
+                normalized_status = findings_schema.normalize_status(
+                    status,
+                    finding,
+                    base_dir=self.out_dir,
+                )
+                confidence = float(
+                    findings_schema.CONFIDENCE_BY_STATUS.get(normalized_status, 0.1)
+                )
+                finding["status"] = normalized_status
+                finding["confidence"] = confidence
+                self._save({
+                    key: {"status": normalized_status, "confidence": confidence},
+                })
 
     def set_poc(self, key: str, req: str, resp: str):
         with self._lock:
             if key in self._by_key:
-                safe_request = req or ""
-                safe_response = (resp or "")[:50000]
-                self._by_key[key]["poc_request"] = safe_request
-                self._by_key[key]["poc_response"] = safe_response
-                self._save({key: {"poc_request": safe_request, "poc_response": safe_response}})
+                patterns = self._patterns()
+                safe_request, request_patterns = findings_schema.redact_text_with_metadata(
+                    req or "", extra_patterns=patterns
+                )
+                safe_response, response_patterns = findings_schema.redact_text_with_metadata(
+                    resp or "", extra_patterns=patterns
+                )
+                safe_response = safe_response[:50000]
+                applied_patterns = sorted(set(request_patterns + response_patterns))
+                fields: Dict[str, Any] = {
+                    "poc_request": safe_request,
+                    "poc_response": safe_response,
+                }
+                if applied_patterns:
+                    existing = self._by_key[key].get("redaction")
+                    existing_patterns: List[str] = []
+                    if isinstance(existing, dict) and isinstance(
+                        existing.get("patterns"), list
+                    ):
+                        existing_patterns = [
+                            str(item) for item in existing["patterns"]
+                        ]
+                    fields["redaction"] = {
+                        "applied": True,
+                        "patterns": sorted(set(existing_patterns + applied_patterns)),
+                    }
+                self._by_key[key].update(fields)
+                self._save({key: fields})
 
     def set_risk(self, key: str, risk: Any) -> bool:
         with self._lock:
@@ -320,20 +611,33 @@ class FindingsStore:
         for directory in dirs:
             base = Path(directory)
             path = base / "findings.jsonl" if base.is_dir() else base
+            base_dir = base if base.is_dir() else base.parent
             if not path.exists():
                 continue
             for line in path.read_text(errors="replace").splitlines():
                 if not line.strip():
                     continue
                 try:
-                    finding = findings_schema.migrate_finding(json.loads(line))
+                    finding = findings_schema.migrate_finding(
+                        json.loads(line),
+                        base_dir=base_dir,
+                    )
                 except Exception:
                     continue
+                artifact_field, artifact = findings_schema.locate_evidence_artifact(finding)
+                if artifact_field and isinstance(artifact, dict):
+                    for path_key in ("artifact_path", "path"):
+                        value = artifact.get(path_key)
+                        if isinstance(value, str) and value and not Path(value).is_absolute():
+                            artifact[path_key] = str((base_dir / value).resolve())
+                    finding[artifact_field] = artifact
                 key = finding.get("key")
                 if not key:
                     continue
                 if key in merged:
-                    merged[key] = findings_schema.merge_findings(merged[key], finding)
+                    merged[key] = findings_schema.merge_findings(
+                        merged[key], finding, base_dir=base_dir
+                    )
                 else:
                     merged[key] = finding
         return [merged[key] for key in sorted(merged)]
@@ -416,7 +720,7 @@ class FindingsStore:
                 if not isinstance(finding, dict):
                     continue
                 try:
-                    normalized = findings_schema.migrate_finding(dict(finding))
+                    normalized = self._prepare_finding(dict(finding))
                 except Exception:
                     continue
                 key = normalized.get("key")
@@ -426,7 +730,11 @@ class FindingsStore:
                 if existing is None:
                     self._by_key[key] = normalized
                 else:
-                    self._by_key[key] = findings_schema.merge_findings(existing, normalized)
+                    self._by_key[key] = findings_schema.merge_findings(
+                        existing,
+                        normalized,
+                        base_dir=self.out_dir,
+                    )
                 imported += 1
             if imported:
                 self._save()
@@ -436,7 +744,9 @@ class FindingsStore:
         errors: List[str] = []
         with self._lock:
             for key, finding in self._by_key.items():
-                for error in findings_schema.validate_finding(finding):
+                for error in findings_schema.validate_finding(
+                    finding, base_dir=self.out_dir
+                ):
                     errors.append(f"{key}: {error}")
         return errors
 
@@ -544,15 +854,17 @@ DEFAULT_HEADERS = {
     "Connection": "close",
 }
 
-def http_request(method: str, url: str, headers: Dict = None,
-                 data: str = None, timeout: int = 15, verify_ssl: bool = False,
+def http_request(method: str, url: str, headers: Optional[Dict] = None,
+                 data: Optional[str] = None, timeout: int = 15,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
     """
     Returns (raw_request, raw_response, status_code).
     Uses python-requests if available, else falls back to raw socket (basic).
+    TLS certificates are always verified; add a private CA to the trust store
+    for targets that use self-signed certificates.
     """
     if not REQUESTS_AVAILABLE:
-        return _http_raw(method, url, headers, data, timeout, verify_ssl)
+        return _http_raw(method, url, headers, data, timeout)
 
     hdrs = DEFAULT_HEADERS.copy()
     if headers:
@@ -580,7 +892,7 @@ def http_request(method: str, url: str, headers: Dict = None,
     try:
         _http_pace()
         resp = requests.request(method, url, headers=hdrs, data=data,
-                                timeout=effective_timeout, verify=verify_ssl,
+                                timeout=effective_timeout, verify=True,
                                 allow_redirects=allow_redirects)
         latency_ms = (time.monotonic() - started) * 1000.0
         raw_resp = f"HTTP/1.1 {resp.status_code} {resp.reason}\r\n"
@@ -606,8 +918,8 @@ def http_request(method: str, url: str, headers: Dict = None,
         return raw_req, f"ERROR: {e}", 0
 
 
-def _http_raw(method: str, url: str, headers: Dict, data: str,
-              timeout: int, verify_ssl: bool) -> Tuple[str, str, int]:
+def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str],
+              timeout: int) -> Tuple[str, str, int]:
     """Minimal raw socket HTTP for when requests is unavailable."""
     parsed = urlparse(url)
     host = parsed.hostname
@@ -634,9 +946,6 @@ def _http_raw(method: str, url: str, headers: Dict, data: str,
         sock = socket.create_connection((host, port), timeout=timeout)
         if parsed.scheme == "https":
             ctx = ssl.create_default_context()
-            if not verify_ssl:
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
             sock = ctx.wrap_socket(sock, server_hostname=host)
         sock.sendall(raw_req.encode())
         resp = b""
@@ -698,7 +1007,7 @@ DEFAULT_WORDLIST = [
     "actuator", "health", "metrics", "swagger", "api-docs", "graphql"
 ]
 
-def dir_brute(base_url: str, wordlist: List[str] = None, threads: int = 30,
+def dir_brute(base_url: str, wordlist: Optional[List[str]] = None, threads: int = 30,
               timeout: int = 10, recursive: bool = False) -> List[Dict]:
     """
     Returns list of dicts: {url, status, length, title}.
@@ -733,12 +1042,37 @@ def dir_brute(base_url: str, wordlist: List[str] = None, threads: int = 30,
 
 
 # ──────────────────────────────────────────────────────────────────────
-# Utility: run shell command with timeout, return (stdout, stderr, rc)
+# Utility: run command without a shell, return (stdout, stderr, rc)
 # ──────────────────────────────────────────────────────────────────────
 
-def run_cmd(cmd: str, timeout: int = 120, cwd: Path = None) -> Tuple[str, str, int]:
+def which_tool(tool: Any) -> Optional[str]:
+    if tool is None or not str(tool).strip():
+        return None
+    return shutil.which(str(tool))
+
+
+def command_available(tool: Any) -> bool:
+    return which_tool(tool) is not None
+
+
+def run_cmd(
+    cmd: Union[str, Sequence[Any]],
+    timeout: int = 120,
+    cwd: Optional[Union[str, Path]] = None,
+) -> Tuple[str, str, int]:
+    if isinstance(cmd, str):
+        try:
+            args = shlex.split(cmd)
+        except ValueError as exc:
+            return "", f"INVALID COMMAND: {exc}", 2
+    elif isinstance(cmd, (list, tuple)):
+        args = [str(part) for part in cmd]
+    else:
+        return "", "INVALID COMMAND: expected a string or argument list", 2
+    if not args:
+        return "", "INVALID COMMAND: empty command", 2
     try:
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
                               timeout=timeout, cwd=cwd)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:

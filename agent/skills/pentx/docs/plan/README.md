@@ -10,20 +10,19 @@ ici, en français.
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
 | Branche programme | `feat/pentx-autonomy` ; aucun code runtime modifié par la Phase 0 |
-| Sprint 0 — fondations de sûreté | En cours sur `feat/s0-fondations`, S0-7 en revue |
+| Sprint 0 — fondations de sûreté | Terminé sur `feat/s0-fondations` (S0-1 à S0-8 et S0-T mergées) ; PR de gate vers `feat/pentx-autonomy` en cours |
 | `main` | Baseline stable, non modifiée |
-| Runtime actuel | Ancienne doctrine : scope consultatif, approbations non bloquantes, API loopback non authentifiée |
+| Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations bloquant, API loopback authentifiée, preuves content-addressed ; refus hard-deny avant autorisation humaine et overrides legacy inopérants ; mandat signé, budget de risque et Tier 3 deux signaux encore à venir |
 
 **Important :** la documentation décrit la cible. Le code actuel n'est pas encore
 conforme. Les sprints S0 à S5 corrigent cet écart.
 
 ## Prochaines décisions à prendre
 
-1. Terminer S0-7 (CI/lint/type/security/coverage/CodeQL) sur `feat/s0-fondations`.
-2. Exécuter S0-1 (WAL), S0-4 (scope), S0-2 (ledger), S0-3 (API), S0-5
-   (preuves), S0-6 (hygiène), S0-8 (cache de gate).
-3. Valider le jalon S0 avant de fusionner `feat/pentx-autonomy` dans `main`.
-4. Ouvrir `test/refactor-doctrine` depuis `feat/s0-fondations` avant le gate S0.
+1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
+2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
+3. Démarrer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
+   attestation ephemeral, intégration gate/CLI).
 
 ## Derniers ADR
 

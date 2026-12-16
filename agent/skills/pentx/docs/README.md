@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Phase 0 — documentation bootstrap (pre-Sprint 0)**.
+Status: **Sprint 0 complete — S0 gate in progress (S0-1–S0-8 and S0-T merged).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -41,14 +41,15 @@ only by a new superseding ADR.
 
 ## Current program status
 
-- Phase 0: documentation bootstrap in review; no runtime behavior is changed by
-  this phase.
-- Sprint 0: ready to start after this documentation is merged into
-  `feat/pentx-autonomy`.
+- Phase 0: documentation bootstrap merged into `feat/pentx-autonomy` via PR #7.
+- Sprint 0: S0-1 through S0-8 and S0-T are merged on `feat/s0-fondations`; the
+  S0 gate merge into `feat/pentx-autonomy` and `main` is in progress.
 - `main` remains the stable baseline until the Sprint 0 gate.
-- The existing runtime still reflects the legacy doctrine (advisory scope,
-  non-blocking approval checks, unauthenticated loopback API). The ADRs and
-  sprint plans describe the corrective work.
+- The runtime now enforces fail-closed scope, blocking approval expiry/replay
+  and ledger integrity, authenticated loopback approval API, content-addressed
+  evidence, and hard-deny refusal before human authorization or legacy
+  overrides. Signed mandate, dynamic risk budget, two-signal Tier 3, and the
+  Co-Pilot default remain target work for Sprints 1–5.
 
 ## Who should read what
 

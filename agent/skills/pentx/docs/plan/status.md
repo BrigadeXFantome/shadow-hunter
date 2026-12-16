@@ -1,16 +1,30 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-15
+Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7 et S0-1 mergées ; S0-4 scope à démarrer).**
+**Sprint 0 — Fondations (S0-1 à S0-8 et S0-T mergées ; jalon S0 en cours de fusion vers `main`).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
-- Branche sprint : `feat/s0-fondations`.
+- Branche sprint : `feat/s0-fondations` (S0-T mergé via PR [#18](https://github.com/BrigadeXFantome/shadow-hunter/pull/18)).
 - Documentation : mergée dans la branche programme.
-- Runtime : journal d'actions hash-chaîné et vérification TLS ajoutés ; aucune
-  fonction d'autonomie activée.
+- Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
+  avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
+  révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate),
+  API d'approbation loopback authentifiée par token `~/.pentx/token` (`0600`,
+  `pentx auth init`) et preuves content-addressed (`0600`) avec statuts
+  explicites, redaction centralisée, échappement HTML et scan de rapport
+  fail-closed ; wrappers d'outils exécutés sans shell avec arguments en liste,
+  clé locale remplacée par un placeholder non versionné et flags incomplets
+  rejetés explicitement ; cache de décisions auto du gate borné et à TTL court,
+  clé cible normalisée/empreinte d'action/`policy_version`/epoch, invalidé sur
+  changement de politique, scope, mandat, graphe ou feedback, recalcul
+  fail-closed sur entrée corrompue ou cache indisponible ; gate durci selon
+  ADR-0001/0002/0004 : scope puis intégrité du ledger puis refus hard-deny
+  (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) avant toute autorisation humaine,
+  overrides manuels legacy sans effet, grant sans scope refusé, approbations
+  expirées ou rejouées bloquantes ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -40,10 +54,9 @@ Dernière mise à jour : 2026-12-15
 
 ## Prochaines actions
 
-1. Démarrer S0-4 (scope fail-closed, IDN/IPv6).
-2. Enchaîner S0-2 (ledger), S0-3 (API), S0-5 (preuves), S0-6 (hygiène), S0-8 (cache de gate).
-3. Préparer `test/refactor-doctrine` avant la porte S0.
-4. Mettre à jour ce fichier à chaque fin de tâche.
+1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
+2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
+3. Créer `feat/s1-scope-mandate` et démarrer S1-1 (module de mandat HMAC).
 
 ## Journal
 
@@ -65,3 +78,25 @@ Dernière mise à jour : 2026-12-15
 | 2026-12-15 | S0-1 : 237 tests verts, action_journal 99 %, mypy 34 fichiers, revue en cours |
 | 2026-12-15 | PR #10 (S0-1 → sprint) mergée ; CI verte (3.11–3.14, quality, CodeQL) |
 | 2026-12-15 | PR #11 (sprint → programme) ouverte pour S0-1 |
+| 2026-12-15 | S0-4 : scope fail-closed, IDNA, IPv6/CIDR, CNAME/CDN, DNS pinning, journalisation |
+| 2026-12-15 | S0-4 : 261 tests verts, scope_context 98 %, mypy 34 fichiers, bandit/coverage OK |
+| 2026-12-15 | PR #12 (S0-4 → sprint) ouverte |
+| 2026-12-15 | PR #12 (S0-4 → sprint) mergée ; S0-4 terminé |
+| 2026-12-15 | S0-2 : ledger fail-closed (TTL, consommation, révocation, hash-chain, mandat/empreinte) et gate/API/mission durcis |
+| 2026-12-15 | S0-2 : 280 tests verts, mypy 34 fichiers, bandit OK, safety 93,3 %, coverage 86,0 %, revue en cours |
+| 2026-12-15 | PR #13 (S0-2 → sprint) mergée ; S0-2 terminé |
+| 2026-12-15 | S0-3 : auth API Bearer token `~/.pentx/token` 0600, `pentx auth init`/`--rotate`, comparaison constante, tokens jamais loggés, bind loopback |
+| 2026-12-15 | S0-3 : 292 tests verts, mypy 34 fichiers, bandit OK, safety 93,3 %, coverage 86,1 %, revue en cours |
+| 2026-12-15 | PR #14 (S0-3 → sprint) mergée ; S0-3 terminé |
+| 2026-12-16 | S0-5 : artefacts content-addressed 0600, statuts explicites, downgrade `Suspected`, redaction persistée/rendue, HTML échappé, scan fail-closed, résumé exécutif avec impacts |
+| 2026-12-16 | S0-5 : 303 tests verts, mypy 34 fichiers, bandit OK, pip-audit sans vulnérabilité, safety 93,3 %, coverage 85,4 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #15 (S0-5 → sprint) mergée ; S0-5 terminé ; branche `feat/s0-6-security-hygiene` créée |
+| 2026-12-16 | S0-6 : `run_cmd` et wrappers sans shell, arguments en liste, `shutil.which`, clé API remplacée par placeholder, flags `--swarm`/`--obscura` rejetés explicitement |
+| 2026-12-16 | S0-6 : 315 tests verts, tests d'injection de commande, mypy 34 fichiers, bandit HIGH OK, safety 93,3 %, coverage 85,4 %, revue en cours |
+| 2026-12-16 | PR #16 (S0-6 → sprint) mergée ; S0-6 terminé ; branche `feat/s0-8-gate-cache` créée |
+| 2026-12-16 | S0-8 : cache de décisions auto par cible/action/`policy_version`/epoch, TTL borné, invalidation politique/scope/mandat/graphe/feedback, recalcul fail-closed sur cache corrompu ou indisponible |
+| 2026-12-16 | S0-8 : 335 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,3 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #17 (S0-8 → sprint) mergée ; S0-8 terminé ; branche `test/refactor-doctrine` créée |
+| 2026-12-16 | S0-T : tests d'invariants d'abord (hard-deny non autorisable, scope avant hard-deny, grant vide fail-closed, expiration bloquante), gate réordonné et anciens tests adaptés avec références ADR-0001/0002/0004 |
+| 2026-12-16 | S0-T : 338 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,4 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #18 (S0-T → sprint) mergée ; S0-T terminé ; Sprint 0 complet |

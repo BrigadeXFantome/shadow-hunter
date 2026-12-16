@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse, quote
 
-from pentx_common import run_cmd, FindingsStore, http_request, port_scan, dir_brute
+from pentx_common import run_cmd, command_available, FindingsStore, http_request, port_scan, dir_brute
 from run_context import ensure_context
 
 DEFAULT_PORT_RANGE = (
@@ -31,8 +31,7 @@ DEFAULT_PORT_RANGE = (
 )
 
 def have(tool):
-    out, _, _ = run_cmd(f"command -v {tool}")
-    return bool(out.strip())
+    return command_available(tool)
 
 def _get_out(d):
     d = Path(d)
@@ -49,10 +48,12 @@ def nmap_scan(host, port_range, d):
     if have("nmap"):
         # -O (OS detect) requires root; run without it for non-root
         _, stderr, rc = run_cmd(
-            f"nmap -sV -p {port_range} "
-            f"--script=vuln,auth,exploit,discovery,default "
-            f"-oX {xml_out} -oG {gnmp_out} {host} -T4 --open",
-            timeout=300)
+            ["nmap", "-sV", "-p", str(port_range),
+             "--script=vuln,auth,exploit,discovery,default",
+             "-oX", str(xml_out), "-oG", str(gnmp_out),
+             "-T4", "--open", "--", str(host)],
+            timeout=300,
+        )
         with console_out.open("w") as f:
             f.write(f"nmap stderr:\n{stderr}\n")
     else:
@@ -149,13 +150,14 @@ def ffuf_scan(base_url, d, store, profile=None):
                 "backup.zip","database","secret","internal","monitoring","pom.xml"
             ]))
         run_cmd(
-            f"ffuf -u {base_url}/FUZZ -w {wl} "
-            f"-mc 200,204,301,302,307,401,403,405,500 "
-            f"-t {threads} -rate {max(1, int(round(1.0 / wait)))} "
-            f"-o {results_path} -of json "
-            f"-H 'User-Agent: Pentx/1.0'",
+            ["ffuf", "-u", f"{base_url}/FUZZ", "-w", str(wl),
+             "-mc", "200,204,301,302,307,401,403,405,500",
+             "-t", str(threads), "-rate", str(max(1, int(round(1.0 / wait)))),
+             "-o", str(results_path), "-of", "json",
+             "-H", "User-Agent: Pentx/1.0"],
             timeout=180,
-            cwd=ffuf_dir)
+            cwd=ffuf_dir,
+        )
     else:
         # Python fallback
         found = dir_brute(
@@ -216,8 +218,11 @@ def nikto_scan(base_url, d, store):
     if not have("nikto"):
         nikto_out.write_text("[!] nikto not installed\n")
         return
-    run_cmd(f"nikto -h {base_url} -Tuning 1234567890abcde -output {nikto_out}",
-            timeout=240)
+    run_cmd(
+        ["nikto", "-h", str(base_url), "-Tuning", "1234567890abcde",
+         "-output", str(nikto_out)],
+        timeout=240,
+    )
     _parse_nikto(nikto_out, base_url, store)
 
 def _parse_nikto(path, base_url, store):
@@ -602,7 +607,11 @@ def internal_network_enum(store, d, host, base_url):
     
     # Use nmap scripts for internal network discovery if available
     if have("nmap"):
-        run_cmd(f"nmap -sn -PE -PO --host-timeout 60s {host} -oN {net_dir}/host-discovery.txt", timeout=60)
+        run_cmd(
+            ["nmap", "-sn", "-PE", "-PO", "--host-timeout", "60s",
+             "-oN", str(net_dir / "host-discovery.txt"), "--", str(host)],
+            timeout=60,
+        )
     
     # Discover SSRF-capable endpoints
     ssrf_params = ["url", "image_url", "redirect", "next", "return", "callback",

@@ -13,6 +13,9 @@ Offensive Mode Options:
   --offensive        Enable offensive methodology (auth bypass, privesc, etc.)
   --attacker-mindset Full attacker simulation across all phases
 
+Auth Options:
+  auth init [--rotate] Create or rotate the local approval API token (~/.pentx/token, 0600)
+
 Gate Options:
   --goal GOAL          Operational goal (default: RECON)
   --operator-cap LEVEL  Maximum profile level (default: Critical)
@@ -20,7 +23,7 @@ Gate Options:
   --autonomy LEVEL     assisted (default) or full
   --approve-plan       Approve the mission plan non-interactively
   --quick-approval     Allow per-action TTY approval for Critical actions
-  --override ACTION    Authorize a hard-deny action (repeatable)
+  --override ACTION    Legacy flag: hard-deny actions remain denied (ADR-0004)
   --session ID|last    Resume a durable session (or use --fresh for a new one)
   --list-sessions      List durable sessions and exit
   --safe-mode          Only PASSIVE/SCAN actions without human plan approval
@@ -33,7 +36,7 @@ Phases:
   5. Reporting                (HTML + Markdown + Executive Summary + Attack Surface)
 """
 
-import sys, os, json, subprocess, argparse
+import sys, argparse
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -42,7 +45,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 LIB_DIR = SCRIPT_DIR / "lib"
 sys.path.insert(0, str(LIB_DIR))
 
-from pentx_common import run_cmd
 from run_context import RunContext
 from session import SessionStore, format_sessions
 
@@ -66,7 +68,6 @@ def tools_check():
     
     status = check_pentx_tools()
     for tool, info in status.items():
-        out, _, _ = run_cmd(f"command -v {tool}", timeout=5)
         avail = "✅ AVAILABLE" if info["installed"] else "❌ MISSING"
         req = "[REQUIRED]" if info["required"] else "[optional]"
         print(f"  {tool:<14s} {avail} {req}")
@@ -422,7 +423,12 @@ def run_swarm_pipeline(target, out_dir="output", agents=4, rounds=3,
                 "severity": "dry_run",
             }
 
-    from swarm.orchestrator import run_swarm
+    try:
+        from swarm.orchestrator import run_swarm
+    except ImportError as exc:
+        raise RuntimeError(
+            "--swarm is unavailable: the swarm orchestrator is not installed"
+        ) from exc
     summary = run_swarm(
         target,
         out_dir=str(out),
@@ -469,8 +475,46 @@ def run_owscan(target, out_dir="output"):
         print(f"    [{f['severity']}] {f['name']}: {f['description'][:80]}")
     print(f"\n  Log: {result.get('output_file', 'N/A')}")
 
+def run_auth_cli(argv):
+    """Manage the local approval API token without ever printing it."""
+    from approval_api import ApprovalAuthError, init_token
+
+    parser = argparse.ArgumentParser(
+        prog="pentx auth",
+        description="Manage the local pentx approval API token",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    init_cmd = commands.add_parser(
+        "init",
+        help="create the approval API token at ~/.pentx/token (mode 0600)",
+    )
+    init_cmd.add_argument(
+        "--rotate",
+        action="store_true",
+        help="replace an existing token (invalidates old clients)",
+    )
+    init_cmd.add_argument("--token-file", default=None, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        path = init_token(args.token_file, rotate=args.rotate)
+    except (ApprovalAuthError, OSError) as exc:
+        print(f"pentx auth: {exc}", file=sys.stderr)
+        return 1
+    print(f"Approval API token ready at {path} (mode 0600)")
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Pentx VAPT orchestrator")
+    if len(sys.argv) > 1 and sys.argv[1] == "auth":
+        status = run_auth_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+
+    parser = argparse.ArgumentParser(
+        description="Pentx VAPT orchestrator",
+        epilog="Manage the approval API token: python3 pentx.py auth init [--rotate]",
+    )
     parser.add_argument("target", nargs='?', help="Target URL or host")
     parser.add_argument("output", nargs='?', default="output", help="Output directory")
     parser.add_argument("--phase", type=int, help="Run single phase (1-5) with the legacy pipeline")
@@ -519,7 +563,7 @@ def main():
     parser.add_argument("--attacker-mindset", action="store_true", help="Full attacker simulation across all phases")
     # ── Swarm mode ──
     parser.add_argument("--swarm", action="store_true",
-                        help="Run coordinated multi-agent swarm (authorized targets only)")
+                        help="Unavailable: swarm orchestrator module is not installed")
     parser.add_argument("--agents", type=int, default=4, help="Swarm: number of agents (default: 4)")
     parser.add_argument("--rounds", type=int, default=3, help="Swarm: max coordination rounds (default: 3)")
     parser.add_argument("--per-round-seconds", type=int, default=300,
@@ -541,12 +585,12 @@ def main():
     parser.add_argument("--operator-floor", default="Medium",
                         help="Minimum execution profile tier or numeric level (default: Medium)")
     parser.add_argument("--operator-scope", action="append", default=[],
-                        help="Authorized host or domain (repeatable; default: unrestricted)")
+                        help="Authorized host or domain (repeatable; default: exact target host)")
     parser.add_argument("--operator-expires", help="Grant expiry, e.g. 2h or 2026-12-31T23:59:59Z")
     parser.add_argument("--quick-approval", action="store_true",
                         help="Allow per-action TTY approval for Critical actions")
     parser.add_argument("--override", action="append", default=[],
-                        help="Authorize a hard-deny action (repeatable)")
+                        help="Legacy flag: hard-deny actions remain denied (ADR-0004)")
     parser.add_argument("--override-reason", help="Required justification for --override")
     parser.add_argument("--override-expires", help="Override expiry, e.g. 30m")
     parser.add_argument("--gate-policy", help="Path to gate_policy.json")
@@ -567,9 +611,19 @@ def main():
     parser.add_argument("--report", help="Regenerate report from output dir")
     parser.add_argument("--tools", nargs='+', help="Tool manager commands: status|install|list|auto")
     parser.add_argument("--owscan", help="Run owscan standalone")
-    parser.add_argument("--obscura", help="Run obscura fetch/render against a URL (if installed)")
+    parser.add_argument("--obscura", help="Unavailable: obscura wrapper is not installed")
     parser.add_argument("--timeout", type=int, default=300, help="Per-phase timeout")
     args = parser.parse_args()
+
+    if args.swarm:
+        parser.error(
+            "--swarm is unavailable: the swarm orchestrator module is not installed"
+        )
+
+    if args.obscura:
+        parser.error(
+            "--obscura is unavailable: the obscura wrapper is not installed"
+        )
 
     if args.check:
         tools_check()
@@ -589,16 +643,6 @@ def main():
 
     if args.owscan:
         run_owscan(args.owscan, args.output)
-        return
-
-    if args.obscura:
-        try:
-            from lib.obscura_wrapper import run_obscura_fetch
-        except ImportError:
-            sys.path.insert(0, str(LIB_DIR))
-            from obscura_wrapper import run_obscura_fetch
-        res = run_obscura_fetch(args.obscura, out_dir=args.output)
-        print(json.dumps(res, indent=2, default=str))
         return
 
     session_root = (

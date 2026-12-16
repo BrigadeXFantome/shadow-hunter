@@ -2,7 +2,7 @@
   "providers": {
     "9router": {
       "baseUrl": "http://localhost:20128/v1",
-      "apiKey": "9router-local",
+      "apiKey": "REPLACE_WITH_LOCAL_CONFIG",
       "api": "openai-completions",
       "models": [
         {

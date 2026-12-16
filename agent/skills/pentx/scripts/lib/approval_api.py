@@ -1,28 +1,38 @@
 #!/usr/bin/env python3
 """Loopback HTTP API for the pentx human approval journal.
 
-The API is intentionally unauthenticated and bound to loopback only: the
-operator sitting at the machine is the authority.  The journal is an audit
-trail, not a gate, so expiry, use counts or chain integrity cannot refuse a
-human decision.
+The API binds to loopback only and requires an operator bearer token stored at
+``~/.pentx/token`` with ``0600`` permissions for approval reads and mutations;
+the health endpoint remains public.  Decisions are written to the same
+fail-closed ledger the gate reads: malformed or tampered history is reported as
+an integrity error and terminal decisions cannot be rewritten.  Tokens are
+never logged, returned in errors, or accepted from URLs/environment variables.
 """
 
 from __future__ import annotations
 
 import argparse
+import hmac
 import ipaddress
 import json
+import os
+import secrets
+import socket
+import stat
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple, Union
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from approvals import (
     ApprovalConflict,
     ApprovalError,
+    ApprovalIntegrityError,
     ApprovalLedger,
     ApprovalNotFound,
 )
@@ -32,6 +42,141 @@ MAX_BODY_BYTES = 16 * 1024
 MAX_LIST_RESULTS = 200
 DEFAULT_PORT = 8765
 ALLOWED_DECISIONS = frozenset({"approve", "deny"})
+DEFAULT_TOKEN_DIR = ".pentx"
+DEFAULT_TOKEN_FILENAME = "token"
+TOKEN_PERMISSIONS = 0o600
+
+
+class ApprovalAuthError(ValueError):
+    """Raised when the local approval API token is missing or unsafe."""
+
+
+def default_token_path() -> Path:
+    return Path.home() / DEFAULT_TOKEN_DIR / DEFAULT_TOKEN_FILENAME
+
+
+def resolve_token_path(token_path: Optional[Union[str, Path]] = None) -> Path:
+    if token_path is None or str(token_path) == "":
+        return default_token_path()
+    return Path(token_path).expanduser()
+
+
+def load_token(token_path: Optional[Union[str, Path]] = None) -> str:
+    path = resolve_token_path(token_path)
+    try:
+        info = path.lstat()
+    except FileNotFoundError as exc:
+        raise ApprovalAuthError(
+            f"approval API token missing at {path}; run: pentx auth init"
+        ) from exc
+    except OSError as exc:
+        raise ApprovalAuthError(
+            f"cannot inspect approval API token at {path}: {exc.strerror or exc}; "
+            "run: pentx auth init"
+        ) from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        raise ApprovalAuthError(
+            f"approval API token at {path} must be a regular file; "
+            "run: pentx auth init --rotate"
+        )
+    mode = stat.S_IMODE(info.st_mode)
+    if mode != TOKEN_PERMISSIONS:
+        raise ApprovalAuthError(
+            f"approval API token at {path} must have permissions 0600 "
+            f"(found {mode:04o}); run: chmod 600 {path} or "
+            "pentx auth init --rotate"
+        )
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ApprovalAuthError(
+            f"cannot read approval API token at {path}; "
+            "run: pentx auth init --rotate"
+        ) from exc
+    token = raw.strip()
+    if not token or "\n" in token or "\r" in token:
+        raise ApprovalAuthError(
+            f"approval API token at {path} is empty or malformed; "
+            "run: pentx auth init --rotate"
+        )
+    return token
+
+
+def init_token(
+    token_path: Optional[Union[str, Path]] = None,
+    *,
+    rotate: bool = False,
+) -> Path:
+    path = resolve_token_path(token_path)
+    if path.exists() or path.is_symlink():
+        if not rotate:
+            raise ApprovalAuthError(
+                f"approval API token already exists at {path}; "
+                "run: pentx auth init --rotate"
+            )
+        try:
+            info = path.lstat()
+        except OSError as exc:
+            raise ApprovalAuthError(
+                f"cannot inspect approval API token at {path}: "
+                f"{exc.strerror or exc}"
+            ) from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise ApprovalAuthError(
+                f"approval API token path {path} is not a regular file; "
+                "remove it manually and run: pentx auth init"
+            )
+    parent = path.parent
+    try:
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if parent.is_symlink() or not parent.is_dir():
+            raise ApprovalAuthError(
+                f"approval API token directory {parent} is not a directory"
+            )
+        os.chmod(parent, 0o700)
+    except OSError as exc:
+        raise ApprovalAuthError(
+            f"cannot prepare approval API token directory {parent}: "
+            f"{exc.strerror or exc}"
+        ) from exc
+
+    token = secrets.token_urlsafe(32)
+    fd = -1
+    tmp_name: Optional[str] = None
+    try:
+        fd, tmp_name = tempfile.mkstemp(prefix=".token-", dir=str(parent))
+        os.fchmod(fd, TOKEN_PERMISSIONS)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(token + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = None
+        os.chmod(path, TOKEN_PERMISSIONS)
+        try:
+            dir_fd = os.open(str(parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    except OSError as exc:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+        raise ApprovalAuthError(
+            f"cannot write approval API token at {path}: {exc.strerror or exc}"
+        ) from exc
+    return path
 
 
 def is_loopback(host: str) -> bool:
@@ -44,6 +189,10 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+class _IPv6ThreadingHTTPServer(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 class ApprovalApiServer:
     def __init__(
         self,
@@ -54,6 +203,7 @@ class ApprovalApiServer:
         rate_limit_per_minute: int = 120,
         operator: str = "api-operator",
         source: str = "http",
+        token_path: Optional[Union[str, Path]] = None,
     ):
         self.ledger = ledger
         self.bind = str(bind or "127.0.0.1")
@@ -66,6 +216,8 @@ class ApprovalApiServer:
         self.rate_limit_per_minute = max(0, int(rate_limit_per_minute))
         self.operator = str(operator or "api-operator")
         self.source = str(source or "http")
+        self.token_path = resolve_token_path(token_path)
+        self._token: Optional[str] = None
         self._rate_lock = threading.Lock()
         self._rate_hits: Dict[str, deque] = {}
         self.httpd: Optional[ThreadingHTTPServer] = None
@@ -111,13 +263,27 @@ class ApprovalApiServer:
             sys_version = ""
             protocol_version = "HTTP/1.1"
 
-            def log_message(self, fmt: str, *args: Any) -> None:
+            def log_request(self, code: Any = "-", size: Any = "-") -> None:
+                method = getattr(self, "command", "") or ""
+                path = urlsplit(getattr(self, "path", "") or "").path
                 sys.stderr.write(
-                    "[approval-api] %s %s\n"
-                    % (self.address_string(), fmt % args)
+                    f"[approval-api] {self.address_string()} "
+                    f"{method} {path} {code}\n"
                 )
 
-            def _send(self, status: int, payload: Dict[str, Any]) -> None:
+            def log_message(self, fmt: str, *args: Any) -> None:
+                message = fmt % args
+                expected = api._token
+                if expected:
+                    message = message.replace(expected, "[REDACTED]")
+                sys.stderr.write(f"[approval-api] {message}\n")
+
+            def _send(
+                self,
+                status: int,
+                payload: Dict[str, Any],
+                headers: Optional[Dict[str, str]] = None,
+            ) -> None:
                 body = json.dumps(
                     payload, sort_keys=True, separators=(",", ":"), default=str
                 ).encode()
@@ -126,9 +292,45 @@ class ApprovalApiServer:
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Connection", "close")
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
                 self.close_connection = True
+
+            def _unauthorized(self) -> None:
+                self._send(
+                    401,
+                    {"error": "unauthorized"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+
+            def _require_auth(self) -> bool:
+                values = self.headers.get_all("Authorization") or []
+                if len(values) != 1:
+                    self._unauthorized()
+                    return False
+                parts = str(values[0]).strip().split(None, 1)
+                if len(parts) != 2 or parts[0].lower() != "bearer":
+                    self._unauthorized()
+                    return False
+                candidate = parts[1].strip()
+                try:
+                    expected = load_token(api.token_path)
+                except ApprovalAuthError:
+                    self._unauthorized()
+                    return False
+                api._token = expected
+                if not candidate:
+                    self._unauthorized()
+                    return False
+                if not hmac.compare_digest(
+                    candidate.encode("utf-8"),
+                    expected.encode("utf-8"),
+                ):
+                    self._unauthorized()
+                    return False
+                return True
 
             def _rate_limit(self) -> bool:
                 if api.allow_request(self.client_address[0]):
@@ -161,7 +363,9 @@ class ApprovalApiServer:
                 return payload
 
             def _send_error(self, exc: Exception) -> None:
-                if isinstance(exc, ApprovalNotFound):
+                if isinstance(exc, ApprovalIntegrityError):
+                    status = 500
+                elif isinstance(exc, ApprovalNotFound):
                     status = 404
                 elif isinstance(exc, ApprovalConflict):
                     status = 409
@@ -185,9 +389,11 @@ class ApprovalApiServer:
                             "status": "ok",
                             "service": "pentx-approval",
                             "version": "3",
-                            "auth": "none (loopback operator)",
+                            "auth": "bearer",
                         },
                     )
+                    return
+                if not self._require_auth():
                     return
                 try:
                     if path == "/v1/approvals":
@@ -230,6 +436,8 @@ class ApprovalApiServer:
 
             def do_POST(self) -> None:
                 if not self._rate_limit():
+                    return
+                if not self._require_auth():
                     return
                 parsed = urlsplit(self.path)
                 parts = [part for part in parsed.path.split("/") if part]
@@ -292,7 +500,13 @@ class ApprovalApiServer:
             raise RuntimeError("approval API server already started")
         if not is_loopback(self.bind):
             raise ValueError("approval API must bind to a loopback address")
-        httpd = ThreadingHTTPServer((self.bind, self.port), self._handler_class())
+        self._token = load_token(self.token_path)
+        server_cls = (
+            _IPv6ThreadingHTTPServer
+            if ":" in self.bind
+            else ThreadingHTTPServer
+        )
+        httpd = server_cls((self.bind, self.port), self._handler_class())
         httpd.daemon_threads = True
         self.httpd = httpd
         self._thread = threading.Thread(
@@ -315,6 +529,7 @@ class ApprovalApiServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
         self.httpd = None
+        self._token = None
         self._thread = None
 
 
@@ -341,6 +556,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("--operator", default="api-operator", help="decision actor name")
     parser.add_argument("--source", default="http", help="decision source label")
+    parser.add_argument(
+        "--token-file",
+        default=None,
+        help="approval token path (default: ~/.pentx/token)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -356,16 +576,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         rate_limit_per_minute=args.rate_limit,
         operator=args.operator,
         source=args.source,
+        token_path=args.token_file,
     )
     try:
         server.start()
+    except ApprovalAuthError as exc:
+        print(f"[approval-api] {exc}", file=sys.stderr)
+        return 1
     except OSError as exc:
         print(f"[approval-api] cannot bind {args.bind}:{args.port}: {exc}", file=sys.stderr)
         return 1
     print(f"[approval-api] listening on {server.url}", file=sys.stderr)
     print(f"[approval-api] ledger: {ledger.path}", file=sys.stderr)
     print(
-        "[approval-api] no transport auth: loopback operator only",
+        f"[approval-api] bearer token required (token file: {server.token_path})",
         file=sys.stderr,
     )
     try:

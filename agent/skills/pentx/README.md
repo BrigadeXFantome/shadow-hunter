@@ -19,9 +19,12 @@
 
 </div>
 
-> **Status: alpha / foundation remediation.** The current runtime is legacy: scope
-> is advisory, approval checks are not consistently blocking, and the loopback API
-> is unauthenticated. The target doctrine (signed mandate, fail-closed scope,
+> **Status: alpha / Sprint 0 gate.** Sprint 0 hardening is complete and being
+> merged to `main` under tag `pentx-autonomy-s0`. Fail-closed scope, blocking
+> approval checks, an authenticated loopback API, and content-addressed evidence
+> are implemented, but the signed mandate, risk
+> budget, two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting
+> are not yet complete. The target doctrine (signed mandate, fail-closed scope,
 > risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)
 > is specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do
 > not treat the claims below as already enforced. Start with
@@ -150,12 +153,22 @@ python3 approval_cli.py revoke <APPROVAL_ID> --reason "scope changed"
 ```
 
 The API binds to loopback only (`127.0.0.1` by default; `localhost` and `::1`
-are accepted) and has no transport auth: the operator at the machine is the
-authority. `--operator` sets the actor name. Endpoints: `GET /v1/health`,
+are accepted) and requires `Authorization: Bearer <token>` for approval reads
+and mutations. The token lives at `~/.pentx/token` with `0600` permissions;
+create or rotate it with:
+
+```bash
+python3 pentx.py auth init
+python3 pentx.py auth init --rotate
+```
+
+Never put the token in an environment variable, URL, or log. If it is missing,
+the CLI prints the exact `pentx auth init` command to run. `--operator` sets the
+actor name. Endpoints: `GET /v1/health` (public liveness),
 `GET /v1/approvals`, `GET /v1/approvals/{id}`,
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
-A rate limit is applied. Expiry, use counts and ledger chain integrity are
-audit-only and cannot refuse an approved human decision.
+A rate limit is applied. Expiry, replay, revocation, binding mismatches and
+ledger-chain integrity are enforced fail-closed at the API and gate.
 
 Start the mission with `--wait-approval --approval-timeout 600` to resume
 automatically after the API decision. Without `--wait-approval`, decide through
@@ -440,7 +453,7 @@ Options:
   --wait-approval     Wait for an external approval decision
   --approval-timeout N  Approval wait timeout (default: 300s)
   --approval-id ID    Resume with a specific approved approval ID
-  --override A        Authorize a hard-deny action (repeatable)
+  --override A        Legacy flag: hard-deny actions remain denied (ADR-0004)
   --override-reason T Justification for --override
   --override-expires T Override expiry, e.g. 30m
   --no-exploit        Skip exploitation

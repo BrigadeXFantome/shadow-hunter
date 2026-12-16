@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from action_executor import ActionExecutor, ActionResult
 from action_journal import (
@@ -20,7 +20,7 @@ from action_journal import (
     JOURNAL_FILENAME,
     SUSPENDED,
 )
-from approvals import ApprovalError, ApprovalStatus
+from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
 from mission_trace import TRACE_FILENAME, MissionTrace
@@ -238,6 +238,7 @@ class MissionController:
         scope: Optional[Iterable[str]] = None,
         excluded: Optional[Iterable[str]] = None,
         ports: Optional[Iterable[int]] = None,
+        scope_resolver: Optional[Callable[[str], Any]] = None,
         approve_plan: Optional[bool] = None,
         approve_actions: Optional[Iterable[str]] = None,
         autonomy: str = "assisted",
@@ -380,6 +381,9 @@ class MissionController:
         self.scope = list(scope or [])
         self.excluded = list(excluded or [])
         self.ports = list(ports or [])
+        self.scope_resolver = scope_resolver
+        if self.gate is not None and scope_resolver is not None:
+            self.gate.scope_resolver = scope_resolver
         self.approve_plan = approve_plan
         self.approve_actions = [
             str(item).strip().upper()
@@ -547,18 +551,23 @@ class MissionController:
             ports = list(self.ports)
             if self.target_port:
                 ports.append(self.target_port)
+            resolver = self.scope_resolver or getattr(
+                self.gate, "scope_resolver", None
+            )
             scope_ctx = ScopeContext.build(
                 self.target,
                 scope=self.scope or None,
                 excluded=self.excluded or None,
                 ports=ports or None,
                 super_audit=self.super_audit,
+                resolver=resolver,
             )
             state.scope_context = scope_ctx.to_dict()
         else:
             scope_ctx = ScopeContext.from_dict(state.scope_context)
         self.context.scope = list(scope_ctx.scope)
         self.context.excluded = list(scope_ctx.excluded)
+        self.context.scope_context = scope_ctx
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
         if self.gate is not None:
@@ -629,6 +638,13 @@ class MissionController:
     def _save_state(self, state: MissionState) -> None:
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
+        gate_scope = (
+            getattr(self.gate, "scope_context", None)
+            if self.gate is not None
+            else None
+        )
+        if isinstance(gate_scope, ScopeContext):
+            state.scope_context = gate_scope.to_dict()
         state.save(self.state_path)
         self._write_execution(state)
         self._write_profile_artifacts(state)
@@ -812,6 +828,8 @@ class MissionController:
                     goal=self.goal,
                     mission_id=state.mission_id,
                 )
+            except ApprovalIntegrityError:
+                raise
             except (ApprovalError, ValueError, TypeError) as exc:
                 print(f"  [MISSION] --approve-action ignored for {action}: {exc}")
                 continue
@@ -1104,17 +1122,23 @@ class MissionController:
             status = request.effective_status(self.gate.clock())
             if status == ApprovalStatus.APPROVED.value:
                 authorization = self.gate.activate_approval(approval_id)
-                if authorization is not None:
-                    if authorization.scope == "mission":
-                        state.human_authorization = authorization.to_dict()
-                    self._remember_authorization(
-                        state,
-                        {
-                            "approval_id": authorization.approval_id,
-                            "authorization": authorization.to_dict(),
-                        },
-                        "resume",
+                if authorization is None:
+                    state.status = "halted"
+                    state.stop_reason = (
+                        f"approval {approval_id} failed binding or integrity validation"
                     )
+                    self._save_state(state)
+                    return "invalid"
+                if authorization.scope == "mission":
+                    state.human_authorization = authorization.to_dict()
+                self._remember_authorization(
+                    state,
+                    {
+                        "approval_id": authorization.approval_id,
+                        "authorization": authorization.to_dict(),
+                    },
+                    "resume",
+                )
                 self.context.clear_authorization_cache()
                 state.status = "running"
                 state.stop_reason = ""
@@ -1190,17 +1214,20 @@ class MissionController:
             ):
                 raise ValueError("approval does not match the pending action")
         authorization = self.gate.activate_approval(requested)
-        if authorization is not None:
-            if authorization.scope == "mission":
-                state.human_authorization = authorization.to_dict()
-            self._remember_authorization(
-                state,
-                {
-                    "approval_id": authorization.approval_id,
-                    "authorization": authorization.to_dict(),
-                },
-                "resume",
+        if authorization is None:
+            raise ValueError(
+                f"approval {requested} failed binding or integrity validation"
             )
+        if authorization.scope == "mission":
+            state.human_authorization = authorization.to_dict()
+        self._remember_authorization(
+            state,
+            {
+                "approval_id": authorization.approval_id,
+                "authorization": authorization.to_dict(),
+            },
+            "resume",
+        )
         state.pending_approval_id = ""
         state.pending_action = ""
         self._save_state(state)

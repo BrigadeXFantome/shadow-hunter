@@ -9,6 +9,8 @@ owscan_wrapper.py — OWScan integration for pentx Phase 3 (Vuln Assessment)
 import sys
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
@@ -22,8 +24,7 @@ OWSCAN_EXE = OWSCAN_DIR / "owscan.exe"
 def owscan_available() -> bool:
     """Check if owscan is usable (PHP binary or exe)."""
     # Check for PHP + owscan.php
-    php_check = Path("/data/data/com.termux/files/usr/bin/php") or Path("/usr/bin/php")
-    if OWSCAN_PHP.exists() and (php_check.exists() or _which("php")):
+    if OWSCAN_PHP.exists() and _which("php"):
         return True
     # Check for exe (Linux/Windows)
     if OWSCAN_EXE.exists() and OWSCAN_EXE.stat().st_mode & 0o111:
@@ -31,12 +32,7 @@ def owscan_available() -> bool:
     return False
 
 def _which(tool):
-    import subprocess
-    try:
-        r = subprocess.run(f"command -v {tool}", shell=True, capture_output=True, text=True)
-        return r.returncode == 0
-    except:
-        return False
+    return shutil.which(str(tool)) is not None
 
 def run_owscan(target: str, output_dir: Optional[str] = None, timeout: int = 300) -> dict:
     """
@@ -56,16 +52,20 @@ def run_owscan(target: str, output_dir: Optional[str] = None, timeout: int = 300
     
     # Build command
     if OWSCAN_PHP.exists():
-        cmd = f"php {OWSCAN_PHP} -u {target} --output={out_dir}/owscan_results 2>&1"
+        php = shutil.which("php")
+        if not php:
+            return {"error": "php not found", "findings": []}
+        cmd = [php, str(OWSCAN_PHP), "-u", str(target),
+               f"--output={out_dir / 'owscan_results'}"]
     elif OWSCAN_EXE.exists():
-        cmd = f"{OWSCAN_EXE} -u {target} --output={out_dir}/owscan_results 2>&1"
+        cmd = [str(OWSCAN_EXE), "-u", str(target),
+               f"--output={out_dir / 'owscan_results'}"]
     else:
         return {"error": "owscan binary not found", "findings": []}
     
     # Run with timeout
     try:
-        import subprocess
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, 
+        proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
                             timeout=timeout, cwd=str(OWSCAN_DIR))
         output = proc.stdout + proc.stderr
         log_file.write_text(output)

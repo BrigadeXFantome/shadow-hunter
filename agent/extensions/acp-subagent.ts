@@ -52,7 +52,7 @@ const ACP_AGENTS: Record<string, AcpAgent> = {
     command: 'codex',
     args: ['--quiet', 'full-auto'],
     env: {
-      'OPENAI_API_KEY': process.env.OPENAI_API_KEY || '9router-local',
+      'OPENAI_API_KEY': process.env.PENTX_9ROUTER_API_KEY || 'REPLACE_WITH_LOCAL_CONFIG',
       'OPENAI_BASE_URL': process.env.OPENAI_BASE_URL || 'http://localhost:20128/v1',
       'OPENAI_MODEL': 'ag/gpt-oss-120b-medium'
     }
@@ -63,7 +63,7 @@ const ACP_AGENTS: Record<string, AcpAgent> = {
     command: 'qwen',
     args: ['--prompt'],
     env: {
-      'OPENAI_API_KEY': '9router-local',
+      'OPENAI_API_KEY': process.env.PENTX_9ROUTER_API_KEY || 'REPLACE_WITH_LOCAL_CONFIG',
       'OPENAI_BASE_URL': 'http://localhost:20128/v1',
       'OPENAI_MODEL': 'ag/claude-sonnet-4-6'
     }

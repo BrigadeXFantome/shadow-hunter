@@ -4,7 +4,7 @@
 
 1. Confirm written authorization for the target and scope.
 2. Create/verify the mandate key and token:
-   - `pentx mandate init` (planned)
+   - `pentx mandate init`
    - `pentx auth init`
 3. Create a mandate with explicit scope roots, tier limits, budget, and expiry.
 4. Verify the target is in scope and not excluded (metadata/link-local/loopback).

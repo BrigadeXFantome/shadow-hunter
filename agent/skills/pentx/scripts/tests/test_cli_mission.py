@@ -211,6 +211,58 @@ class CliMissionTests(unittest.TestCase):
         self.assertNotIn(second, stdout + stderr)
         self.assertEqual(stat.S_IMODE(token_path.stat().st_mode), 0o600)
 
+    def _run_mandate(self, home, *extra):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "mandate", "init", *extra],
+        ), mock.patch.dict(os.environ, {"HOME": str(home)}), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                pentx.main()
+                code = 0
+            except SystemExit as exc:
+                code = int(exc.code or 0)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_mandate_init_creates_key_with_0600_permissions(self):
+        home = self.out / "home-mandate"
+        home.mkdir()
+        key_path = home / ".pentx" / "mandate.key"
+        code, stdout, stderr = self._run_mandate(home)
+        self.assertEqual(code, 0)
+        self.assertTrue(key_path.is_file())
+        self.assertEqual(stat.S_IMODE(key_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(key_path.parent.stat().st_mode), 0o700)
+        key = key_path.read_text().strip()
+        self.assertGreaterEqual(len(key), 32)
+        self.assertNotIn(key, stdout)
+        self.assertNotIn(key, stderr)
+        self.assertIn(str(key_path), stdout)
+
+        code, _, stderr = self._run_mandate(home)
+        self.assertEqual(code, 1)
+        self.assertIn("pentx mandate init --rotate", stderr)
+        self.assertNotIn(key, stderr)
+        self.assertEqual(key_path.read_text().strip(), key)
+
+    def test_mandate_init_rotate_cli(self):
+        home = self.out / "home-mandate-rotate"
+        home.mkdir()
+        key_path = home / ".pentx" / "mandate.key"
+        code, _, _ = self._run_mandate(home)
+        self.assertEqual(code, 0)
+        first = key_path.read_text().strip()
+        code, stdout, stderr = self._run_mandate(home, "--rotate")
+        self.assertEqual(code, 0)
+        second = key_path.read_text().strip()
+        self.assertNotEqual(first, second)
+        self.assertNotIn(first, stdout + stderr)
+        self.assertNotIn(second, stdout + stderr)
+        self.assertEqual(stat.S_IMODE(key_path.stat().st_mode), 0o600)
+
     def test_cli_rejects_bad_session(self):
         with mock.patch.object(
             sys,

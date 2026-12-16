@@ -81,4 +81,4 @@ jobs:
           coverage run --source=lib -m unittest discover -s tests -q
           coverage report --fail-under=85
       - name: Coverage (safety modules)
-        run: coverage report --include="lib/approvals.py,lib/execution_policy.py,lib/risk_policy.py,lib/action_journal.py,lib/scope_context.py" --fail-under=90
+        run: coverage report --include="lib/approvals.py,lib/execution_policy.py,lib/risk_policy.py,lib/action_journal.py,lib/scope_context.py,lib/mandate.py" --fail-under=90

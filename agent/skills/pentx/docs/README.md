@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 0 complete — S0 gate in progress (S0-1–S0-8 and S0-T merged).**
+Status: **Sprint 1 in progress — S0 gate merged to `main` (tag `pentx-autonomy-s0`); S1-1 mandate module implemented.**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -42,14 +42,19 @@ only by a new superseding ADR.
 ## Current program status
 
 - Phase 0: documentation bootstrap merged into `feat/pentx-autonomy` via PR #7.
-- Sprint 0: S0-1 through S0-8 and S0-T are merged on `feat/s0-fondations`; the
-  S0 gate merge into `feat/pentx-autonomy` and `main` is in progress.
-- `main` remains the stable baseline until the Sprint 0 gate.
+- Sprint 0: S0-1 through S0-8 and S0-T are complete (gate merged via PR #19);
+  the milestone was merged into `main` via PR #20 with tag `pentx-autonomy-s0`.
+- Sprint 1: in progress on `feat/s1-scope-mandate`; S1-1 added canonical
+  HMAC-SHA256 mandate verification and the local `~/.pentx/mandate.key` CLI
+  (`pentx mandate init`). Ledger v2, full scope resolver, ephemeral
+  attestation, and gate/CLI integration remain.
+- `main` contains the S0 milestone; S1 is not merged to `main`.
 - The runtime now enforces fail-closed scope, blocking approval expiry/replay
   and ledger integrity, authenticated loopback approval API, content-addressed
-  evidence, and hard-deny refusal before human authorization or legacy
-  overrides. Signed mandate, dynamic risk budget, two-signal Tier 3, and the
-  Co-Pilot default remain target work for Sprints 1–5.
+  evidence, hard-deny refusal before human authorization or legacy overrides,
+  and a signed mandate module not yet wired into the mission gate. Mandate
+  gate integration, dynamic risk budget, two-signal Tier 3, and the Co-Pilot
+  default remain target work for Sprints 1–5.
 
 ## Who should read what
 

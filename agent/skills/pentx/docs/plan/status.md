@@ -4,11 +4,12 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-1 à S0-8 et S0-T mergées ; jalon S0 en cours de fusion vers `main`).**
+**Sprint 1 — Mandat et scope (S1-1 module de mandat HMAC terminé ; S1-2 ledger v2 à démarrer).**
 
-- Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
-- Branche sprint : `feat/s0-fondations` (S0-T mergé via PR [#18](https://github.com/BrigadeXFantome/shadow-hunter/pull/18)).
-- Documentation : mergée dans la branche programme.
+- Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
+- Branche sprint : `feat/s1-scope-mandate` (créée depuis `feat/pentx-autonomy`).
+- Branche tâche en cours : `feat/s1-mandate-module` (S1-1).
+- Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
   révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate),
@@ -24,10 +25,16 @@ Dernière mise à jour : 2026-12-16
   ADR-0001/0002/0004 : scope puis intégrité du ledger puis refus hard-deny
   (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) avant toute autorisation humaine,
   overrides manuels legacy sans effet, grant sans scope refusé, approbations
-  expirées ou rejouées bloquantes ; aucune fonction d'autonomie activée.
-- `main` : baseline stable, non modifiée.
+  expirées ou rejouées bloquantes ; module de mandat signé HMAC-SHA256
+  (`scripts/lib/mandate.py`) avec JSON canonique, clé locale
+  `~/.pentx/mandate.key` (`0600`, `pentx mandate init`), vérification
+  signature/expiration avec skew 60 s/`policy_hash`/liaison mission-mandat-nonce,
+  erreurs typées et `plan_hash` limité à l'audit ; aucune intégration du mandat
+  au gate ou à la CLI de mission et aucune fonction d'autonomie activée.
+- `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
-  les PR de sprint et de programme.
+  les PR de sprint et de programme ; la couverture des modules de sûreté inclut
+  désormais `lib/mandate.py`.
 
 ## Décisions prises
 
@@ -54,9 +61,9 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
-2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
-3. Créer `feat/s1-scope-mandate` et démarrer S1-1 (module de mandat HMAC).
+1. Finaliser S1-1 (PR `feat/s1-mandate-module` → `feat/s1-scope-mandate`) et vérifier la CI.
+2. Enchaîner S1-2 (ledger v2 + migration), S1-3 (ScopeResolver complet), S1-4 (attestation ephemeral deux signaux).
+3. Intégrer mandat, scope, ledger et budget au gate et à la CLI de mission en S1-5, puis revue de sécurité de fin de sprint.
 
 ## Journal
 
@@ -100,3 +107,7 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | S0-T : tests d'invariants d'abord (hard-deny non autorisable, scope avant hard-deny, grant vide fail-closed, expiration bloquante), gate réordonné et anciens tests adaptés avec références ADR-0001/0002/0004 |
 | 2026-12-16 | S0-T : 338 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,4 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
 | 2026-12-16 | PR #18 (S0-T → sprint) mergée ; S0-T terminé ; Sprint 0 complet |
+| 2026-12-16 | PR #19 (gate S0 → programme) mergée ; PR #20 (programme → `main`) mergée ; tag `pentx-autonomy-s0` créé et poussé |
+| 2026-12-16 | Création de `feat/s1-scope-mandate` et `feat/s1-mandate-module` ; démarrage S1-1 |
+| 2026-12-16 | S1-1 : `lib/mandate.py` (JSON canonique, HMAC-SHA256 temps constant, validation stricte, expiration/skew, policy hash, liaison nonce/mandat/mission), clé `~/.pentx/mandate.key` `0600`, `pentx mandate init`/`--rotate`, erreurs typées |
+| 2026-12-16 | S1-1 : 382 tests verts, mandate 92,0 %, safety 93,1 %, coverage 86,3 %, mypy 35 fichiers, bandit HIGH OK, benchmark planner et CLI skill-packs OK, revue en cours |

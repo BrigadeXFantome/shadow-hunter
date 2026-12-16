@@ -19,15 +19,16 @@
 
 </div>
 
-> **Status: alpha / Sprint 0 gate.** Sprint 0 hardening is complete and being
-> merged to `main` under tag `pentx-autonomy-s0`. Fail-closed scope, blocking
-> approval checks, an authenticated loopback API, and content-addressed evidence
-> are implemented, but the signed mandate, risk
-> budget, two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting
-> are not yet complete. The target doctrine (signed mandate, fail-closed scope,
-> risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)
-> is specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do
-> not treat the claims below as already enforced. Start with
+> **Status: alpha / Sprint 1.** Sprint 0 hardening is merged to `main` under tag
+> `pentx-autonomy-s0`. Fail-closed scope, blocking approval checks, an
+> authenticated loopback API, content-addressed evidence, and the signed mandate
+> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`) are
+> implemented. Mandate enforcement in the mission gate, ledger v2, risk budget,
+> two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting are not
+> yet complete. The target doctrine (signed mandate, fail-closed scope, risk
+> budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default) is
+> specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do not
+> treat the claims below as already enforced. Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---
@@ -169,6 +170,17 @@ actor name. Endpoints: `GET /v1/health` (public liveness),
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
 A rate limit is applied. Expiry, replay, revocation, binding mismatches and
 ledger-chain integrity are enforced fail-closed at the API and gate.
+
+The mandate signing key lives at `~/.pentx/mandate.key` with `0600` permissions
+and is created or rotated without ever printing the key:
+
+```bash
+python3 pentx.py mandate init
+python3 pentx.py mandate init --rotate
+```
+
+Mandate verification is available in `lib/mandate.py`; enforcement by the
+mission gate and CLI is scheduled for S1-5.
 
 Start the mission with `--wait-approval --approval-timeout 600` to resume
 automatically after the API decision. Without `--wait-approval`, decide through

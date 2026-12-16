@@ -4,11 +4,11 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 1 — Mandat et scope (S1-1 mandat HMAC, S1-2 ledger v2 et S1-3 ScopeResolver terminés).**
+**Sprint 1 — Mandat et scope (S1-1 mandat HMAC, S1-2 ledger v2, S1-3 ScopeResolver et S1-4 attestation ephemeral implémentés).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
-- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`).
-- Branche tâche en cours : `feat/s1-scope-resolver` (S1-3).
+- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`).
+- Branche tâche en cours : `feat/s1-ephemeral-attestation` (S1-4).
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -36,14 +36,21 @@ Dernière mise à jour : 2026-12-16
   `scope_resolver.py` avec modes par root (`active`, `passive`, `contextual`,
   `out`), IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions,
   wildcard explicite, pinning DNS/anti-rebinding et empreinte de décision,
+  attestation ephemeral Tier 3 à deux signaux dans
+  `scripts/lib/ephemeral_attestation.py` (racine `ephemeral: true` du mandat
+  plus label/tag machine, TXT DNS ou header HTTP lié au nonce du mandat,
+  expiration bornée par le TTL d'attestation et l'expiration du mandat,
+  résultat `Auto-Approved-Ephemeral` journalisé dans la décision de scope),
   façade `scope_context.py` compatible, intégration `run_context.py` et
-  `risk_gate.py` (dont autorisation contextuelle) ; aucune intégration
+  `risk_gate.py` (dont autorisation contextuelle et propagation des labels) ;
+  aucune intégration
   complète du mandat au gate ou à la CLI de mission et aucune fonction
   d'autonomie activée.
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
-  désormais `lib/mandate.py` et `lib/scope_resolver.py`.
+  désormais `lib/mandate.py`, `lib/scope_resolver.py` et
+  `lib/ephemeral_attestation.py`.
 
 ## Décisions prises
 
@@ -70,9 +77,8 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Finaliser la revue et la CI de S1-3 (ScopeResolver complet) puis fusionner.
-2. Enchaîner S1-4 (attestation ephemeral deux signaux).
-3. Intégrer mandat, scope, ledger et budget au gate et à la CLI de mission en S1-5, puis revue de sécurité de fin de sprint.
+1. Finaliser la revue et la CI de S1-4 (attestation ephemeral deux signaux) puis fusionner dans `feat/s1-scope-mandate`.
+2. Intégrer mandat, scope, ledger et budget au gate et à la CLI de mission en S1-5, puis revue de sécurité de fin de sprint.
 
 ## Journal
 
@@ -126,3 +132,6 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | S1-2 : PR #22 fusionnée dans `feat/s1-scope-mandate` (`a8e9f2b`) ; branche `feat/s1-ledger-v2` supprimée ; création de `feat/s1-scope-resolver` |
 | 2026-12-16 | S1-3 : `scope_resolver.py` (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning/anti-rebinding, empreinte), façade `scope_context.py`, intégrations `run_context.py`/`risk_gate.py` |
 | 2026-12-16 | S1-3 : 404 tests verts, scope_resolver 92,7 %, scope_context 98,8 %, safety 91,4 %, coverage 86,3 %, mypy 36 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |
+| 2026-12-16 | S1-3 : PR #23 fusionnée dans `feat/s1-scope-mandate` (`1c520ca`) ; branche `feat/s1-scope-resolver` supprimée ; création de `feat/s1-ephemeral-attestation` |
+| 2026-12-16 | S1-4 : `ephemeral_attestation.py` (deux signaux Tier 3 : racine `ephemeral: true` + label machine/TXT DNS/header HTTP lié au nonce et au TTL, expiration mandat/TTL, anti-rejeu de preuve, `Auto-Approved-Ephemeral`), intégration `scope_resolver.py`/`scope_context.py`/`risk_gate.py` |
+| 2026-12-16 | S1-4 : 436 tests verts, ephemeral_attestation 97,7 %, scope_resolver 92,5 %, scope_context 98,8 %, safety 92,2 %, coverage 86,9 %, mypy 37 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |

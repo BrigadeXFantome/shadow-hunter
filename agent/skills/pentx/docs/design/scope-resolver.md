@@ -21,7 +21,8 @@ mission mandate. The resolver is the only source of scope truth used by the gate
 - `matched_root`;
 - `canonical_host` and `pinned_ips`;
 - `excluded_reason`;
-- `attestation` result (if ephemeral);
+- `attestation` result (if ephemeral) and `labels` (for example
+  `Auto-Approved-Ephemeral`);
 - `policy_version`, `epoch`, and a decision fingerprint.
 
 ## Algorithm
@@ -44,6 +45,22 @@ mission mandate. The resolver is the only source of scope truth used by the gate
    machine label/tag or a network TXT/header bound to the mandate nonce.
 10. **Emit.** Journal the decision with the matched root, addresses, policy
     version, and epoch.
+
+## Ephemeral attestation
+
+`ephemeral_attestation.py` verifies the second signal for Tier 3 on an
+`ephemeral: true` mandate root. Evidence is a machine label/tag (for example
+`pentx.ephemeral=true`, optionally with `pentx.nonce`), a DNS TXT record, or an
+HTTP response header bound to the mandate nonce. Readers are injected, so
+verification performs no network I/O by itself.
+
+- An attestation is valid until the earlier of `now + ttl` (default 300 s) and
+  the mandate expiry; expired or replayed evidence fails closed.
+- Validation requires `mandate_id`, `nonce`, a valid `expires_at`, and the
+  ephemeral root declaration. Missing/non-matching signals return
+  `attestation_missing` or `attestation_invalid`.
+- Success returns `Auto-Approved-Ephemeral`, both evidence references, and a
+  decision label propagated into the gate audit.
 
 ## Invariants
 

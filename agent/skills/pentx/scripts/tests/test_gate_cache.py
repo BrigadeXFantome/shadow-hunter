@@ -269,7 +269,10 @@ class GateCacheTests(unittest.TestCase):
 
         self.assertFalse(decision.allowed)
         self.assertFalse(decision.cache_hit)
-        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        # ADR-0004: a denied verdict is a hard-deny refusal, not a pending
+        # human approval request.
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "hard_deny")
 
     def test_cache_is_bounded_and_manual_invalidation_clears_entries(self):
         gate = self.make_gate(cache_ttl_seconds=30, cache_max_entries=2)
@@ -289,7 +292,7 @@ class GateCacheTests(unittest.TestCase):
     def test_human_decisions_and_feedback_invalidate(self):
         gate = self.make_gate(cache_ttl_seconds=30)
         gate.approve_plan("example.com", "IMPACT", source="test")
-        human = gate.evaluate("DOS", "IMPACT", target="example.com")
+        human = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
         self.assertTrue(human.allowed)
         self.assertEqual(human.authorization_source, "human")
         self.assertEqual(len(gate.cache), 0)

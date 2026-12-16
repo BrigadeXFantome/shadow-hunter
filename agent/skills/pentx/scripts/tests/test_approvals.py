@@ -214,7 +214,7 @@ class ApprovalModelTests(unittest.TestCase):
 
         first = self.ledger.consume(
             plan.approval_id,
-            action="DOS",
+            action="PERSISTENCE",
             target="api.example.com",
             mission_id="mission-1",
             goal="RECON",

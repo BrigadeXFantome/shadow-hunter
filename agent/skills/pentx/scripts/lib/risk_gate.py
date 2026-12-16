@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Execution gate with a fail-closed scope precondition.
+"""Execution gate with fail-closed scope and doctrine precedence.
 
-The gate scores risk and selects a conservative execution profile.  Scope is
-evaluated first and cannot be overridden by a human authorization, manual
-override, or expired grant.  After scope succeeds, the human authorization and
-the remaining safety policies are evaluated.
+Scope is evaluated first and cannot be overridden by a human authorization,
+manual override, or expired grant.  Approval ledger integrity is checked next
+so tampering stops execution.  Hard-deny actions are then refused without
+consulting human approvals or overrides: only the signed-window or ephemeral
+attestation path defined by ADR-0004 may authorize them.  Human authorization
+is considered only for non-hard-deny actions.
 """
 
 from __future__ import annotations
@@ -350,38 +352,8 @@ class OperatorGrant:
 
     def scope_allows(self, target: Any) -> bool:
         if not self.scope:
-            return True
+            return False
         return host_in_scope(target, self.scope)
-
-    def override_for(
-        self,
-        action: str,
-        target: Any,
-        now: Optional[datetime] = None,
-    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-        name = str(action or "").strip().upper()
-        override = self.manual_overrides.get(name)
-        if not override:
-            return None, f"no manual override configured for {name}"
-        raw_expiry = override.get("expires_at")
-        expiry = _as_datetime(raw_expiry)
-        if raw_expiry not in (None, "") and expiry is None:
-            return None, f"invalid manual override expiry for {name}"
-        if expiry is not None and expiry <= (now or utc_now()):
-            return None, f"manual override for {name} has expired"
-        expected = _host(target)
-        allowed = {
-            _host(item)
-            for item in (override.get("scope") or self.scope or [])
-            if _host(item)
-        }
-        if expected and allowed and expected not in allowed:
-            return None, f"manual override for {name} does not cover {expected}"
-        payload = dict(override)
-        payload.setdefault("operator", self.operator_id)
-        payload.setdefault("action", name)
-        payload["acknowledged"] = True
-        return payload, None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -1507,6 +1479,8 @@ class RiskGate:
         *,
         consume: bool,
     ) -> tuple[Optional[HumanAuthorization], Optional[Dict[str, Any]]]:
+        if str(action or "").strip().upper() in self.policy.hard_deny_actions:
+            return None, None
         candidates: List[HumanAuthorization] = []
         if self.human_authorization and self.human_authorization.covers(
             action, target, goal
@@ -1702,6 +1676,8 @@ class RiskGate:
         goal: Optional[str] = None,
     ) -> bool:
         action_name = str(action or "").strip().upper()
+        if action_name in self.policy.hard_deny_actions:
+            return False
         resolved_goal = str(goal or "").upper()
         try:
             self._assert_approval_integrity()
@@ -2566,6 +2542,23 @@ class RiskGate:
                 impact=impact,
                 phase=phase,
             )
+        hard_deny = action_name in self.policy.hard_deny_actions or verdict.denied
+        if hard_deny:
+            return self._finalize(
+                GateStatus.DENY,
+                verdict,
+                profile,
+                level,
+                "hard_deny",
+                reasons
+                + [
+                    f"hard-denied action {action_name} requires a signed window "
+                    "and ephemeral attestation (ADR-0004); plan approval and "
+                    "manual override cannot authorize it"
+                ],
+                mode=ExecutionMode.DENY,
+                impact_class=impact,
+            )
         try:
             authorization, rejection = self._resolve_human_for(
                 action_name,
@@ -2659,37 +2652,6 @@ class RiskGate:
                 impact=impact,
                 interactive=interactive,
                 request_reason="identity check requires a human decision",
-            )
-
-        hard_deny = action_name in self.policy.hard_deny_actions or verdict.denied
-        if hard_deny:
-            override, override_error = self.grant.override_for(action_name, target_host, now)
-            if override is not None:
-                return self._finalize(
-                    GateStatus.ALLOW_LOG,
-                    verdict,
-                    profile,
-                    level,
-                    DecisionSource.OVERRIDE.value,
-                    reasons + [f"manual override accepted for {action_name}"],
-                    override=override,
-                    mode=ExecutionMode.EXECUTE_NOTICE,
-                    impact_class=impact,
-                )
-            if override_error:
-                reasons.append(override_error)
-            return self._request_human(
-                action=action_name,
-                target=target_host,
-                goal=verdict.goal,
-                verdict=verdict,
-                profile=profile,
-                level=level,
-                reasons=reasons,
-                phase=phase,
-                impact=impact,
-                interactive=interactive,
-                request_reason=f"{action_name} requires explicit human approval",
             )
 
         if verdict.applied_tier in (Tier.CRITICAL, Tier.CATASTROPHIC):

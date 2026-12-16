@@ -49,7 +49,9 @@ class PentxGateCliTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pentx.build_gate(self.make_args(override=["DOS"]), self.out)
 
-    def test_override_configures_hard_deny_authorization(self):
+    def test_override_cannot_authorize_hard_deny_action(self):
+        # ADR-0004: --override is accepted for legacy compatibility but cannot
+        # authorize a hard-deny class.
         gate = pentx.build_gate(
             self.make_args(
                 override=["DOS"],
@@ -60,9 +62,10 @@ class PentxGateCliTests(unittest.TestCase):
         )
         decision = gate.evaluate("DOS", "IMPACT", target="example.com")
 
-        self.assertEqual(decision.status, GateStatus.ALLOW_LOG)
-        self.assertEqual(decision.authorization_source, "override")
-        self.assertEqual(decision.override["reason"], "isolated lab")
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "hard_deny")
+        self.assertIsNone(decision.override)
+        self.assertFalse(decision.allowed)
 
     def test_safe_mode_requests_a_human_instead_of_blocking(self):
         gate = pentx.build_gate(self.make_args(safe_mode=True), self.out)

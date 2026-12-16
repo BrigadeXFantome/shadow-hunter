@@ -4,11 +4,11 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-7, S0-1, S0-4, S0-2, S0-3, S0-5 et S0-6 mergées ; S0-8 en revue).**
+**Sprint 0 — Fondations (S0-1 à S0-8 mergées ; S0-T en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
 - Branche sprint : `feat/s0-fondations`.
-- Branche S0-8 : `feat/s0-8-gate-cache`.
+- Branche S0-T : `test/refactor-doctrine`.
 - Documentation : mergée dans la branche programme.
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -21,8 +21,11 @@ Dernière mise à jour : 2026-12-16
   rejetés explicitement ; cache de décisions auto du gate borné et à TTL court,
   clé cible normalisée/empreinte d'action/`policy_version`/epoch, invalidé sur
   changement de politique, scope, mandat, graphe ou feedback, recalcul
-  fail-closed sur entrée corrompue ou cache indisponible ; aucune fonction
-  d'autonomie activée.
+  fail-closed sur entrée corrompue ou cache indisponible ; gate durci selon
+  ADR-0001/0002/0004 : scope puis intégrité du ledger puis refus hard-deny
+  (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) avant toute autorisation humaine,
+  overrides manuels legacy sans effet, grant sans scope refusé, approbations
+  expirées ou rejouées bloquantes ; aucune fonction d'autonomie activée.
 - `main` : baseline stable, non modifiée.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme.
@@ -52,9 +55,12 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Fusionner S0-8 (cache de gate) après revue et CI verte de la PR.
-2. Préparer `test/refactor-doctrine` avant la porte S0.
-3. Mettre à jour ce fichier à chaque fin de tâche.
+1. Fusionner S0-T (refactor de doctrine) après revue sécurité et CI verte de la PR.
+2. Valider le jalon S0 : fusionner `feat/s0-fondations` dans
+   `feat/pentx-autonomy`, puis le programme dans `main` avec le tag
+   `pentx-autonomy-s0`.
+3. Préparer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
+   attestation ephemeral, intégration gate/CLI).
 
 ## Journal
 
@@ -94,3 +100,6 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | PR #16 (S0-6 → sprint) mergée ; S0-6 terminé ; branche `feat/s0-8-gate-cache` créée |
 | 2026-12-16 | S0-8 : cache de décisions auto par cible/action/`policy_version`/epoch, TTL borné, invalidation politique/scope/mandat/graphe/feedback, recalcul fail-closed sur cache corrompu ou indisponible |
 | 2026-12-16 | S0-8 : 335 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,3 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #17 (S0-8 → sprint) mergée ; S0-8 terminé ; branche `test/refactor-doctrine` créée |
+| 2026-12-16 | S0-T : tests d'invariants d'abord (hard-deny non autorisable, scope avant hard-deny, grant vide fail-closed, expiration bloquante), gate réordonné et anciens tests adaptés avec références ADR-0001/0002/0004 |
+| 2026-12-16 | S0-T : 338 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,4 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |

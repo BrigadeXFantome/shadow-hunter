@@ -16,6 +16,8 @@ s'élargir.
 6. **S0-5 Preuves** pour empêcher les faux `Confirmed`.
 7. **S0-6 Hygiène** pour supprimer les chemins d'injection et de secrets.
 8. **S0-8 Cache de gate** pour éviter les autorisations périmées.
+9. **S0-T Refactor de doctrine** pour verrouiller les invariants par des tests
+   et retirer l'ancienne doctrine.
 
 La branche de test `test/refactor-doctrine` part de `feat/s0-fondations`. Les
 nouveaux tests de doctrine y sont écrits **avant** l'adaptation des anciens
@@ -235,7 +237,7 @@ Tests :
 
 **Fichiers :** `risk_gate.py`, tests.
 
-**État :** implémenté sur `feat/s0-8-gate-cache`, revue en cours.
+**État :** mergé dans le sprint via la PR #17.
 
 Sous-tâches :
 
@@ -256,9 +258,40 @@ Tests :
 
 **Acceptation :** aucune décision de gate périmée ne peut autoriser une action.
 
+## S0-T — Refactor de doctrine par les tests
+
+**Fichiers :** `risk_gate.py`, `execution_policy.py`, `risk_engine.py`,
+`pentx.py`, tests.
+
+**État :** implémenté sur `test/refactor-doctrine`, revue en cours.
+
+Sous-tâches :
+
+- Écrire d'abord les tests d'invariants qui échouent contre l'ancienne doctrine.
+- Refuser les actions hard-deny (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`)
+  avant toute résolution humaine, sans consommer d'approbation.
+- Ne plus consulter les overrides manuels legacy pour autoriser une action.
+- Faire échouer fermé un `OperatorGrant` sans scope.
+- Réécrire les anciens tests contraires avec référence ADR-0001/0002/0004 et
+  lègue `--override` comme option legacy inopérante.
+
+Tests :
+
+- Hard-deny avec plan, approbation d'action et override → `DENY`/`hard_deny`,
+  aucune approbation consommée, `human_covers` faux.
+- Approbation de plan expirée sur action non hard-deny → `approval_expired`.
+- Scope hors périmètre prioritaire sur hard-deny et override → `scope_denied`.
+- `OperatorGrant()` vide → `scope_allows` faux.
+- CLI `--override` ne peut pas autoriser hard-deny.
+- Ledger altéré → `integrity_error` prioritaire sur hard-deny.
+
+**Acceptation :** suite verte, aucun test legacy contraire ne subsiste sans
+justification ADR, et `--approve-plan`/`--override` ne peuvent pas autoriser une
+classe hard-deny.
+
 ## Critères de sortie du Sprint 0
 
-- S0-1 à S0-8 terminés, tests verts sur Python 3.11–3.14.
+- S0-1 à S0-8 et S0-T terminés, tests verts sur Python 3.11–3.14.
 - Anciens tests de doctrine réécrits ; aucun test ignoré pour faire passer la CI.
 - Invariants de sûreté testés : scope, approbations, preuves, secrets, API,
   intégrité.

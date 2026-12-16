@@ -23,7 +23,7 @@ Gate Options:
   --autonomy LEVEL     assisted (default) or full
   --approve-plan       Approve the mission plan non-interactively
   --quick-approval     Allow per-action TTY approval for Critical actions
-  --override ACTION    Authorize a hard-deny action (repeatable)
+  --override ACTION    Legacy flag: hard-deny actions remain denied (ADR-0004)
   --session ID|last    Resume a durable session (or use --fresh for a new one)
   --list-sessions      List durable sessions and exit
   --safe-mode          Only PASSIVE/SCAN actions without human plan approval
@@ -585,12 +585,12 @@ def main():
     parser.add_argument("--operator-floor", default="Medium",
                         help="Minimum execution profile tier or numeric level (default: Medium)")
     parser.add_argument("--operator-scope", action="append", default=[],
-                        help="Authorized host or domain (repeatable; default: unrestricted)")
+                        help="Authorized host or domain (repeatable; default: exact target host)")
     parser.add_argument("--operator-expires", help="Grant expiry, e.g. 2h or 2026-12-31T23:59:59Z")
     parser.add_argument("--quick-approval", action="store_true",
                         help="Allow per-action TTY approval for Critical actions")
     parser.add_argument("--override", action="append", default=[],
-                        help="Authorize a hard-deny action (repeatable)")
+                        help="Legacy flag: hard-deny actions remain denied (ADR-0004)")
     parser.add_argument("--override-reason", help="Required justification for --override")
     parser.add_argument("--override-expires", help="Override expiry, e.g. 30m")
     parser.add_argument("--gate-policy", help="Path to gate_policy.json")

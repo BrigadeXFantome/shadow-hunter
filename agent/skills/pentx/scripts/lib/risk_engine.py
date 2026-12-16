@@ -357,7 +357,8 @@ class RiskManager:
         if denied:
             applied_tier = strictest_tier(applied_tier, Tier.CRITICAL)
             reasons.append(
-                "denied=True: action is in deny_actions; explicit operator approval required"
+                "denied=True: hard-denied action; requires signed window and "
+                "ephemeral attestation (ADR-0004)"
             )
 
         gate_mode = gate_mode_for_tier(applied_tier)

@@ -25,8 +25,8 @@ un ID et l'ADR associé.
 | S0-5 | Preuves Confirmed + redaction + HTML | ADR-0010 | done | S0-1 |
 | S0-6 | Suppression shell=True, clé en dur, flags cassés | ADR-0010 | done | D0 |
 | S0-7 | CI, cache pip, CodeQL, lint/type/security | ADR-0012 | done | D0 |
-| S0-8 | Cache de gate cible/policy/epoch | ADR-0003 | review | S0-2, S0-4 |
-| S0-T | Branche `test/refactor-doctrine`, nouveaux tests d'abord | — | todo | S0-1, S0-4 |
+| S0-8 | Cache de gate cible/policy/epoch | ADR-0003 | done | S0-2, S0-4 |
+| S0-T | Branche `test/refactor-doctrine`, nouveaux tests d'abord | ADR-0001/0002/0004 | review | S0-1, S0-4 |
 
 ## Sprint 1 — Mandat et scope
 

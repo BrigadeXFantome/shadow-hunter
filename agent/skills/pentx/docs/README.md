@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 1 in progress — S0 gate merged to `main` (tag `pentx-autonomy-s0`); S1-1 mandate module, S1-2 ledger v2, and S1-3 ScopeResolver implemented.**
+Status: **Sprint 1 in progress — S0 gate merged to `main` (tag `pentx-autonomy-s0`); S1-1 mandate module, S1-2 ledger v2, S1-3 ScopeResolver, and S1-4 ephemeral attestation implemented.**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -51,15 +51,19 @@ only by a new superseding ADR.
   strict v1 refusal and explicit validated migration. S1-3 added the complete
   `ScopeResolver` (per-root modes, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost,
   exclusions, DNS pinning and rebinding checks) with `scope_context`,
-  `run_context`, and `risk_gate` integration. Ephemeral attestation and
-  mandate gate/CLI integration remain.
+  `run_context`, and `risk_gate` integration. S1-4 added the
+  `ephemeral_attestation.py` module: Tier 3 requires both a signed-mandate
+  `ephemeral: true` root and a machine label/tag, DNS TXT record, or HTTP
+  header bound to the mandate nonce and TTL; valid attestations record
+  `Auto-Approved-Ephemeral`. Full mandate gate/CLI integration remains.
 - `main` contains the S0 milestone; S1 is not merged to `main`.
 - The runtime now enforces fail-closed scope, blocking approval expiry/replay
   and ledger integrity, authenticated loopback approval API, content-addressed
   evidence, hard-deny refusal before human authorization or legacy overrides,
-  and a signed mandate module not yet wired into the mission gate. Mandate
-  gate integration, dynamic risk budget, two-signal Tier 3, and the Co-Pilot
-  default remain target work for Sprints 1–5.
+  and a signed mandate module not yet wired into the mission gate. Ephemeral
+  Tier 3 attestation is enforced by the scope resolver; mandate gate
+  integration, dynamic risk budget, the Co-Pilot default, and full gate/CLI
+  enforcement remain target work for Sprints 1–5.
 
 ## Who should read what
 

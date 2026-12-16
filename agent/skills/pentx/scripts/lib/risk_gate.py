@@ -1293,6 +1293,7 @@ class RiskGate:
                     resolved=decision.resolved,
                     attestation=decision.attestation,
                     ephemeral=decision.ephemeral,
+                    labels=list(decision.labels),
                     authorization_id=decision.authorization_id,
                 )
         self.audit.append(

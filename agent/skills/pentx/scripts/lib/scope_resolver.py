@@ -6,17 +6,29 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import urlparse
 
 import idna
 
+from ephemeral_attestation import (
+    AUTO_APPROVED_LABEL,
+    DEFAULT_ATTESTATION_TTL_SECONDS,
+    AttestationResult,
+    EphemeralAttestationVerifier,
+    _as_utc,
+    _coerce_tier,
+    verify_ephemeral_attestation,
+)
+
 
 SCOPE_POLICY_VERSION = "1"
 DEFAULT_SCOPE_MODE = "active"
 SCOPE_MODES = frozenset({"active", "passive", "contextual", "out"})
 MODE_RANK = {"active": 0, "passive": 1, "contextual": 2, "out": 3}
+_NO_EVIDENCE = object()
 
 DEFAULT_PORTS = (80, 443)
 
@@ -597,12 +609,19 @@ class ScopeDecision:
     resolved: bool = False
     attestation: Any = None
     ephemeral: bool = False
+    labels: List[str] = field(default_factory=list)
     authorization_id: str = ""
     fingerprint: str = ""
 
     def __post_init__(self) -> None:
         if not self.fingerprint:
             object.__setattr__(self, "fingerprint", _decision_digest(self.to_dict()))
+
+    @property
+    def label(self) -> str:
+        if AUTO_APPROVED_LABEL in self.labels:
+            return AUTO_APPROVED_LABEL
+        return self.labels[0] if self.labels else ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -620,6 +639,7 @@ class ScopeDecision:
             "resolved": bool(self.resolved),
             "attestation": self.attestation,
             "ephemeral": bool(self.ephemeral),
+            "labels": list(self.labels),
             "authorization_id": self.authorization_id,
             "fingerprint": self.fingerprint,
         }
@@ -675,6 +695,25 @@ def _policy_excluded(policy: Any) -> List[ScopeRoot]:
     return roots
 
 
+def _snapshot_mandate(mandate: Any) -> Optional[Dict[str, Any]]:
+    if mandate is None:
+        return None
+    snapshot: Dict[str, Any] = {}
+    for key in ("mandate_id", "mission_id", "nonce", "expires_at"):
+        value = _mandate_value(mandate, key)
+        if value is not None:
+            snapshot[key] = value
+    raw_roots = _mandate_value(mandate, "scope_roots")
+    if isinstance(raw_roots, (list, tuple)):
+        snapshot["scope_roots"] = [
+            dict(item) if isinstance(item, Mapping) else item
+            for item in raw_roots
+        ]
+    elif raw_roots is not None:
+        snapshot["scope_roots"] = raw_roots
+    return snapshot or None
+
+
 class ScopeResolver:
     """Stateful fail-closed scope resolver with per-host DNS pinning."""
 
@@ -692,6 +731,13 @@ class ScopeResolver:
         pinned_ips: Optional[Sequence[str]] = None,
         cname_chain: Optional[Sequence[str]] = None,
         allow_unresolved: bool = False,
+        mandate: Any = None,
+        attestation: Any = None,
+        attestation_verifier: Optional[Any] = None,
+        machine_reader: Optional[Callable[[str], Any]] = None,
+        dns_txt_reader: Optional[Callable[[str], Any]] = None,
+        http_header_reader: Optional[Callable[[str], Any]] = None,
+        attestation_ttl_seconds: Optional[float] = None,
     ):
         raw_roots = roots if roots is not None else scope
         if raw_roots is None:
@@ -731,6 +777,31 @@ class ScopeResolver:
         self.pinned_ips: List[str] = []
         self.cname_chain: List[str] = []
         self.resolved = False
+        self.machine_reader = machine_reader
+        self.dns_txt_reader = dns_txt_reader
+        self.http_header_reader = http_header_reader
+        self.attestation_ttl_seconds = (
+            DEFAULT_ATTESTATION_TTL_SECONDS
+            if attestation_ttl_seconds is None
+            else attestation_ttl_seconds
+        )
+        selected_attestation = (
+            attestation_verifier if attestation_verifier is not None else attestation
+        )
+        if selected_attestation is None and (
+            machine_reader is not None
+            or dns_txt_reader is not None
+            or http_header_reader is not None
+            or attestation_ttl_seconds is not None
+        ):
+            selected_attestation = EphemeralAttestationVerifier(
+                machine_reader=machine_reader,
+                dns_txt_reader=dns_txt_reader,
+                http_header_reader=http_header_reader,
+                ttl_seconds=self.attestation_ttl_seconds,
+            )
+        self.attestation = selected_attestation
+        self._bound_mandate = _snapshot_mandate(mandate)
         self._pins: Dict[str, List[str]] = {}
         self._cnames: Dict[str, List[str]] = {}
         self._pending_pins: List[str] = [
@@ -766,6 +837,12 @@ class ScopeResolver:
         cname_chain: Optional[Sequence[str]] = None,
         allow_unresolved: bool = False,
         mode: str = DEFAULT_SCOPE_MODE,
+        attestation: Any = None,
+        attestation_verifier: Optional[Any] = None,
+        machine_reader: Optional[Callable[[str], Any]] = None,
+        dns_txt_reader: Optional[Callable[[str], Any]] = None,
+        http_header_reader: Optional[Callable[[str], Any]] = None,
+        attestation_ttl_seconds: Optional[float] = None,
     ) -> "ScopeResolver":
         roots = _roots_from_mandate(mandate, mode)
         policy_excluded = _policy_excluded(policy)
@@ -790,6 +867,13 @@ class ScopeResolver:
             pinned_ips=pinned_ips,
             cname_chain=cname_chain,
             allow_unresolved=allow_unresolved,
+            mandate=mandate,
+            attestation=attestation,
+            attestation_verifier=attestation_verifier,
+            machine_reader=machine_reader,
+            dns_txt_reader=dns_txt_reader,
+            http_header_reader=http_header_reader,
+            attestation_ttl_seconds=attestation_ttl_seconds,
         )
 
     def _deny(
@@ -807,6 +891,8 @@ class ScopeResolver:
         policy_version: Optional[str] = None,
         epoch: Optional[int] = None,
         ephemeral: bool = False,
+        attestation: Any = None,
+        labels: Optional[Sequence[str]] = None,
         authorization_id: str = "",
     ) -> ScopeDecision:
         decision = ScopeDecision(
@@ -823,6 +909,8 @@ class ScopeResolver:
             cname_chain=list(cname_chain or []),
             resolved=bool(resolved),
             ephemeral=bool(ephemeral),
+            attestation=attestation,
+            labels=list(labels or []),
             authorization_id=authorization_id,
         )
         self.last_decision = decision
@@ -930,6 +1018,316 @@ class ScopeResolver:
         epoch = _policy_value(policy, "epoch", self.epoch)
         return roots, excluded, str(policy_version), int(epoch or 0)
 
+    def _tier3_attestation(
+        self,
+        canonical: str,
+        mandate: Any,
+        now: Any,
+        matched_root: ScopeRoot,
+        *,
+        tier: Optional[int],
+        policy_version: str,
+        epoch: int,
+        attestation: Any = None,
+        evidence: Optional[Mapping[str, Any]] = None,
+        ttl_seconds: Optional[Any] = None,
+        authorization_id: str = "",
+        cname_chain: Optional[Sequence[str]] = None,
+        pinned_ips: Optional[Sequence[str]] = None,
+        resolved: bool = False,
+    ) -> Tuple[Optional[AttestationResult], Optional[ScopeDecision]]:
+        if tier != 3:
+            return None, None
+        if not matched_root.ephemeral:
+            return None, self._deny(
+                canonical=canonical,
+                matched_root=matched_root.value,
+                mode=matched_root.mode,
+                reason_code="attestation_missing",
+                reason="Tier 3 requires an ephemeral root declaration (signal 1)",
+                cname_chain=cname_chain,
+                pinned_ips=pinned_ips,
+                resolved=resolved,
+                policy_version=policy_version,
+                epoch=epoch,
+                ephemeral=False,
+                authorization_id=authorization_id,
+            )
+        attestation_mandate = (
+            mandate if mandate is not None else self._bound_mandate
+        )
+        if attestation_mandate is None:
+            return None, self._deny(
+                canonical=canonical,
+                matched_root=matched_root.value,
+                mode=matched_root.mode,
+                reason_code="attestation_missing",
+                reason=(
+                    "Tier 3 requires a signed mandate declaration with nonce "
+                    "for ephemeral attestation"
+                ),
+                cname_chain=cname_chain,
+                pinned_ips=pinned_ips,
+                resolved=resolved,
+                policy_version=policy_version,
+                epoch=epoch,
+                ephemeral=True,
+                authorization_id=authorization_id,
+            )
+        evidence_map: Dict[str, Any] = {}
+        if evidence is not None:
+            if not isinstance(evidence, Mapping):
+                return None, self._deny(
+                    canonical=canonical,
+                    matched_root=matched_root.value,
+                    mode=matched_root.mode,
+                    reason_code="attestation_invalid",
+                    reason="attestation evidence must be an object",
+                    cname_chain=cname_chain,
+                    pinned_ips=pinned_ips,
+                    resolved=resolved,
+                    policy_version=policy_version,
+                    epoch=epoch,
+                    ephemeral=True,
+                    authorization_id=authorization_id,
+                )
+            evidence_map = dict(evidence)
+        selected = self.attestation if attestation is None else attestation
+        if (
+            isinstance(selected, Mapping)
+            and not hasattr(selected, "verify")
+            and "verified" not in selected
+            and "allowed" not in selected
+        ):
+            for key in ("machine", "dns_txt", "http_header"):
+                if key in selected:
+                    evidence_map.setdefault(key, selected[key])
+            selected = None
+        if selected is None:
+            selected = EphemeralAttestationVerifier(
+                machine_reader=self.machine_reader,
+                dns_txt_reader=self.dns_txt_reader,
+                http_header_reader=self.http_header_reader,
+                ttl_seconds=self.attestation_ttl_seconds,
+            )
+        kwargs: Dict[str, Any] = {
+            "target": canonical,
+            "mandate": attestation_mandate,
+            "tier": 3,
+            "ephemeral_declared": True,
+            "matched_root": matched_root.value,
+            "now": now,
+        }
+        for key in ("machine", "dns_txt", "http_header"):
+            if key in evidence_map:
+                kwargs[key] = evidence_map[key]
+        if ttl_seconds is not None:
+            kwargs["ttl_seconds"] = ttl_seconds
+        try:
+            if isinstance(selected, AttestationResult):
+                raw: Any = selected
+            elif hasattr(selected, "verify") and callable(selected.verify):
+                raw = selected.verify(**kwargs)
+            elif callable(selected):
+                try:
+                    raw = selected(**kwargs)
+                except TypeError:
+                    raw = selected(canonical, attestation_mandate)
+            else:
+                raw = verify_ephemeral_attestation(**kwargs)
+        except Exception as exc:
+            return None, self._deny(
+                canonical=canonical,
+                matched_root=matched_root.value,
+                mode=matched_root.mode,
+                reason_code="attestation_invalid",
+                reason=f"attestation verifier error: {type(exc).__name__}",
+                cname_chain=cname_chain,
+                pinned_ips=pinned_ips,
+                resolved=resolved,
+                policy_version=policy_version,
+                epoch=epoch,
+                ephemeral=True,
+                authorization_id=authorization_id,
+            )
+        result: AttestationResult
+        if isinstance(raw, AttestationResult):
+            result = raw
+        elif isinstance(raw, Mapping):
+            verified = bool(raw.get("verified", raw.get("allowed", False)))
+            result = AttestationResult(
+                verified=verified,
+                reason_code=str(
+                    raw.get("reason_code")
+                    or (
+                        "attestation_verified"
+                        if verified
+                        else "attestation_invalid"
+                    )
+                ),
+                reason=str(
+                    raw.get("reason")
+                    or (
+                        "ephemeral attestation verified"
+                        if verified
+                        else "ephemeral attestation failed"
+                    )
+                ),
+                required=bool(raw.get("required", True)),
+                label=str(
+                    raw.get("label")
+                    or (AUTO_APPROVED_LABEL if verified else "")
+                ),
+                mandate_id=str(
+                    raw.get("mandate_id")
+                    or _mandate_value(attestation_mandate, "mandate_id", "")
+                    or ""
+                ),
+                nonce=str(
+                    raw.get("nonce")
+                    or _mandate_value(attestation_mandate, "nonce", "")
+                    or ""
+                ),
+                target=str(raw.get("target") or canonical),
+                tier=3,
+                signals=list(raw.get("signals") or []),
+                evidence=list(raw.get("evidence") or []),
+                issued_at=str(raw.get("issued_at") or ""),
+                expires_at=str(raw.get("expires_at") or ""),
+                mandate_expires_at=str(raw.get("mandate_expires_at") or ""),
+                ttl_seconds=float(raw.get("ttl_seconds") or 0.0),
+            )
+        elif isinstance(raw, bool):
+            if raw:
+                result = AttestationResult(
+                    verified=True,
+                    reason_code="attestation_verified",
+                    reason="custom ephemeral attestation verifier approved",
+                    required=True,
+                    label=AUTO_APPROVED_LABEL,
+                    mandate_id=str(
+                        _mandate_value(attestation_mandate, "mandate_id", "")
+                        or ""
+                    ),
+                    nonce=str(
+                        _mandate_value(attestation_mandate, "nonce", "") or ""
+                    ),
+                    target=canonical,
+                    tier=3,
+                    signals=[
+                        {
+                            "type": "mandate_declaration",
+                            "mandate_id": str(
+                                _mandate_value(
+                                    attestation_mandate, "mandate_id", ""
+                                )
+                                or ""
+                            ),
+                            "nonce": str(
+                                _mandate_value(
+                                    attestation_mandate, "nonce", ""
+                                )
+                                or ""
+                            ),
+                            "ephemeral": True,
+                            "matched_root": matched_root.value,
+                        },
+                        {"type": "custom"},
+                    ],
+                    evidence=[{"type": "custom"}],
+                )
+            else:
+                result = AttestationResult(
+                    verified=False,
+                    reason_code="attestation_invalid",
+                    reason="custom ephemeral attestation verifier denied",
+                    target=canonical,
+                    tier=3,
+                )
+        else:
+            result = AttestationResult(
+                verified=False,
+                reason_code="attestation_invalid",
+                reason="attestation verifier returned an invalid result",
+                target=canonical,
+                tier=3,
+            )
+        if result.verified and not result.label:
+            result.label = AUTO_APPROVED_LABEL
+        if result.verified:
+            expected_mandate_id = str(
+                _mandate_value(attestation_mandate, "mandate_id", "") or ""
+            )
+            expected_nonce = str(
+                _mandate_value(attestation_mandate, "nonce", "") or ""
+            )
+            if (
+                result.mandate_id
+                and expected_mandate_id
+                and result.mandate_id != expected_mandate_id
+            ):
+                code = "attestation_invalid"
+                reason = "attestation mandate_id does not match mandate"
+            elif (
+                result.nonce
+                and expected_nonce
+                and result.nonce != expected_nonce
+            ):
+                code = "attestation_invalid"
+                reason = "attestation nonce does not match mandate"
+            else:
+                code = ""
+                reason = ""
+            if not code and result.expires_at:
+                expiry = _as_utc(result.expires_at)
+                checked_now = _as_utc(
+                    now if now is not None else time.time()
+                )
+                if expiry is None or checked_now is None:
+                    code = "attestation_invalid"
+                    reason = "attestation expiry is invalid"
+                elif checked_now >= expiry:
+                    code = "attestation_invalid"
+                    reason = "attestation TTL expired"
+            if code:
+                return None, self._deny(
+                    canonical=canonical,
+                    matched_root=matched_root.value,
+                    mode=matched_root.mode,
+                    reason_code=code,
+                    reason=reason,
+                    cname_chain=cname_chain,
+                    pinned_ips=pinned_ips,
+                    resolved=resolved,
+                    policy_version=policy_version,
+                    epoch=epoch,
+                    ephemeral=True,
+                    attestation=result.to_dict(),
+                    authorization_id=authorization_id,
+                )
+        if not result.verified:
+            code = (
+                result.reason_code
+                if result.reason_code in {"attestation_missing", "attestation_invalid"}
+                else "attestation_invalid"
+            )
+            return None, self._deny(
+                canonical=canonical,
+                matched_root=matched_root.value,
+                mode=matched_root.mode,
+                reason_code=code,
+                reason=result.reason or "ephemeral attestation failed",
+                cname_chain=cname_chain,
+                pinned_ips=pinned_ips,
+                resolved=resolved,
+                policy_version=policy_version,
+                epoch=epoch,
+                ephemeral=True,
+                attestation=result.to_dict(),
+                authorization_id=authorization_id,
+            )
+        return result, None
+
     def resolve(
         self,
         target: Any = None,
@@ -944,8 +1342,13 @@ class ScopeResolver:
         context_authorized: Optional[bool] = None,
         authorization_id: str = "",
         resolver: Optional[Callable[[str], Any]] = None,
+        attestation: Any = None,
+        attestation_evidence: Optional[Mapping[str, Any]] = None,
+        ttl_seconds: Optional[Any] = None,
+        machine: Any = _NO_EVIDENCE,
+        dns_txt: Any = _NO_EVIDENCE,
+        http_header: Any = _NO_EVIDENCE,
     ) -> ScopeDecision:
-        del tier
         raw_target = self.target if target is None else target
         if context_authorized is not None:
             authorized = bool(context_authorized)
@@ -967,6 +1370,32 @@ class ScopeResolver:
         else:
             canonical = canonical_host(raw_target)
         ip_target = _parse_ip(canonical) if canonical else None
+        if any(
+            value is not _NO_EVIDENCE
+            for value in (machine, dns_txt, http_header)
+        ):
+            if isinstance(attestation_evidence, Mapping):
+                attestation_evidence = dict(attestation_evidence)
+            elif attestation_evidence is None:
+                attestation_evidence = {}
+            if isinstance(attestation_evidence, dict):
+                if machine is not _NO_EVIDENCE:
+                    attestation_evidence["machine"] = machine
+                if dns_txt is not _NO_EVIDENCE:
+                    attestation_evidence["dns_txt"] = dns_txt
+                if http_header is not _NO_EVIDENCE:
+                    attestation_evidence["http_header"] = http_header
+        effective_tier: Optional[int] = None
+        if tier is not None:
+            effective_tier = _coerce_tier(tier)
+            if effective_tier is None:
+                return self._deny(
+                    canonical=canonical,
+                    reason_code="scope_invalid",
+                    reason=f"invalid action tier {tier!r}",
+                    policy_version=self.policy_version,
+                    epoch=self.epoch,
+                )
         try:
             roots, excluded_roots, policy_version, epoch = (
                 self._root_specs_for_mandate(mandate, policy)
@@ -1112,6 +1541,32 @@ class ScopeResolver:
                     ephemeral=matched_root.ephemeral,
                 )
             pins = [str(network_target)]
+            attestation_result, denial = self._tier3_attestation(
+                canonical,
+                mandate,
+                now,
+                matched_root,
+                tier=effective_tier,
+                policy_version=policy_version,
+                epoch=epoch,
+                attestation=attestation,
+                evidence=attestation_evidence,
+                ttl_seconds=ttl_seconds,
+                pinned_ips=pins,
+                resolved=True,
+            )
+            if denial is not None:
+                return denial
+            attestation_payload = (
+                attestation_result.to_dict()
+                if attestation_result is not None
+                else None
+            )
+            labels = (
+                [attestation_result.label]
+                if attestation_result is not None and attestation_result.label
+                else []
+            )
             decision = ScopeDecision(
                 allowed=True,
                 mode=matched_root.mode,
@@ -1124,6 +1579,8 @@ class ScopeResolver:
                 epoch=epoch,
                 resolved=True,
                 ephemeral=matched_root.ephemeral,
+                attestation=attestation_payload,
+                labels=labels,
             )
             self.last_decision = decision
             self.matched_root = matched_root.value
@@ -1203,6 +1660,33 @@ class ScopeResolver:
                         ephemeral=matched_root.ephemeral,
                     )
             pins = [ip_target.compressed]
+            attestation_result, denial = self._tier3_attestation(
+                canonical,
+                mandate,
+                now,
+                matched_root,
+                tier=effective_tier,
+                policy_version=policy_version,
+                epoch=epoch,
+                attestation=attestation,
+                evidence=attestation_evidence,
+                ttl_seconds=ttl_seconds,
+                authorization_id=effective_authorization_id,
+                pinned_ips=pins,
+                resolved=True,
+            )
+            if denial is not None:
+                return denial
+            attestation_payload = (
+                attestation_result.to_dict()
+                if attestation_result is not None
+                else None
+            )
+            labels = (
+                [attestation_result.label]
+                if attestation_result is not None and attestation_result.label
+                else []
+            )
             decision = ScopeDecision(
                 allowed=True,
                 mode=matched_root.mode,
@@ -1214,6 +1698,8 @@ class ScopeResolver:
                 policy_version=policy_version,
                 epoch=epoch,
                 ephemeral=matched_root.ephemeral,
+                attestation=attestation_payload,
+                labels=labels,
                 authorization_id=effective_authorization_id,
             )
             self.last_decision = decision
@@ -1283,6 +1769,34 @@ class ScopeResolver:
             addresses = list(existing_raw_pins)
             if not addresses:
                 if self.allow_unresolved:
+                    attestation_result, denial = self._tier3_attestation(
+                        canonical,
+                        mandate,
+                        now,
+                        matched_root,
+                        tier=effective_tier,
+                        policy_version=policy_version,
+                        epoch=epoch,
+                        attestation=attestation,
+                        evidence=attestation_evidence,
+                        ttl_seconds=ttl_seconds,
+                        authorization_id=effective_authorization_id,
+                        cname_chain=aliases,
+                        resolved=False,
+                    )
+                    if denial is not None:
+                        return denial
+                    attestation_payload = (
+                        attestation_result.to_dict()
+                        if attestation_result is not None
+                        else None
+                    )
+                    labels = (
+                        [attestation_result.label]
+                        if attestation_result is not None
+                        and attestation_result.label
+                        else []
+                    )
                     self._pins.setdefault(canonical, [])
                     self._cnames[canonical] = aliases
                     decision = ScopeDecision(
@@ -1298,6 +1812,8 @@ class ScopeResolver:
                         cname_chain=aliases,
                         resolved=False,
                         ephemeral=matched_root.ephemeral,
+                        attestation=attestation_payload,
+                        labels=labels,
                         authorization_id=effective_authorization_id,
                     )
                     self.last_decision = decision
@@ -1479,6 +1995,34 @@ class ScopeResolver:
         if selected_resolver is not None:
             self._pending_cnames = []
         res = bool(new_pinned) or self.resolved
+        attestation_result, denial = self._tier3_attestation(
+            canonical,
+            mandate,
+            now,
+            matched_root,
+            tier=effective_tier,
+            policy_version=policy_version,
+            epoch=epoch,
+            attestation=attestation,
+            evidence=attestation_evidence,
+            ttl_seconds=ttl_seconds,
+            authorization_id=effective_authorization_id,
+            cname_chain=aliases,
+            pinned_ips=new_pinned,
+            resolved=res,
+        )
+        if denial is not None:
+            return denial
+        attestation_payload = (
+            attestation_result.to_dict()
+            if attestation_result is not None
+            else None
+        )
+        labels = (
+            [attestation_result.label]
+            if attestation_result is not None and attestation_result.label
+            else []
+        )
         decision = ScopeDecision(
             allowed=True,
             mode=matched_root.mode,
@@ -1492,6 +2036,8 @@ class ScopeResolver:
             cname_chain=aliases,
             resolved=res,
             ephemeral=matched_root.ephemeral,
+            attestation=attestation_payload,
+            labels=labels,
             authorization_id=effective_authorization_id,
         )
         self.last_decision = decision
@@ -1582,6 +2128,17 @@ def resolve(
     authorized: bool = False,
     context_authorized: Optional[bool] = None,
     authorization_id: str = "",
+    attestation: Any = None,
+    attestation_verifier: Optional[Any] = None,
+    attestation_evidence: Optional[Mapping[str, Any]] = None,
+    machine: Any = _NO_EVIDENCE,
+    dns_txt: Any = _NO_EVIDENCE,
+    http_header: Any = _NO_EVIDENCE,
+    ttl_seconds: Optional[Any] = None,
+    machine_reader: Optional[Callable[[str], Any]] = None,
+    dns_txt_reader: Optional[Callable[[str], Any]] = None,
+    http_header_reader: Optional[Callable[[str], Any]] = None,
+    attestation_ttl_seconds: Optional[float] = None,
 ) -> ScopeDecision:
     """Resolve a single target against a mandate or explicit roots."""
     if mandate is not None:
@@ -1596,6 +2153,12 @@ def resolve(
                 cname_chain=cname_chain,
                 allow_unresolved=allow_unresolved,
                 mode=mode,
+                attestation=attestation,
+                attestation_verifier=attestation_verifier,
+                machine_reader=machine_reader,
+                dns_txt_reader=dns_txt_reader,
+                http_header_reader=http_header_reader,
+                attestation_ttl_seconds=attestation_ttl_seconds,
             )
         except ScopeResolutionError as exc:
             return ScopeDecision(
@@ -1622,6 +2185,12 @@ def resolve(
             authorized=authorized,
             context_authorized=context_authorized,
             authorization_id=authorization_id,
+            attestation=attestation,
+            attestation_evidence=attestation_evidence,
+            machine=machine,
+            dns_txt=dns_txt,
+            http_header=http_header,
+            ttl_seconds=ttl_seconds,
         )
     engine = ScopeResolver(
         roots=roots,
@@ -1634,6 +2203,13 @@ def resolve(
         pinned_ips=pinned_ips,
         cname_chain=cname_chain,
         allow_unresolved=allow_unresolved,
+        mandate=mandate,
+        attestation=attestation,
+        attestation_verifier=attestation_verifier,
+        machine_reader=machine_reader,
+        dns_txt_reader=dns_txt_reader,
+        http_header_reader=http_header_reader,
+        attestation_ttl_seconds=attestation_ttl_seconds,
     )
     return engine.resolve(
         target,
@@ -1645,4 +2221,10 @@ def resolve(
         authorized=authorized,
         context_authorized=context_authorized,
         authorization_id=authorization_id,
+        attestation=attestation,
+        attestation_evidence=attestation_evidence,
+        machine=machine,
+        dns_txt=dns_txt,
+        http_header=http_header,
+        ttl_seconds=ttl_seconds,
     )

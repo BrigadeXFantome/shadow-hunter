@@ -300,6 +300,13 @@ class ScopeContext:
         mandate: Any = None,
         policy: Any = None,
         now: Any = None,
+        tier: Optional[int] = None,
+        attestation: Any = None,
+        attestation_evidence: Optional[Mapping[str, Any]] = None,
+        machine: Any = None,
+        dns_txt: Any = None,
+        http_header: Any = None,
+        ttl_seconds: Optional[Any] = None,
     ) -> ScopeDecision:
         raw_target = self.target if target is None else target
         canonical = _canonical_target(raw_target)
@@ -332,6 +339,19 @@ class ScopeContext:
                 active=active,
                 authorized=authorized,
                 authorization_id=authorization_id,
+                tier=tier,
+                attestation=attestation,
+                attestation_evidence=attestation_evidence,
+                ttl_seconds=ttl_seconds,
+                **{
+                    key: value
+                    for key, value in (
+                        ("machine", machine),
+                        ("dns_txt", dns_txt),
+                        ("http_header", http_header),
+                    )
+                    if value is not None
+                },
             )
         except ScopeResolutionError as exc:
             return self._deny(

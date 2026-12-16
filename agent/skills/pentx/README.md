@@ -24,10 +24,13 @@
 > authenticated loopback API, content-addressed evidence, the signed mandate
 > module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`),
 > the versioned hash-chained approval ledger v2 with explicit v1 migration,
-> and the complete scope resolver (per-root active/passive/contextual/out modes,
+> the complete scope resolver (per-root active/passive/contextual/out modes,
 > IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, DNS pinning, and rebinding
-> checks) are implemented. Mandate enforcement in the mission gate, ephemeral
-> attestation, risk budget, two-signal Tier 3, Co-Pilot default, and full
+> checks), and the two-signal ephemeral attestation module (mandate ephemeral
+> root plus machine label, DNS TXT, or HTTP header bound to the mandate nonce
+> and TTL, recording `Auto-Approved-Ephemeral`) are implemented. Mandate
+> enforcement in the mission gate, full ephemeral gate/CLI integration, risk
+> budget, signed windows, Co-Pilot default, and full
 > evidence-backed reporting are not yet complete. The target doctrine (signed mandate, fail-closed scope, risk budget,
 > two-signal Tier 3, evidence-backed reporting, Co-Pilot by default) is
 > specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do not

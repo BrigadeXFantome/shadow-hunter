@@ -4,11 +4,11 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 1 — Mandat et scope (S1-1 module de mandat HMAC terminé ; S1-2 ledger v2 à démarrer).**
+**Sprint 1 — Mandat et scope (S1-1 module de mandat HMAC terminé ; S1-2 ledger v2 terminé).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
-- Branche sprint : `feat/s1-scope-mandate` (créée depuis `feat/pentx-autonomy`).
-- Branche tâche en cours : `feat/s1-mandate-module` (S1-1).
+- Branche sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`).
+- Branche tâche en cours : `feat/s1-ledger-v2` (S1-2).
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -29,8 +29,12 @@ Dernière mise à jour : 2026-12-16
   (`scripts/lib/mandate.py`) avec JSON canonique, clé locale
   `~/.pentx/mandate.key` (`0600`, `pentx mandate init`), vérification
   signature/expiration avec skew 60 s/`policy_hash`/liaison mission-mandat-nonce,
-  erreurs typées et `plan_hash` limité à l'audit ; aucune intégration du mandat
-  au gate ou à la CLI de mission et aucune fonction d'autonomie activée.
+  erreurs typées et `plan_hash` limité à l'audit ; ledger d'approbations v2
+  versionné/hash-chaîné avec champs canoniques (`issued_at`, `decision`,
+  `use_limit`, `used_count`, `revoked_at`), refus strict du v1 en lecture et
+  migration explicite validée/atomique avec sauvegarde `.v1.bak` ; aucune
+  intégration du mandat au gate ou à la CLI de mission et aucune fonction
+  d'autonomie activée.
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
@@ -61,8 +65,8 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Finaliser S1-1 (PR `feat/s1-mandate-module` → `feat/s1-scope-mandate`) et vérifier la CI.
-2. Enchaîner S1-2 (ledger v2 + migration), S1-3 (ScopeResolver complet), S1-4 (attestation ephemeral deux signaux).
+1. Finaliser la revue et la CI de S1-2 (PR `feat/s1-ledger-v2` → `feat/s1-scope-mandate`) puis fusionner.
+2. Enchaîner S1-3 (ScopeResolver complet), S1-4 (attestation ephemeral deux signaux).
 3. Intégrer mandat, scope, ledger et budget au gate et à la CLI de mission en S1-5, puis revue de sécurité de fin de sprint.
 
 ## Journal
@@ -111,3 +115,6 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | Création de `feat/s1-scope-mandate` et `feat/s1-mandate-module` ; démarrage S1-1 |
 | 2026-12-16 | S1-1 : `lib/mandate.py` (JSON canonique, HMAC-SHA256 temps constant, validation stricte, expiration/skew, policy hash, liaison nonce/mandat/mission), clé `~/.pentx/mandate.key` `0600`, `pentx mandate init`/`--rotate`, erreurs typées |
 | 2026-12-16 | S1-1 : 382 tests verts, mandate 92,0 %, safety 93,1 %, coverage 86,3 %, mypy 35 fichiers, bandit HIGH OK, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | S1-1 : PR #21 ouverte puis fusionnée dans `feat/s1-scope-mandate` (`d278418`) ; alerte CodeQL chmod corrigée ; branche `feat/s1-mandate-module` supprimée ; création de `feat/s1-ledger-v2` |
+| 2026-12-16 | S1-2 : ledger v2 versionné/hash-chaîné (`schema_version: 2`, champs canoniques `issued_at`/`decision`/`use_limit`/`used_count`/`revoked_at`), rejet strict v1, migration explicite validée/atomique avec sauvegarde `.v1.bak`, compatibilité API/CLI/gate |
+| 2026-12-16 | S1-2 : 388 tests verts, approvals 83,6 %, safety 91,6 %, coverage 86,1 %, mypy 35 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |

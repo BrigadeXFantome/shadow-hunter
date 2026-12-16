@@ -2350,6 +2350,9 @@ class RiskGate:
             "source": source,
             "reason": reason,
             "expires_at": request.expires_at,
+            "issued_at": request.issued_at,
+            "use_limit": request.use_limit,
+            "used_count": request.used_count,
             "max_uses": request.max_uses,
             "use_count": request.use_count,
         }

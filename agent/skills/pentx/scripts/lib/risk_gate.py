@@ -53,6 +53,7 @@ from scope_context import (
     host as canonical_host,
     host_in_scope,
 )
+from scope_resolver import ScopeResolver
 
 
 DEFAULT_SCOPE: Tuple[str, ...] = ()
@@ -732,7 +733,7 @@ class RiskGate:
         clock: Optional[Callable[[], datetime]] = None,
         human_authorization: Optional[Any] = None,
         scope_context: Optional[Any] = None,
-        scope_resolver: Optional[Callable[[str], Any]] = None,
+        scope_resolver: Optional[Any] = None,
         mission_id: str = "",
         mandate_id: str = "",
         session_id: str = "",
@@ -1185,6 +1186,16 @@ class RiskGate:
             return provided
         if isinstance(provided, dict):
             return ScopeContext.from_dict(provided)
+        if isinstance(provided, ScopeResolver):
+            return ScopeContext.build(
+                target_host,
+                scope=[root.to_dict() for root in provided.roots],
+                excluded=[root.value for root in provided.excluded_roots],
+                mode=provided.mode,
+                policy_version=provided.policy_version,
+                epoch=provided.epoch,
+                resolver=provided,
+            )
         cached = self._scope_contexts.get(target_host)
         if cached is not None:
             return cached
@@ -1196,6 +1207,39 @@ class RiskGate:
         self._scope_contexts[target_host] = context
         return context
 
+    def authorize_contextual(
+        self,
+        target: Any,
+        *,
+        authorization_id: str = "",
+        action: str = "",
+        expires_at: Optional[float] = None,
+    ) -> str:
+        canonical = canonical_host(target)
+        if not canonical:
+            raise ValueError("target has no valid canonical host")
+        if isinstance(self.scope_resolver, ScopeResolver):
+            return self.scope_resolver.authorize_contextual(
+                canonical,
+                authorization_id=authorization_id,
+                action=action,
+                expires_at=expires_at,
+            )
+        if isinstance(self.scope_context, ScopeResolver):
+            return self.scope_context.authorize_contextual(
+                canonical,
+                authorization_id=authorization_id,
+                action=action,
+                expires_at=expires_at,
+            )
+        context = self._scope_context_for(canonical)
+        return context._engine().authorize_contextual(
+            canonical,
+            authorization_id=authorization_id,
+            action=action,
+            expires_at=expires_at,
+        )
+
     def _evaluate_scope(
         self,
         action: str,
@@ -1203,14 +1247,36 @@ class RiskGate:
         *,
         active: bool = True,
     ) -> ScopeDecision:
-        context = self._scope_context_for(target_host)
-        resolver = self.scope_resolver or getattr(context, "_resolver", None)
-        decision = context.evaluate(
-            target_host,
-            action=action,
-            resolver=resolver,
-            active=active,
-        )
+        if isinstance(self.scope_context, ScopeResolver):
+            decision = self.scope_context.resolve(
+                target_host,
+                action=action,
+                active=active,
+            )
+        elif (
+            self.scope_context is None
+            and isinstance(self.scope_resolver, ScopeResolver)
+        ):
+            decision = self.scope_resolver.resolve(
+                target_host,
+                action=action,
+                active=active,
+            )
+        else:
+            context = self._scope_context_for(target_host)
+            resolver = (
+                None
+                if isinstance(self.scope_resolver, ScopeResolver)
+                else self.scope_resolver
+            )
+            if resolver is None:
+                resolver = getattr(context, "_resolver", None)
+            decision = context.evaluate(
+                target_host,
+                action=action,
+                resolver=resolver,
+                active=active,
+            )
         if decision.allowed and self.grant.scope:
             if not host_in_scope(target_host, self.grant.scope):
                 decision = ScopeDecision(
@@ -1225,6 +1291,9 @@ class RiskGate:
                     epoch=decision.epoch,
                     cname_chain=list(decision.cname_chain),
                     resolved=decision.resolved,
+                    attestation=decision.attestation,
+                    ephemeral=decision.ephemeral,
+                    authorization_id=decision.authorization_id,
                 )
         self.audit.append(
             {

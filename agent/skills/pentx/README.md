@@ -22,11 +22,13 @@
 > **Status: alpha / Sprint 1.** Sprint 0 hardening is merged to `main` under tag
 > `pentx-autonomy-s0`. Fail-closed scope, blocking approval checks, an
 > authenticated loopback API, content-addressed evidence, the signed mandate
-> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`), and
-> the versioned hash-chained approval ledger v2 with explicit v1 migration are
-> implemented. Mandate enforcement in the mission gate, risk budget, two-signal
-> Tier 3, Co-Pilot default, and full evidence-backed reporting are not yet
-> complete. The target doctrine (signed mandate, fail-closed scope, risk budget,
+> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`),
+> the versioned hash-chained approval ledger v2 with explicit v1 migration,
+> and the complete scope resolver (per-root active/passive/contextual/out modes,
+> IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, DNS pinning, and rebinding
+> checks) are implemented. Mandate enforcement in the mission gate, ephemeral
+> attestation, risk budget, two-signal Tier 3, Co-Pilot default, and full
+> evidence-backed reporting are not yet complete. The target doctrine (signed mandate, fail-closed scope, risk budget,
 > two-signal Tier 3, evidence-backed reporting, Co-Pilot by default) is
 > specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do not
 > treat the claims below as already enforced. Start with

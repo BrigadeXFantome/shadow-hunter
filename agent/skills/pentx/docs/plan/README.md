@@ -10,7 +10,7 @@ ici, en français.
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
 | Branche programme | `feat/pentx-autonomy` ; aucun code runtime modifié par la Phase 0 |
-| Sprint 0 — fondations de sûreté | En cours sur `feat/s0-fondations` ; S0-1 à S0-8 mergées, S0-T en revue sur `test/refactor-doctrine` |
+| Sprint 0 — fondations de sûreté | Terminé sur `feat/s0-fondations` (S0-1 à S0-8 et S0-T mergées) ; PR de gate vers `feat/pentx-autonomy` en cours |
 | `main` | Baseline stable, non modifiée |
 | Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations bloquant, API loopback authentifiée, preuves content-addressed ; refus hard-deny avant autorisation humaine et overrides legacy inopérants ; mandat signé, budget de risque et Tier 3 deux signaux encore à venir |
 
@@ -19,10 +19,8 @@ conforme. Les sprints S0 à S5 corrigent cet écart.
 
 ## Prochaines décisions à prendre
 
-1. Fusionner S0-T après revue sécurité et CI verte.
-2. Valider les critères de sortie du jalon S0, puis fusionner
-   `feat/s0-fondations` dans `feat/pentx-autonomy` et le programme dans `main`
-   avec le tag `pentx-autonomy-s0`.
+1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
+2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
 3. Démarrer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
    attestation ephemeral, intégration gate/CLI).
 

@@ -4,11 +4,10 @@ Dernière mise à jour : 2026-12-16
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-1 à S0-8 mergées ; S0-T en revue).**
+**Sprint 0 — Fondations (S0-1 à S0-8 et S0-T mergées ; jalon S0 en cours de fusion vers `main`).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
-- Branche sprint : `feat/s0-fondations`.
-- Branche S0-T : `test/refactor-doctrine`.
+- Branche sprint : `feat/s0-fondations` (S0-T mergé via PR [#18](https://github.com/BrigadeXFantome/shadow-hunter/pull/18)).
 - Documentation : mergée dans la branche programme.
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -55,12 +54,9 @@ Dernière mise à jour : 2026-12-16
 
 ## Prochaines actions
 
-1. Fusionner S0-T (refactor de doctrine) après revue sécurité et CI verte de la PR.
-2. Valider le jalon S0 : fusionner `feat/s0-fondations` dans
-   `feat/pentx-autonomy`, puis le programme dans `main` avec le tag
-   `pentx-autonomy-s0`.
-3. Préparer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
-   attestation ephemeral, intégration gate/CLI).
+1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
+2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
+3. Créer `feat/s1-scope-mandate` et démarrer S1-1 (module de mandat HMAC).
 
 ## Journal
 
@@ -103,3 +99,4 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | PR #17 (S0-8 → sprint) mergée ; S0-8 terminé ; branche `test/refactor-doctrine` créée |
 | 2026-12-16 | S0-T : tests d'invariants d'abord (hard-deny non autorisable, scope avant hard-deny, grant vide fail-closed, expiration bloquante), gate réordonné et anciens tests adaptés avec références ADR-0001/0002/0004 |
 | 2026-12-16 | S0-T : 338 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,4 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | PR #18 (S0-T → sprint) mergée ; S0-T terminé ; Sprint 0 complet |

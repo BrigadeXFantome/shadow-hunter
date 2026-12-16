@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 0 — foundation remediation (S0-T in review)**.
+Status: **Sprint 0 complete — S0 gate in progress (S0-1–S0-8 and S0-T merged).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -42,8 +42,8 @@ only by a new superseding ADR.
 ## Current program status
 
 - Phase 0: documentation bootstrap merged into `feat/pentx-autonomy` via PR #7.
-- Sprint 0: S0-1 through S0-8 merged on `feat/s0-fondations`; S0-T doctrine
-  test refactor is in review on `test/refactor-doctrine`.
+- Sprint 0: S0-1 through S0-8 and S0-T are merged on `feat/s0-fondations`; the
+  S0 gate merge into `feat/pentx-autonomy` and `main` is in progress.
 - `main` remains the stable baseline until the Sprint 0 gate.
 - The runtime now enforces fail-closed scope, blocking approval expiry/replay
   and ledger integrity, authenticated loopback approval API, content-addressed

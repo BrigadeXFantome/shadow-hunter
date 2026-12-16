@@ -263,7 +263,7 @@ Tests :
 **Fichiers :** `risk_gate.py`, `execution_policy.py`, `risk_engine.py`,
 `pentx.py`, tests.
 
-**État :** implémenté sur `test/refactor-doctrine`, revue en cours.
+**État :** mergé dans le sprint via la PR #18.
 
 Sous-tâches :
 

@@ -19,9 +19,10 @@
 
 </div>
 
-> **Status: alpha / foundation remediation.** Sprint 0 hardening is in progress:
-> fail-closed scope, blocking approval checks, an authenticated loopback API, and
-> content-addressed evidence are implemented, but the signed mandate, risk
+> **Status: alpha / Sprint 0 gate.** Sprint 0 hardening is complete and being
+> merged to `main` under tag `pentx-autonomy-s0`. Fail-closed scope, blocking
+> approval checks, an authenticated loopback API, and content-addressed evidence
+> are implemented, but the signed mandate, risk
 > budget, two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting
 > are not yet complete. The target doctrine (signed mandate, fail-closed scope,
 > risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)

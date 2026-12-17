@@ -14,6 +14,8 @@ from approvals import (
     ApprovalRequest,
 )
 from risk_engine import RiskManager
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _gate_fixtures import FIXTURE_KEY, fixture_mandate
 from risk_gate import (
     ExecutionFeedback,
     GateAudit,
@@ -53,6 +55,13 @@ class RiskGateTests(unittest.TestCase):
             grant = OperatorGrant()
         kwargs.setdefault("quick_approval_prompt", lambda request: True)
         kwargs.setdefault("approval_ledger_path", str(self.ledger_path))
+        mission_id = kwargs.get("mission_id") or "msn_test_fixture"
+        mandate_id = kwargs.get("mandate_id") or "mnd_test_fixture"
+        kwargs.setdefault(
+            "mandate",
+            fixture_mandate(mission_id=mission_id, mandate_id=mandate_id),
+        )
+        kwargs.setdefault("mandate_key", FIXTURE_KEY)
         return RiskGate(
             manager=self.manager,
             operator_grant=grant,
@@ -107,21 +116,35 @@ class RiskGateTests(unittest.TestCase):
         self.assertIn("high-risk action allowed with logging", decision.reasons)
 
     def test_plan_approval_covers_non_hard_deny_subdomains(self):
-        # ADR-0004: plan approval still covers non-hard-deny actions across
-        # subdomains, while hard-deny refusal is tested separately below.
+        # ADR-0004: plan approval still covers non-hard-deny Tier 2 actions
+        # across subdomains; Tier 3 is tested separately below.
         gate = self.make_gate()
-        decision = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
+        decision = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            self.critical_findings(),
+            target="example.com",
+            interactive=False,
+        )
         self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
         self.assertFalse(decision.allowed)
 
         payload = gate.approve_plan(
-            "example.com", "IMPACT", source="test", reason="lab"
+            "example.com", "DATA_READ", source="test", reason="lab"
         )
         self.assertEqual(payload["status"], "approved")
         self.assertEqual(gate.human_authorization.scope, "mission")
-        self.assertTrue(gate.human_covers("PERSISTENCE", "example.com", "IMPACT"))
+        self.assertTrue(
+            gate.human_covers("EXPLOIT_SQLI", "example.com", "DATA_READ")
+        )
 
-        allowed = gate.evaluate("PERSISTENCE", "IMPACT", target="api.example.com")
+        allowed = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            self.critical_findings(),
+            target="api.example.com",
+            interactive=False,
+        )
         self.assertTrue(allowed.allowed)
         self.assertEqual(allowed.authorization_source, "human")
         self.assertTrue(allowed.human_authority)
@@ -186,7 +209,7 @@ class RiskGateTests(unittest.TestCase):
         scope = scope_records[0]["scope"]
         self.assertFalse(scope["allowed"])
         self.assertEqual(scope["mode"], "active")
-        self.assertEqual(scope["policy_version"], "1")
+        self.assertEqual(scope["policy_version"], "gate-policy-1.0")
         self.assertIn("epoch", scope)
         self.assertIn("pinned_ips", scope)
 
@@ -246,10 +269,16 @@ class RiskGateTests(unittest.TestCase):
 
         gate = self.make_gate(clock=clock, approval_ttl_seconds=30)
         payload = gate.approve_plan(
-            "example.com", "IMPACT", source="test", reason="lab"
+            "example.com", "DATA_READ", source="test", reason="lab"
         )
         current["now"] = now + timedelta(seconds=31)
-        decision = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
+        decision = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            self.critical_findings(),
+            target="example.com",
+            interactive=False,
+        )
 
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.status, GateStatus.DENY)
@@ -396,17 +425,23 @@ class RiskGateTests(unittest.TestCase):
 
     def test_revoke_plan_removes_human_authority(self):
         gate = self.make_gate()
-        payload = gate.approve_plan("example.com", "IMPACT", source="test")
+        payload = gate.approve_plan("example.com", "DATA_READ", source="test")
         self.assertTrue(
-            gate.human_covers("PERSISTENCE", "example.com", "IMPACT")
+            gate.human_covers("EXPLOIT_SQLI", "example.com", "DATA_READ")
         )
         gate.approval_channel.revoke(
             payload["approval_id"], actor="operator", reason="stop"
         )
         self.assertFalse(
-            gate.human_covers("PERSISTENCE", "example.com", "IMPACT")
+            gate.human_covers("EXPLOIT_SQLI", "example.com", "DATA_READ")
         )
-        decision = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
+        decision = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            self.critical_findings(),
+            target="example.com",
+            interactive=False,
+        )
         self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
 
     def test_expired_action_approval_is_refused(self):
@@ -495,7 +530,7 @@ class RiskGateTests(unittest.TestCase):
     def test_multi_use_action_approval_consumes_until_limit(self):
         gate = self.make_gate()
         payload = gate.approve_action(
-            "PERSISTENCE",
+            "EXPLOIT_RCE",
             "example.com",
             goal="DATA_EXFIL",
             max_uses=2,
@@ -503,8 +538,9 @@ class RiskGateTests(unittest.TestCase):
         )
         for expected_uses, expected_status in ((1, "approved"), (2, "consumed")):
             decision = gate.evaluate(
-                "PERSISTENCE",
+                "EXPLOIT_RCE",
                 "DATA_EXFIL",
+                self.critical_findings(),
                 target="example.com",
                 interactive=False,
             )
@@ -514,8 +550,9 @@ class RiskGateTests(unittest.TestCase):
             self.assertEqual(stored.use_count, expected_uses)
             self.assertEqual(stored.effective_status(gate.clock()), expected_status)
         replay = gate.evaluate(
-            "PERSISTENCE",
+            "EXPLOIT_RCE",
             "DATA_EXFIL",
+            self.critical_findings(),
             target="example.com",
             interactive=False,
         )
@@ -525,14 +562,15 @@ class RiskGateTests(unittest.TestCase):
     def test_action_approval_does_not_authorize_other_action_or_target(self):
         gate = self.make_gate()
         payload = gate.approve_action(
-            "PERSISTENCE",
+            "EXPLOIT_RCE",
             "example.com",
             goal="DATA_EXFIL",
             source="test",
         )
         other_target = gate.evaluate(
-            "PERSISTENCE",
+            "EXPLOIT_RCE",
             "DATA_EXFIL",
+            [finding(9.8, host="other.test")],
             target="other.test",
             interactive=False,
         )
@@ -540,8 +578,9 @@ class RiskGateTests(unittest.TestCase):
         self.assertEqual(other_target.status, GateStatus.APPROVAL_REQUIRED)
 
         other_action = gate.evaluate(
-            "TAKEOVER",
+            "EXPLOIT_SQLI",
             "DATA_EXFIL",
+            self.critical_findings(),
             target="example.com",
             interactive=False,
         )
@@ -552,8 +591,9 @@ class RiskGateTests(unittest.TestCase):
         )
 
         allowed = gate.evaluate(
-            "PERSISTENCE",
+            "EXPLOIT_RCE",
             "DATA_EXFIL",
+            self.critical_findings(),
             target="example.com",
             interactive=False,
         )
@@ -623,6 +663,7 @@ class RiskGateTests(unittest.TestCase):
             authorization_scope="action",
             targets=["example.com"],
             actions=["EXPLOIT_RCE"],
+            mandate_id="mnd_test_fixture",
         )
         raw = request.to_dict()
         raw["action_fingerprint"] = "0" * 64
@@ -663,11 +704,17 @@ class RiskGateTests(unittest.TestCase):
 
     def test_revoked_cached_approval_denies_evaluate(self):
         gate = self.make_gate()
-        payload = gate.approve_plan("example.com", "IMPACT", source="test")
+        payload = gate.approve_plan("example.com", "DATA_READ", source="test")
         gate.approval_channel.revoke(
             payload["approval_id"], actor="operator", reason="stop"
         )
-        decision = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
+        decision = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            self.critical_findings(),
+            target="example.com",
+            interactive=False,
+        )
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.status, GateStatus.DENY)
         self.assertEqual(decision.authorization_source, "approval_revoked")
@@ -713,7 +760,13 @@ class RiskGateTests(unittest.TestCase):
         gate = self.make_gate()
 
         with self.assertRaises(GateBlocked) as captured:
-            gate.require("PERSISTENCE", "IMPACT", target="example.com")
+            gate.require(
+                "EXPLOIT_SQLI",
+                "DATA_READ",
+                self.critical_findings(),
+                target="example.com",
+                interactive=False,
+            )
 
         decision = captured.exception.decision
         self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
@@ -744,10 +797,10 @@ class RiskGateTests(unittest.TestCase):
             "PERSISTENCE", "PERSISTENCE", target="example.com"
         )
 
-        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "tier_denied")
         self.assertEqual(decision.canonical_tier, "Critical")
         self.assertFalse(decision.verdict.denied)
-        self.assertIn("approve action PERSISTENCE", decision.approval_hint)
 
     def test_operator_cap_limits_profile_but_not_canonical_risk(self):
         gate = self.make_gate(grant=OperatorGrant(cap="Low", floor="Low"))

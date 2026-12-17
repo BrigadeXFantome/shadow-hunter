@@ -43,10 +43,18 @@ un resolver de scope complet.
 
 ### S1-5 — Intégration gate et CLI
 
+- Statut : `review` sur `feat/s1-gate-cli-integration` (2026-12-17).
 - `risk_gate.py` vérifie le mandat, le scope, le ledger et le budget à chaque
-  décision.
-- CLI : création de mandat, affichage du statut, erreurs actionnables.
-- Tests : aucun chemin legacy ne doit contourner le mandat.
+  décision ; aucun chemin legacy ne contourne le mandat.
+- Absence explicite `--gate-absent`/`GateAbsent`, sans fallback silencieux.
+- CLI : `mandate init|create|status|amendments|history|approve|reject|
+  propose-extension|propose-tier|propose-budget|propose-exclude`, wizard
+  interactif et `--answers-file`, erreurs actionnables (`awaiting_mandate`).
+- Mission : notices d'amendement, propositions issues des découvertes,
+  auto-application bornée en Auto-Pilot.
+- Tests : aucun chemin legacy ne doit contourner le mandat ; gate absent
+  explicite et audité ; workflow complet proposition → décision → re-signature
+  → historique.
 
 ## Critères d'acceptation
 

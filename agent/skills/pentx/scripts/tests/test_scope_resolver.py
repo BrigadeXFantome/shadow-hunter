@@ -10,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from risk_engine import RiskManager
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _gate_fixtures import FIXTURE_KEY, fixture_mandate
 from risk_gate import GateAudit, GateStatus, OperatorGrant, RiskGate, _host_in_scope
 from scope_context import (
     ScopeContext,
@@ -408,6 +410,13 @@ class GateScopeTests(unittest.TestCase):
     def gate(self, **kwargs):
         kwargs.setdefault("approval_ledger_path", str(self.root / "approvals.jsonl"))
         kwargs.setdefault("quick_approval_prompt", lambda request: True)
+        mission_id = kwargs.get("mission_id") or "msn_test_fixture"
+        mandate_id = kwargs.get("mandate_id") or "mnd_test_fixture"
+        kwargs.setdefault(
+            "mandate",
+            fixture_mandate(mission_id=mission_id, mandate_id=mandate_id),
+        )
+        kwargs.setdefault("mandate_key", FIXTURE_KEY)
         return RiskGate(
             manager=RiskManager(),
             audit=GateAudit(self.root / "gate-audit.jsonl"),
@@ -1047,6 +1056,13 @@ class ScopeIntegrationTests(unittest.TestCase):
     def gate(self, **kwargs):
         kwargs.setdefault("approval_ledger_path", str(self.root / "approvals.jsonl"))
         kwargs.setdefault("quick_approval_prompt", lambda request: True)
+        mission_id = kwargs.get("mission_id") or "msn_test_fixture"
+        mandate_id = kwargs.get("mandate_id") or "mnd_test_fixture"
+        kwargs.setdefault(
+            "mandate",
+            fixture_mandate(mission_id=mission_id, mandate_id=mandate_id),
+        )
+        kwargs.setdefault("mandate_key", FIXTURE_KEY)
         return RiskGate(
             manager=RiskManager(),
             audit=GateAudit(self.root / "gate-audit.jsonl"),

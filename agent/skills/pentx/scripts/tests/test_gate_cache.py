@@ -10,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from risk_engine import RiskManager
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _gate_fixtures import FIXTURE_KEY, fixture_mandate
 from risk_gate import (
     ExecutionFeedback,
     GateAudit,
@@ -90,6 +92,13 @@ class GateCacheTests(unittest.TestCase):
         kwargs.setdefault("clock", self.clock)
         kwargs.setdefault("quick_approval_prompt", lambda request: True)
         kwargs.setdefault("approval_ledger_path", str(self.ledger_path))
+        mission_id = kwargs.get("mission_id") or "msn_test_fixture"
+        mandate_id = kwargs.get("mandate_id") or "mnd_test_fixture"
+        kwargs.setdefault(
+            "mandate",
+            fixture_mandate(mission_id=mission_id, mandate_id=mandate_id),
+        )
+        kwargs.setdefault("mandate_key", FIXTURE_KEY)
         return RiskGate(
             manager=RiskManager(),
             operator_grant=grant or OperatorGrant(),
@@ -147,7 +156,9 @@ class GateCacheTests(unittest.TestCase):
 
         self.assertFalse(decision.allowed)
         self.assertFalse(decision.cache_hit)
-        self.assertEqual(decision.status, GateStatus.APPROVAL_REQUIRED)
+        self.assertEqual(decision.status, GateStatus.DENY)
+        self.assertEqual(decision.authorization_source, "mandate_policy_mismatch")
+        self.assertEqual(decision.reason_code, "mandate_policy_mismatch")
         self.assertGreaterEqual(gate.cache_metrics()["invalidations"], 1)
 
     def test_policy_version_change_changes_key_and_policy_version(self):
@@ -175,13 +186,17 @@ class GateCacheTests(unittest.TestCase):
 
         gate = self.make_gate(cache_ttl_seconds=30)
         initial = gate.evaluate("PASSIVE", "RECON", target="example.com")
-        gate.mandate_id = "mandate-2"
+        self.assertTrue(initial.allowed)
+        replacement = fixture_mandate(nonce="ffffffffffffffffffffffffffffffff")
+        gate.set_mandate(replacement)
         changed_mandate = gate.evaluate("PASSIVE", "RECON", target="example.com")
+        self.assertTrue(changed_mandate.allowed)
         self.assertNotEqual(initial.cache_key, changed_mandate.cache_key)
         self.assertFalse(changed_mandate.cache_hit)
 
         gate.graph_version = "graph-v2"
         changed_graph = gate.evaluate("PASSIVE", "RECON", target="example.com")
+        self.assertTrue(changed_graph.allowed)
         self.assertNotEqual(changed_mandate.cache_key, changed_graph.cache_key)
         self.assertFalse(changed_graph.cache_hit)
 
@@ -291,8 +306,23 @@ class GateCacheTests(unittest.TestCase):
 
     def test_human_decisions_and_feedback_invalidate(self):
         gate = self.make_gate(cache_ttl_seconds=30)
-        gate.approve_plan("example.com", "IMPACT", source="test")
-        human = gate.evaluate("PERSISTENCE", "IMPACT", target="example.com")
+        gate.approve_plan("example.com", "DATA_READ", source="test")
+        human = gate.evaluate(
+            "EXPLOIT_SQLI",
+            "DATA_READ",
+            [
+                {
+                    "host": "example.com",
+                    "category": "sqli",
+                    "name": "SQLi",
+                    "status": "Confirmed",
+                    "severity": "Critical",
+                    "cvss": 9.8,
+                    "capability": "sqli",
+                }
+            ],
+            target="example.com",
+        )
         self.assertTrue(human.allowed)
         self.assertEqual(human.authorization_source, "human")
         self.assertEqual(len(gate.cache), 0)

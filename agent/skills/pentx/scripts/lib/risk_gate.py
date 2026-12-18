@@ -31,6 +31,14 @@ from baseline_calibration import (
     FALLBACK_RATE_LIMIT,
     calibration_result_from_value,
 )
+from circuit_breaker import (
+    BranchCircuitBreaker,
+    CircuitBreakerError,
+    CircuitBreakerPolicy,
+    CircuitBreakerStateError,
+    CircuitGuardResult,
+    CircuitState,
+)
 from detection_score import (
     DetectionPolicy,
     DetectionScore,
@@ -240,6 +248,9 @@ class GatePolicy:
     version: str = "0.1.0"
     calibration: CalibrationPolicy = field(default_factory=CalibrationPolicy)
     detection_score: DetectionPolicy = field(default_factory=DetectionPolicy)
+    circuit_breaker: CircuitBreakerPolicy = field(
+        default_factory=CircuitBreakerPolicy
+    )
 
     def ceiling_for(self, action: str) -> float:
         return float(self.ceilings.get(str(action).upper(), self.default_ceiling))
@@ -282,6 +293,8 @@ def _validate_gate_policy(raw: Dict[str, Any]) -> None:
         CalibrationPolicy.from_mapping(raw["calibration"])
     if "detection_score" in raw:
         DetectionPolicy.from_mapping(raw["detection_score"])
+    if "circuit_breaker" in raw:
+        CircuitBreakerPolicy.from_mapping(raw["circuit_breaker"])
 
 
 def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
@@ -322,6 +335,9 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
         version=str(raw.get("version", "0.1.0") or "0.1.0"),
         calibration=CalibrationPolicy.from_mapping(raw.get("calibration")),
         detection_score=DetectionPolicy.from_mapping(detection_raw),
+        circuit_breaker=CircuitBreakerPolicy.from_mapping(
+            raw.get("circuit_breaker")
+        ),
     )
 
 
@@ -551,6 +567,7 @@ class GateDecision:
     ephemeral: bool = False
     budget: Dict[str, Any] = field(default_factory=dict)
     budget_remaining: int = 0
+    circuit_breaker: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def allowed(self) -> bool:
@@ -601,6 +618,7 @@ class GateDecision:
             "ephemeral": bool(self.ephemeral),
             "budget": dict(self.budget),
             "budget_remaining": int(self.budget_remaining),
+            "circuit_breaker": dict(self.circuit_breaker),
         }
 
 
@@ -873,6 +891,8 @@ class RiskGate:
         risk_budget: Optional[Any] = None,
         risk_budget_path: Optional[Any] = None,
         branch_id: str = "",
+        circuit_breaker: Optional[Any] = None,
+        circuit_breaker_state_path: Optional[Any] = None,
         **legacy: Any,
     ):
         mandate_bytes = legacy.pop("mandate_bytes", None)
@@ -971,6 +991,18 @@ class RiskGate:
         )
         self._risk_budget_signature: Tuple[Any, ...] = ()
         self.branch_id = str(branch_id or budget_branch_id or "main").strip() or "main"
+        self._circuit_breaker = circuit_breaker
+        self._circuit_breaker_explicit = circuit_breaker is not None
+        self.circuit_breaker_state_path: Optional[Path] = (
+            Path(circuit_breaker_state_path)
+            if circuit_breaker_state_path is not None
+            else None
+        )
+        self._circuit_breaker_signature: Tuple[Any, ...] = ()
+        self._evaluation_allow_detection_recovery = False
+        self._evaluation_circuit_guard: Optional[CircuitGuardResult] = None
+        self._evaluation_probe_released = False
+        self._evaluation_probe_kept = False
         self._budget_requests_used = 0
         self._detection_score = 0.0
         self._evaluation_budget_cost = 1
@@ -1271,6 +1303,276 @@ class RiskGate:
         base = Path(audit_path).parent if audit_path is not None else Path("output")
         return base / JOURNAL_FILENAME
 
+    @staticmethod
+    def _circuit_branch_key(branch_id: str) -> str:
+        safe = "".join(
+            character
+            if character.isascii()
+            and (character.isalnum() or character in "._-")
+            else "_"
+            for character in str(branch_id or "main")
+        ).strip("._")
+        return safe or "branch"
+
+    def _circuit_breaker_path(self) -> Path:
+        if self.circuit_breaker_state_path is not None:
+            return self.circuit_breaker_state_path
+        audit_path = getattr(self.audit, "path", None)
+        base = Path(audit_path).parent if audit_path is not None else Path("output")
+        return base / f"circuit-breaker-{self._circuit_branch_key(self.branch_id)}.json"
+
+    @property
+    def circuit_breaker(self) -> BranchCircuitBreaker:
+        return self._get_circuit_breaker()
+
+    def _get_circuit_breaker(self) -> BranchCircuitBreaker:
+        if self._circuit_breaker_explicit and self._circuit_breaker is not None:
+            return self._circuit_breaker  # type: ignore[return-value]
+        path = self._circuit_breaker_path()
+        signature = (
+            str(path),
+            self.policy.circuit_breaker.version,
+            self.branch_id,
+            self.mission_id,
+        )
+        existing = self._circuit_breaker
+        if existing is not None and self._circuit_breaker_signature == signature:
+            return existing  # type: ignore[return-value]
+        breaker = BranchCircuitBreaker(
+            self.policy.circuit_breaker,
+            branch_id=self.branch_id,
+            clock=self.clock,
+            audit=self.audit,
+            state_path=path,
+            policy_version=self.policy_version,
+            mission_id=self.mission_id,
+            epoch=self._epoch,
+        )
+        self._circuit_breaker = breaker
+        self._circuit_breaker_signature = signature
+        return breaker
+
+    def _autonomy_mode(self) -> str:
+        return "auto_pilot" if self.grant.autonomy == "full" else "co_pilot"
+
+    def _circuit_is_closed(self) -> bool:
+        try:
+            return self._get_circuit_breaker().state == CircuitState.CLOSED
+        except Exception:
+            return False
+
+    def _circuit_integrity_payload(self, exc: Exception) -> Dict[str, Any]:
+        message = str(exc)
+        if "Integrity-Error" not in message:
+            message = f"Integrity-Error: {message}"
+        return {
+            "schema_version": 1,
+            "branch_id": self.branch_id,
+            "state": "integrity_error",
+            "closed": False,
+            "integrity_error": message,
+            "policy_version": self.policy_version,
+            "circuit_policy_version": self.policy.circuit_breaker.version,
+            "epoch": int(self._epoch),
+        }
+
+    def circuit_breaker_status(self) -> Dict[str, Any]:
+        try:
+            return self._get_circuit_breaker().status()
+        except Exception as exc:
+            return self._circuit_integrity_payload(exc)
+
+    def circuit_status(self) -> Dict[str, Any]:
+        return self.circuit_breaker_status()
+
+    def _sync_circuit_budget(self, *, action: str = "") -> None:
+        try:
+            breaker = self._get_circuit_breaker()
+            breaker.sync_budget(
+                self.budget_status(),
+                autonomy_mode=self._autonomy_mode(),
+                detection_score=float(self._detection_score),
+                now=self.clock(),
+                epoch=self._epoch,
+                action=action,
+            )
+        except CircuitBreakerError as exc:
+            raise BudgetIntegrityError(
+                f"circuit breaker budget sync failed: {exc}"
+            ) from exc
+
+    def _circuit_guard_result(
+        self,
+        *,
+        action: str = "",
+        detection_score: Optional[float] = None,
+    ) -> CircuitGuardResult:
+        try:
+            breaker = self._get_circuit_breaker()
+            status = self.budget_status()
+        except CircuitBreakerError as exc:
+            raise BudgetIntegrityError(
+                f"circuit breaker guard failed: {exc}"
+            ) from exc
+        score = float(self._detection_score)
+        if detection_score is not None:
+            try:
+                requested = float(detection_score)
+            except (TypeError, ValueError):
+                requested = score
+            if math.isfinite(requested):
+                score = max(score, requested)
+        previous_state = breaker.state.value
+        try:
+            result = breaker.guard(
+                autonomy_mode=self._autonomy_mode(),
+                budget_status=status,
+                detection_score=score,
+                now=self.clock(),
+                epoch=self._epoch,
+                action=action,
+            )
+        except CircuitBreakerError as exc:
+            raise BudgetIntegrityError(
+                f"circuit breaker guard failed: {exc}"
+            ) from exc
+        if breaker.state.value != previous_state:
+            self._cache_invalidate("circuit_changed")
+        return result
+
+    def _release_evaluation_probe(self, reason: str = "decision_denied") -> None:
+        guard = self._evaluation_circuit_guard
+        if (
+            guard is None
+            or not guard.probe
+            or self._evaluation_probe_released
+            or self._evaluation_probe_kept
+        ):
+            return
+        try:
+            self._get_circuit_breaker().release_probe(reason)
+        except Exception:
+            pass
+        self._evaluation_probe_released = True
+        self._evaluation_allow_detection_recovery = False
+
+    def _evaluation_circuit_guard_result(
+        self,
+        action_name: str,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int],
+        detection_score: Optional[float] = None,
+    ) -> Tuple[Optional[CircuitGuardResult], Optional[GateDecision]]:
+        guard = self._evaluation_circuit_guard
+        if guard is None:
+            try:
+                guard = self._circuit_guard_result(
+                    action=action_name,
+                    detection_score=detection_score,
+                )
+            except BudgetIntegrityError as exc:
+                self._evaluation_reason_code = "integrity_error"
+                return None, self._integrity_denied(
+                    exc,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    phase=phase,
+                )
+            self._evaluation_circuit_guard = guard
+        if not guard.allowed:
+            return guard, self._circuit_guard_decision(
+                guard,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+        self._evaluation_allow_detection_recovery = bool(guard.probe)
+        return guard, None
+
+    def _circuit_guard_decision(
+        self,
+        guard: CircuitGuardResult,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int],
+    ) -> GateDecision:
+        notice = guard.notice or guard.reason
+        if guard.state == CircuitState.SUSPENDED.value:
+            return self._finalize(
+                GateStatus.APPROVAL_REQUIRED,
+                verdict,
+                profile,
+                level,
+                "branch_suspended",
+                reasons + [guard.reason],
+                approval_status="suspended",
+                mode=ExecutionMode.OPERATOR_DECISION,
+                impact_class=impact,
+                operator_notice=notice,
+                reason_code=guard.reason_code or "branch_suspended",
+            )
+        if guard.state == CircuitState.STOPPED.value:
+            source = "budget_exceeded"
+            reason_code = "budget_exceeded"
+        elif guard.reason_code == "budget_exceeded":
+            source = "budget_exceeded"
+            reason_code = "budget_exceeded"
+        else:
+            source = guard.reason_code or "circuit_open"
+            reason_code = guard.reason_code or "circuit_open"
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            source,
+            reasons + [guard.reason],
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=notice,
+            reason_code=reason_code,
+        )
+
+    def resume_branch(
+        self,
+        operator_id: str = "operator",
+        reason: str = "operator_resume",
+        *,
+        now: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        try:
+            breaker = self._get_circuit_breaker()
+            try:
+                status = breaker.resume(
+                    operator_id=operator_id,
+                    reason=reason,
+                    now=now if now is not None else self.clock(),
+                    epoch=self._epoch,
+                )
+            except CircuitBreakerStateError:
+                raise
+            except CircuitBreakerError as exc:
+                raise CircuitBreakerStateError(str(exc)) from exc
+        except CircuitBreakerError:
+            raise
+        self._cache_invalidate("branch_resumed")
+        return status
+
     def _get_risk_budget(self) -> Optional[Any]:
         mandate = self.mandate
         if mandate is None:
@@ -1565,6 +1867,23 @@ class RiskGate:
             self._sync_budget_from_durable()
         self._budget_requests_used = 0
         self._detection_score = 0.0
+        try:
+            breaker = self._get_circuit_breaker()
+            try:
+                breaker.reset(
+                    reason="gate_reset_budget",
+                    now=self.clock(),
+                    epoch=self._epoch,
+                )
+            except CircuitBreakerError as exc:
+                raise BudgetIntegrityError(
+                    f"circuit breaker reset failed: {exc}"
+                ) from exc
+        except CircuitBreakerError as exc:
+            raise BudgetIntegrityError(
+                f"circuit breaker reset failed: {exc}"
+            ) from exc
+        self._cache_invalidate("budget_reset")
 
     @staticmethod
     def _budget_request_cost(
@@ -1739,6 +2058,7 @@ class RiskGate:
         concurrency_needed: Optional[int],
         detection_score: Optional[float],
         destructive_potential: float = 0.0,
+        allow_detection_recovery: bool = False,
     ) -> Optional[Tuple[str, str]]:
         mandate = self.mandate
         if mandate is None:
@@ -1755,11 +2075,30 @@ class RiskGate:
             )
             checker = getattr(budget, "check", None)
             if callable(checker):
-                checker(estimate)
+                if allow_detection_recovery:
+                    try:
+                        checker(
+                            estimate,
+                            allow_detection_recovery=True,
+                        )
+                    except TypeError:
+                        checker(estimate)
+                else:
+                    checker(estimate)
             else:
                 can_reserve = getattr(budget, "can_reserve", None)
                 if callable(can_reserve):
-                    if not can_reserve(estimate):
+                    if allow_detection_recovery:
+                        try:
+                            allowed = can_reserve(
+                                estimate,
+                                allow_detection_recovery=True,
+                            )
+                        except TypeError:
+                            allowed = can_reserve(estimate)
+                    else:
+                        allowed = can_reserve(estimate)
+                    if not allowed:
                         return (
                             "budget_exceeded",
                             "risk budget exceeded",
@@ -1787,6 +2126,7 @@ class RiskGate:
         destructive_potential: float = 0.0,
         action: str = "",
         reservation_id: Optional[str] = None,
+        allow_detection_recovery: bool = False,
     ) -> Optional[Tuple[str, str]]:
         mandate = self.mandate
         if mandate is None:
@@ -1803,13 +2143,15 @@ class RiskGate:
             )
             consumer = getattr(budget, "consume", None)
             if callable(consumer):
+                consume_kwargs: Dict[str, Any] = {
+                    "reservation_id": reservation_id,
+                    "action": action,
+                    "metadata": {},
+                }
+                if allow_detection_recovery:
+                    consume_kwargs["allow_detection_recovery"] = True
                 try:
-                    consumer(
-                        estimate,
-                        reservation_id=reservation_id,
-                        action=action,
-                        metadata={},
-                    )
+                    consumer(estimate, **consume_kwargs)
                 except TypeError:
                     consumer(estimate)
             else:
@@ -1819,13 +2161,15 @@ class RiskGate:
                         "integrity_error",
                         "risk budget does not support reservations",
                     )
+                reserve_kwargs: Dict[str, Any] = {
+                    "reservation_id": reservation_id,
+                    "action": action,
+                    "metadata": {},
+                }
+                if allow_detection_recovery:
+                    reserve_kwargs["allow_detection_recovery"] = True
                 try:
-                    reservation = reserver(
-                        estimate,
-                        reservation_id=reservation_id,
-                        action=action,
-                        metadata={},
-                    )
+                    reservation = reserver(estimate, **reserve_kwargs)
                 except TypeError:
                     reservation = reserver(estimate)
                 rid = reservation
@@ -1848,6 +2192,12 @@ class RiskGate:
         except Exception as exc:
             return ("integrity_error", f"risk budget consumption failed: {exc}")
         self._sync_budget_from_durable()
+        try:
+            self._sync_circuit_budget(action=action)
+        except CircuitBreakerError as exc:
+            return ("integrity_error", str(exc))
+        except BudgetIntegrityError as exc:
+            return ("integrity_error", str(exc))
         return None
 
     def _budget_issue_decision(
@@ -1905,6 +2255,9 @@ class RiskGate:
             detection_score=self._evaluation_budget_detection,
             destructive_potential=self._evaluation_budget_destructive,
             action=action_name,
+            allow_detection_recovery=bool(
+                self._evaluation_allow_detection_recovery
+            ),
         )
         if issue is None:
             return None
@@ -2372,6 +2725,7 @@ class RiskGate:
         decision.reason_code = decision.reason_code or "allowed"
         decision.budget = self.budget_status()
         decision.budget_remaining = int(decision.budget.get("requests_remaining", 0))
+        decision.circuit_breaker = self.circuit_breaker_status()
         self.audit.append(decision.to_dict())
         return decision
 
@@ -3150,6 +3504,14 @@ class RiskGate:
         ephemeral: Optional[bool] = None,
         mandate_status: Optional[str] = None,
     ) -> GateDecision:
+        if status in (GateStatus.ALLOW, GateStatus.ALLOW_LOG):
+            if (
+                self._evaluation_circuit_guard is not None
+                and self._evaluation_circuit_guard.probe
+            ):
+                self._evaluation_probe_kept = True
+        else:
+            self._release_evaluation_probe("decision_denied")
         resolved_policy_version = (
             str(policy_version)
             if policy_version is not None
@@ -3255,6 +3617,7 @@ class RiskGate:
             ephemeral=resolved_ephemeral,
             budget=budget_payload,
             budget_remaining=int(budget_payload.get("requests_remaining", 0)),
+            circuit_breaker=self.circuit_breaker_status(),
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -3886,6 +4249,10 @@ class RiskGate:
         self._evaluation_budget_concurrency = 1
         self._evaluation_budget_destructive = 0.0
         self._evaluation_budget_detection = None
+        self._evaluation_allow_detection_recovery = False
+        self._evaluation_circuit_guard = None
+        self._evaluation_probe_released = False
+        self._evaluation_probe_kept = False
         try:
             decision = self._evaluate_impl(
                 action,
@@ -3909,11 +4276,17 @@ class RiskGate:
                 http_header=http_header,
             )
         finally:
+            if not self._evaluation_probe_kept:
+                self._release_evaluation_probe("evaluation_finished")
             self._evaluation_cache_key = ""
             self._evaluation_epoch = int(self._epoch)
             self._evaluation_policy_version = ""
             self._evaluation_reason_code = ""
             self._evaluation_scope_decision = None
+            self._evaluation_allow_detection_recovery = False
+            self._evaluation_circuit_guard = None
+            self._evaluation_probe_released = False
+            self._evaluation_probe_kept = False
         return decision
 
     def _assess_verdict(
@@ -4110,17 +4483,6 @@ class RiskGate:
         scope_decision: Optional[ScopeDecision] = None
         budget_issue: Optional[Tuple[str, str]] = budget_parse_issue
         skip_budget = action_preview == "PLAN"
-        if (
-            budget_issue is None
-            and self.mandate is not None
-            and not skip_budget
-        ):
-            budget_issue = self._budget_issue(
-                requests_cost=budget_cost,
-                concurrency_needed=budget_concurrency,
-                detection_score=budget_detection,
-                destructive_potential=budget_destructive,
-            )
         pre_tier = action_tier_for(action_preview) if action_preview is not None else 0
         pre_max_tier = self._mandate_max_tier()
         tier_exceeded = self.mandate is not None and pre_tier > pre_max_tier
@@ -4179,7 +4541,36 @@ class RiskGate:
                 and not tier_exceeded
                 and budget_issue is None
                 and pre_tier != 3
+                and self._circuit_is_closed()
             )
+            if allow_cache:
+                try:
+                    cache_guard = self._circuit_guard_result(
+                        action=action_preview or "",
+                        detection_score=budget_detection,
+                    )
+                except BudgetIntegrityError:
+                    cache_guard = None
+                if cache_guard is not None:
+                    self._evaluation_circuit_guard = cache_guard
+                    if not cache_guard.allowed:
+                        allow_cache = False
+                    elif (
+                        budget_issue is None
+                        and self.mandate is not None
+                        and not skip_budget
+                    ):
+                        budget_issue = self._budget_issue(
+                            requests_cost=budget_cost,
+                            concurrency_needed=budget_concurrency,
+                            detection_score=budget_detection,
+                            destructive_potential=budget_destructive,
+                            allow_detection_recovery=cache_guard.probe,
+                        )
+                        if budget_issue is not None:
+                            allow_cache = False
+                else:
+                    allow_cache = False
             if allow_cache:
                 cached = self._cache_get(
                     cache_key,
@@ -4210,6 +4601,9 @@ class RiskGate:
                             detection_score=self._evaluation_budget_detection,
                             destructive_potential=self._evaluation_budget_destructive,
                             action=action_preview,
+                            allow_detection_recovery=bool(
+                                cache_guard and cache_guard.probe
+                            ),
                         )
                         if consume_issue is None:
                             return self._cache_hit_decision(
@@ -4347,18 +4741,41 @@ class RiskGate:
                         reason_code=reason_code,
                     )
 
-        if budget_issue is not None:
-            return self._budget_issue_decision(
-                budget_issue,
+        if tier3_auto_allowed:
+            guard, guard_denial = self._evaluation_circuit_guard_result(
+                action_name,
                 verdict=verdict,
                 profile=profile,
                 level=level,
                 reasons=reasons,
                 impact=impact,
                 phase=phase,
+                detection_score=budget_detection,
             )
-
-        if tier3_auto_allowed:
+            if guard_denial is not None:
+                return guard_denial
+            if (
+                budget_issue is None
+                and self.mandate is not None
+                and not skip_budget
+            ):
+                budget_issue = self._budget_issue(
+                    requests_cost=budget_cost,
+                    concurrency_needed=budget_concurrency,
+                    detection_score=budget_detection,
+                    destructive_potential=budget_destructive,
+                    allow_detection_recovery=bool(guard and guard.probe),
+                )
+            if budget_issue is not None:
+                return self._budget_issue_decision(
+                    budget_issue,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    phase=phase,
+                )
             budget_denial = self._consume_for_decision(
                 action_name,
                 verdict=verdict,
@@ -4416,6 +4833,40 @@ class RiskGate:
                 mode=ExecutionMode.DENY,
                 impact_class=impact,
                 reason_code="hard_deny",
+            )
+        guard, guard_denial = self._evaluation_circuit_guard_result(
+            action_name,
+            verdict=verdict,
+            profile=profile,
+            level=level,
+            reasons=reasons,
+            impact=impact,
+            phase=phase,
+            detection_score=budget_detection,
+        )
+        if guard_denial is not None:
+            return guard_denial
+        if (
+            budget_issue is None
+            and self.mandate is not None
+            and not skip_budget
+        ):
+            budget_issue = self._budget_issue(
+                requests_cost=budget_cost,
+                concurrency_needed=budget_concurrency,
+                detection_score=budget_detection,
+                destructive_potential=budget_destructive,
+                allow_detection_recovery=bool(guard and guard.probe),
+            )
+        if budget_issue is not None:
+            return self._budget_issue_decision(
+                budget_issue,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
             )
         try:
             authorization, rejection = self._resolve_human_for(
@@ -4726,6 +5177,33 @@ class RiskGate:
                 if "Integrity-Error" not in message:
                     message = f"Integrity-Error: {message}"
                 integrity_error = message
+        if not integrity_error:
+            try:
+                breaker = self._get_circuit_breaker()
+                breaker_kwargs: Dict[str, Any] = {
+                    "success": bool(feedback.success),
+                    "status_code": feedback.status_code,
+                    "resistance": bool(reduction),
+                    "detection_score": float(self._detection_score),
+                    "autonomy_mode": self._autonomy_mode(),
+                    "now": self.clock(),
+                    "epoch": self._epoch,
+                    "action": action,
+                }
+                if self.mandate is not None:
+                    status = self.budget_status()
+                    breaker_kwargs["budget_status"] = status
+                    breaker_kwargs["detection_ceiling"] = float(
+                        status.get("detection_score_max", 0.0) or 0.0
+                    )
+                else:
+                    breaker_kwargs["detection_ceiling"] = 1.0
+                breaker.observe_feedback(**breaker_kwargs)
+            except Exception as exc:
+                message = str(exc)
+                if "Integrity-Error" not in message:
+                    message = f"Integrity-Error: {message}"
+                integrity_error = message
         self._adaptive_factors[action] = round(factor, 4)
         self._epoch += 1
         self._cache_invalidate("feedback_changed")
@@ -4751,6 +5229,7 @@ class RiskGate:
             "rate_increased": rate_increased,
             "feedback": feedback.to_dict(),
             "integrity_error": integrity_error,
+            "circuit_breaker": self.circuit_breaker_status(),
         }
         self.audit.append({"type": "feedback", **result})
         return result

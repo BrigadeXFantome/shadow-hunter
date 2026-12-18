@@ -1,6 +1,6 @@
 # Sprint 2 — Budget de risque et bruit adaptatif
 
-**Branche :** `feat/s2-detection-score` depuis `feat/pentx-autonomy`
+**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-4 sur `feat/s2-circuit-breaker`)
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 
@@ -57,3 +57,20 @@
 
 Simuler une cible résistante (`429`), montrer la baisse de débit, le score, la
 pause de branche, puis la reprise après cooldown.
+
+## Implémentation (S2-4)
+
+- `scripts/lib/circuit_breaker.py` : politique versionnée (`cooldown_seconds`,
+  codes `429`/`503` soutenus, seuils `suspension_ratio`/`stop_ratio`), états
+  `closed`, `open`, `half_open`, `suspended`, `stopped`, persistance atomique
+  `0600` par branche, restauration stricte fail-closed et audit des transitions.
+- `RiskGate` : contournement du cache hors état `closed`, sonde de récupération
+  unique en `half_open` sans lever les autres limites du budget
+  (`RiskBudget.allow_detection_recovery`), suspension Co-Pilot à 80 %, arrêt à
+  100 %, isolement par branche et reprise opérateur (`resume_branch`).
+- `MissionController` : suspension/arrêt de la branche concernée, notification
+  opérateur, reprise après re-planification ou reprise explicite, persistance de
+  l'état et section `Circuit Breaker & Suspension` du rapport.
+- Tests : ouverture/cooldown/sonde unique/reprise, résistance soutenue, 80 %/100 %
+  Co-Pilot et Auto-Pilot, corruption et persistance, cache, isolation des
+  branches, replay budgétaire et intégration mission/rapport.

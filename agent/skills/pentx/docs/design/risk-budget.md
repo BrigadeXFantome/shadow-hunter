@@ -148,3 +148,27 @@ progressive and require a stable window.
   resistance when a retry eventually succeeds. Mission observations expose the
   detection metadata and an AssetGraph-ready draft `budget_signal`; S4a remains
   responsible for durable graph-event hashing and envelope publication.
+
+## Implementation (S2-4)
+
+- Module: `scripts/lib/circuit_breaker.py` — `CircuitBreakerPolicy`,
+  `BranchCircuitBreaker`, `CircuitGuardResult`, strict restore of durable
+  branch state (`0600`, atomic replacement), and typed configuration/state
+  errors.
+- Policy and transitions: version `1.0`, `60 s` cooldown, sustained `429`/`503`
+  threshold 2, Co-Pilot suspension at `80 %` and stop at `100 %`, optional
+  detection-score ceiling. Open circuits cool down before re-planification;
+  half-open permits exactly one recovery probe; failed probes reopen with a
+  fresh cooldown. Operator resume is refused while open/stopped.
+- Gate and budget integration: `RiskGate` bypasses cached decisions whenever
+  the breaker is not closed, records every transition in audit, exposes status
+  and branch resume, and persists the durable branch-scoped breaker state.
+  Recovery probes skip only the detection-score ceiling through
+  `RiskBudget.allow_detection_recovery`; request, concurrency,
+  destructive, and mandatory scope/approval checks remain enforced. Malformed
+  or cross-branch persisted state fails closed rather than resetting to closed.
+- Mission and report: `MissionController` maps breaker states to mission
+  suspension/exhaustion, emits operator notices and resume metadata, preserves
+  blocked outcomes, re-plans after cooldown, and exposes an escaped
+  `Circuit Breaker & Suspension` report section. Only the affected branch is
+  suspended; unrelated branches retain their own breaker state.

@@ -16,6 +16,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   settlements, releases, idempotent consumption, expiry, branch-scoped
   concurrency/destructive/request/detection limits, durable hash-chained JSONL
   ledger, and detection score persistence.
+- S2-2 bounded baseline calibration (`scripts/lib/baseline_calibration.py`):
+  `GET`/`HEAD`-only probes, configurable five-minute default cap, serial
+  low-rate scheduling, timeout clamping, cancellation, strict versioned result
+  validation, and deterministic one-request-per-second/concurrency-one fallback.
 
 ### Changed
 
@@ -26,7 +30,11 @@ All notable changes to the Pentx skill are documented here. The format follows
 - `RiskGate` and `RiskManager` estimate and consume risk budget per action,
   including cache hits, high-risk allows, ephemeral Tier 3, and human-approved
   decisions; `PLAN` approvals do not consume budget, and feedback updates the
-  persisted detection score.
+  persisted detection score. Calibration policy is configured in
+  `config/gate_policy.json`; `RiskGate.apply_calibration()` caps profiles
+  fail-closed and invalidates cache/epoch with audit, while missions run and
+  persist calibration before active actions and include it in the mission
+  summary.
 
 ### Security
 
@@ -34,6 +42,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   integrity, unauthenticated API, unverified findings, and secret leakage.
 - Risk budget checks and durable consumption fail closed on exceeded limits,
   malformed reservations, missing ledgers, or hash-chain corruption.
+- Calibration rejects credentials, control characters, invalid ports, and
+  non-HTTP(S) URLs; output samples and error reasons redact sensitive data.
+  Missing, malformed, failed, or cancelled calibration forces one
+  request/second and concurrency one, including missions without a calibrator.
 
 ### Notes
 

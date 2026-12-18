@@ -100,6 +100,11 @@
       "dry_run": false
     }
   ],
+  "calibration": {
+    "max_duration_seconds": 300.0,
+    "rate_limit": 1.0,
+    "request_timeout_seconds": 10.0
+  },
   "approval": {
     "quick_approval_max_tier": "Critical",
     "token_required_for": ["Critical", "Catastrophic"],

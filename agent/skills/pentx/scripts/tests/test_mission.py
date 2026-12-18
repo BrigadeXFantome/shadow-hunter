@@ -16,6 +16,10 @@ from approval_api import ApprovalApiServer, init_token
 from approval_client import ApprovalApiClient
 from approvals import ApprovalIntegrityError, ApprovalLedger
 from coverage_matrix import CoverageEntry, CoverageMatrix
+from baseline_calibration import (
+    CalibrationResult,
+    CalibrationSample,
+)
 from mission import MissionController, MissionState
 from planner import Planner
 from risk_engine import RiskManager
@@ -705,6 +709,161 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(recovered[0]["event_id"], decision["event_id"])
         self.assertEqual(recovered[1]["status"], SUSPENDED)
         self.assertEqual(recovered[1]["decision_event_id"], decision["event_id"])
+
+    def test_calibration_fallback_runs_before_actions_and_is_persisted(self):
+        class FailingCalibrator:
+            def __init__(self):
+                self.calls = 0
+
+            def run(self):
+                self.calls += 1
+                return CalibrationResult.fallback_result(
+                    reason="target calibration failed",
+                    elapsed_seconds=1.5,
+                )
+
+        calibrator = FailingCalibrator()
+        controller = self.controller(calibrator=calibrator)
+        state = controller.run()
+
+        self.assertEqual(calibrator.calls, 1)
+        self.assertEqual(state.status, "done")
+        self.assertTrue(state.calibration["fallback"])
+        self.assertEqual(state.calibration["state"], "failed")
+        self.assertEqual(state.calibration["rate_limit"], 1.0)
+        self.assertEqual(state.calibration["concurrency"], 1)
+        self.assertEqual(state.calibration["reason"], "target calibration failed")
+        self.assertTrue(controller.gate.calibration_status()["fallback"])
+        notices = [
+            item
+            for item in state.operator_notices
+            if item.get("action_id") == "calibration.baseline"
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["mode"], "degraded")
+        self.assertIn("1 request/second, concurrency 1", notices[0]["notice"])
+        execution = json.loads(controller.execution_path.read_text())
+        self.assertEqual(execution["calibration"]["state"], "failed")
+        self.assertTrue(execution["calibration"]["fallback"])
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("## Baseline Calibration", summary)
+        self.assertIn("`True`", summary)
+        self.assertIn("target calibration failed", summary)
+
+    def test_successful_calibration_records_baseline_without_fallback_notice(self):
+        class SuccessfulCalibrator:
+            def run(self):
+                return CalibrationResult(
+                    state="completed",
+                    fallback=False,
+                    samples=(
+                        CalibrationSample(
+                            method="GET",
+                            url="https://example.com/",
+                            status_code=200,
+                            latency_ms=25.0,
+                        ),
+                    ),
+                    elapsed_seconds=0.2,
+                )
+
+        controller = self.controller(calibrator=SuccessfulCalibrator())
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertTrue(state.calibration["completed"])
+        self.assertFalse(state.calibration["fallback"])
+        self.assertIsNone(state.calibration["rate_limit"])
+        self.assertIsNone(state.calibration["concurrency"])
+        self.assertFalse(controller.gate.calibration_status()["fallback"])
+        self.assertFalse(
+            any(
+                item.get("action_id") == "calibration.baseline"
+                for item in state.operator_notices
+            )
+        )
+
+    def test_calibrator_exception_falls_back_and_mission_continues(self):
+        class RaisingCalibrator:
+            def run(self):
+                raise RuntimeError("transport unavailable")
+
+        controller = self.controller(calibrator=RaisingCalibrator())
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertTrue(state.calibration["fallback"])
+        self.assertIn("RuntimeError", state.calibration["reason"])
+        self.assertTrue(controller.gate.calibration_status()["fallback"])
+        self.assertEqual(state.calibration["rate_limit"], 1.0)
+        self.assertEqual(state.calibration["concurrency"], 1)
+
+    def test_missing_calibrator_applies_deterministic_fallback(self):
+        controller = self.controller()
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertTrue(state.calibration["fallback"])
+        self.assertEqual(state.calibration["state"], "failed")
+        self.assertEqual(state.calibration["reason"], "calibration unavailable")
+        self.assertEqual(state.calibration["rate_limit"], 1.0)
+        self.assertEqual(state.calibration["concurrency"], 1)
+        self.assertTrue(controller.gate.calibration_status()["fallback"])
+        evaluation = controller.gate.evaluate(
+            "SCAN", "RECON", target="example.com"
+        )
+        self.assertEqual(evaluation.profile.concurrency, 1)
+        self.assertLessEqual(evaluation.profile.rate_limit, 1.0)
+
+    def test_invalid_stored_calibration_can_be_replaced_by_new_calibration(self):
+        controller = self.controller(calibrator=type(
+            "C", (), {"run": lambda self: CalibrationResult.fallback_result(reason="x")}
+        )())
+        state = controller.run()
+        self.assertTrue(state.calibration["fallback"])
+
+        class RecoveryCalibrator:
+            def run(self):
+                return CalibrationResult(
+                    state="completed",
+                    fallback=False,
+                    elapsed_seconds=0.1,
+                )
+
+        resumed = self.controller(
+            session=controller.session,
+            resume=True,
+            calibrator=RecoveryCalibrator(),
+        )
+        loaded = resumed._load_state()
+        loaded.calibration = {"state": "corrupted"}
+        resumed._run_calibration(loaded)
+
+        self.assertTrue(loaded.calibration["completed"])
+        self.assertFalse(loaded.calibration["fallback"])
+        self.assertFalse(resumed.gate.calibration_status()["fallback"])
+        self.assertEqual(loaded.calibration["state"], "completed")
+
+    def test_invalid_stored_calibration_is_replaced_with_fallback(self):
+        controller = self.controller()
+        state = self.controller(calibrator=type(
+            "C", (), {"run": lambda self: CalibrationResult.fallback_result(reason="x")}
+        )()).run()
+        resumed = self.controller(session=controller.session, resume=True)
+        loaded = resumed._load_state()
+        loaded.calibration = {"state": "corrupted"}
+        resumed._run_calibration(loaded)
+
+        self.assertTrue(loaded.calibration["fallback"])
+        self.assertEqual(loaded.calibration["reason"], "invalid calibration state")
+        self.assertTrue(resumed.gate.calibration_status()["fallback"])
+        self.assertTrue(
+            any(
+                item.get("action_id") == "calibration.baseline"
+                and "invalid" in item.get("notice", "")
+                for item in loaded.operator_notices
+            )
+        )
 
     def test_corrupt_action_journal_halts_mission(self):
         controller = self.controller()

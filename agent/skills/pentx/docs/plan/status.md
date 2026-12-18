@@ -5,11 +5,12 @@ Dernière mise à jour : 2026-12-18
 ## Phase courante
 
 **Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés et fusionnés).**
-**Sprint 2 — Budget et bruit adaptatif (S2-1 implémenté, revue en cours).**
+**Sprint 2 — Budget et bruit adaptatif (S2-1 fusionné ; S2-2 implémenté, revue en cours).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
-- Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`).
+- Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
+- Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, revue en cours.
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -60,13 +61,21 @@ Dernière mise à jour : 2026-12-18
   estimation `RiskManager.estimate_budget`, intégration `RiskGate` avec
   consommation avant toute autorisation (cache, humain, Tier 3 éphémère,
   high-risk), `PLAN` exempté, persistance du score via `record_feedback` et
-  refus fail-closed sur dépassement ou intégrité.
+  refus fail-closed sur dépassement ou intégrité ; S2-2 :
+  `scripts/lib/baseline_calibration.py` (calibration `GET`/`HEAD` à bas débit,
+  plafond 300 s par défaut configurable dans `gate_policy.json`, timeout borné
+  au temps restant, annulation et fallback déterministe 1 requête/seconde,
+  concurrence 1), `RiskGate.apply_calibration()` fail-closed avec invalidation
+  du cache, epoch et audit, exécution avant les actions actives puis
+  persistance dans `state.json`/`execution.json` et section dédiée du résumé de
+  mission.
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
   `lib/ephemeral_attestation.py`, `lib/mandate_evolution.py`,
-  `lib/mandate_wizard.py` et `lib/risk_budget.py`.
+  `lib/mandate_wizard.py`, `lib/risk_budget.py` et
+  `lib/baseline_calibration.py`.
 
 ## Décisions prises
 
@@ -96,11 +105,11 @@ Dernière mise à jour : 2026-12-18
 
 ## Prochaines actions
 
-1. Finaliser la revue et la PR S2-1 `feat/s2-risk-budget` vers
-   `feat/pentx-autonomy` (RiskBudget, intégration gate/engine, tests de
-   concurrence et couverture ciblée).
-2. Démarrer S2-2 (calibration baseline bornée) sur une branche dédiée depuis
-   `feat/pentx-autonomy` après fusion de S2-1.
+1. Finaliser la revue et la PR S2-2 `feat/s2-baseline-calibration` vers
+   `feat/pentx-autonomy` (calibration bornée, fallback gate/mission, tests,
+   couverture ciblée et CI).
+2. Après fusion de S2-2, démarrer S2-3 (DetectionScore) sur une branche dédiée
+   depuis `feat/pentx-autonomy`.
 
 ## Journal
 
@@ -164,3 +173,6 @@ Dernière mise à jour : 2026-12-18
 | 2026-12-18 | Sprint 1 clôturé : revue de sécurité de fin de sprint, statut et backlog mis à jour, préparation de la fusion `feat/s1-scope-mandate` → `feat/pentx-autonomy` |
 | 2026-12-18 | S2-1 : `risk_budget.py` (réservations/règlements/consommation atomiques, TTL, concurrence, destructif, détection, ledger JSONL hash-chaîné `0600`), estimateur `RiskManager`, intégration `RiskGate` (cache, humain, Tier 3, high-risk, `PLAN` exempté, feedback persistant), tests de concurrence/intégration et schéma d'événements aligné |
 | 2026-12-18 | S2-1 : 526 tests verts, coverage 86,7 %, safety modules 91,3 % (risk_budget 93,1 %), mypy 40 fichiers, bandit HIGH, coverage ciblée 90 % ; `ruff` à valider en CI |
+| 2026-12-18 | S2-1 : PR #27 fusionnée dans `feat/pentx-autonomy` (`1213284`) ; branche `feat/s2-baseline-calibration` créée pour S2-2 |
+| 2026-12-18 | S2-2 : `baseline_calibration.py` (sondes `GET`/`HEAD`, plafond 300 s configurable, bas débit, timeout borné, annulation, fallback 1 req/s concurrence 1), politique `gate_policy.json`, `RiskGate.apply_calibration` fail-closed avec cache/epoch/audit, exécution mission avant actions actives, persistance et rapport, fallback par défaut sans calibrateur |
+| 2026-12-18 | S2-2 : 559 tests verts, coverage 87,1 %, safety modules 91,4 % (baseline_calibration 92,7 %), mypy 41 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK ; `ruff` à valider en CI |

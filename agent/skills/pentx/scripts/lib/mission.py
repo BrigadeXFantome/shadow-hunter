@@ -21,6 +21,7 @@ from action_journal import (
     SUSPENDED,
 )
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
+from baseline_calibration import CalibrationResult
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
@@ -118,6 +119,7 @@ class MissionState:
     no_exploit: bool = False
     target_profile: Dict[str, Any] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
+    calibration: Dict[str, Any] = field(default_factory=dict)
     skill_packs: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
@@ -160,6 +162,7 @@ class MissionState:
             "no_exploit": self.no_exploit,
             "target_profile": dict(self.target_profile),
             "coverage": dict(self.coverage),
+            "calibration": dict(self.calibration),
             "skill_packs": list(self.skill_packs),
             "metadata": dict(self.metadata),
         }
@@ -204,6 +207,7 @@ class MissionState:
             no_exploit=bool(raw.get("no_exploit", False)),
             target_profile=dict(raw.get("target_profile", {}) or {}),
             coverage=dict(raw.get("coverage", {}) or {}),
+            calibration=dict(raw.get("calibration", {}) or {}),
             skill_packs=[
                 str(item) for item in (raw.get("skill_packs", []) or [])
             ],
@@ -272,6 +276,7 @@ class MissionController:
         approval_poll_interval: float = 1.0,
         approval_id: Optional[str] = None,
         skill_packs: Optional[Iterable[str]] = None,
+        calibrator: Optional[Any] = None,
     ):
         self.target = str(target)
         self.target_port = int(target_port) if target_port else None
@@ -425,6 +430,7 @@ class MissionController:
         self.approval_timeout = max(1, int(approval_timeout))
         self.approval_poll_interval = max(0.01, float(approval_poll_interval))
         self.resume_approval_id = str(approval_id or "").strip()
+        self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
@@ -635,6 +641,7 @@ class MissionController:
             "finding_keys": list(state.finding_keys),
             "target_profile": dict(state.target_profile),
             "coverage": dict(state.coverage),
+            "calibration": dict(state.calibration),
             "skill_packs": list(state.skill_packs),
             "pending_approval_id": state.pending_approval_id,
             "pending_action": state.pending_action,
@@ -866,6 +873,71 @@ class MissionController:
             applied.add(key)
             print(f"  [MISSION] action {action} pre-approved by operator")
         self._save_state(state)
+
+    def _run_calibration(self, state: MissionState) -> None:
+        existing = dict(state.calibration or {})
+        stored_valid = False
+        result: Optional[CalibrationResult] = None
+        if existing:
+            try:
+                result = CalibrationResult.from_dict(existing)
+                stored_valid = True
+            except Exception:
+                result = None
+        if result is None and self.calibrator is not None:
+            try:
+                runner = getattr(self.calibrator, "run", None)
+                raw = runner() if callable(runner) else self.calibrator()
+                result = (
+                    raw
+                    if isinstance(raw, CalibrationResult)
+                    else CalibrationResult.from_dict(raw)
+                )
+            except Exception as exc:
+                result = CalibrationResult.fallback_result(
+                    reason=f"calibration error: {type(exc).__name__}"
+                )
+        if result is None:
+            result = CalibrationResult.fallback_result(
+                reason=(
+                    "invalid calibration state"
+                    if existing
+                    else "calibration unavailable"
+                )
+            )
+        if self.gate is not None:
+            status = self.gate.apply_calibration(result)
+            fallback = bool(status.get("fallback"))
+            reason = str(status.get("reason", ""))
+        else:
+            fallback = bool(result.fallback)
+            reason = result.reason
+        if not stored_valid:
+            state.calibration = result.to_dict()
+            if fallback:
+                notice = (
+                    "Stored baseline calibration was invalid; "
+                    if existing
+                    else ""
+                )
+                notice += (
+                    "fallback 1 request/second, concurrency 1 applied"
+                    + (f": {reason}" if reason else "")
+                )
+                state.operator_notices.append(
+                    {
+                        "action_id": "calibration.baseline",
+                        "mode": "degraded",
+                        "impact_class": "",
+                        "notice": notice,
+                    }
+                )
+            self._save_state(state)
+        print(
+            f"  [CALIBRATION] {result.state}: samples={len(result.samples)} "
+            f"fallback={fallback} elapsed={result.elapsed_seconds:.2f}s"
+            + (f" ({reason})" if reason else "")
+        )
 
     def _sync_mandate_state(self, state: MissionState) -> None:
         if self.gate is None:
@@ -1484,6 +1556,7 @@ class MissionController:
             self._write_summary(state)
             return state
         self._apply_action_approvals(state)
+        self._run_calibration(state)
 
         state.status = "running"
         state.stop_reason = ""

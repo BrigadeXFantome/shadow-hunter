@@ -12,7 +12,7 @@ Dernière mise à jour : 2026-12-18
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
 - Branche S2-3 : `feat/s2-detection-score` depuis `feat/pentx-autonomy`, fusionnée via PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) (`91a5a0f`).
-- Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), implémentée, revue en cours.
+- Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) ouverte.
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -198,4 +198,4 @@ Dernière mise à jour : 2026-12-18
 | 2026-12-18 | S2-3 : `detection_score.py` (signaux résistance, poids versionnés, score `[0, 1]`, réduction immédiate, stabilité avant augmentation), `gate_policy.json`, `RiskGate`/`ResistanceSignal`/`ActionExecutor`/mission/rapport et brouillon `budget_signal` AssetGraph |
 | 2026-12-18 | S2-3 : 577 tests verts, coverage 87,2 %, safety modules 91,6 % (detection_score 95,7 %), mypy 42 fichiers, bandit HIGH, compileall OK ; `ruff` à valider en CI ; PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) ouverte vers `feat/pentx-autonomy` |
 | 2026-12-18 | S2-4 : `circuit_breaker.py` (états, cooldown, résistance soutenue, sonde unique, 80 %/100 %, persistance `0600` stricte par branche), intégration `RiskGate` (cache, récupération budgétaire, reprise), mission/rapport et tests dédiés |
-| 2026-12-18 | S2-4 : 603 tests verts, coverage 87,2 %, safety modules 91,5 % (circuit_breaker 90,2 %), mypy `--no-native-parser` 43 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK, audit runtime sans vulnérabilité ; `ruff` non installé localement, à valider en CI ; revue en cours |
+| 2026-12-18 | S2-4 : 603 tests verts, coverage 87,2 %, safety modules 91,5 % (circuit_breaker 90,2 %), mypy `--no-native-parser` 43 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK, audit runtime sans vulnérabilité ; `ruff` non installé localement, à valider en CI ; PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) ouverte vers `feat/pentx-autonomy` |

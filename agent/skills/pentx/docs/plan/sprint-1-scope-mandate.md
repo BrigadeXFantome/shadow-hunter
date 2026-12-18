@@ -43,7 +43,8 @@ un resolver de scope complet.
 
 ### S1-5 — Intégration gate et CLI
 
-- Statut : `review` sur `feat/s1-gate-cli-integration` (2026-12-17).
+- Statut : `done` sur `feat/s1-gate-cli-integration` (2026-12-18), fusionné via
+  PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25).
 - `risk_gate.py` vérifie le mandat, le scope, le ledger et le budget à chaque
   décision ; aucun chemin legacy ne contourne le mandat.
 - Absence explicite `--gate-absent`/`GateAbsent`, sans fallback silencieux.

@@ -1,14 +1,14 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-17
+Dernière mise à jour : 2026-12-18
 
 ## Phase courante
 
-**Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés ; S1-1 à S1-4 fusionnés, S1-5 en revue).**
+**Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés et fusionnés ; clôture et fusion dans le programme en cours).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
-- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`).
-- Branche tâche en cours : `feat/s1-gate-cli-integration` (S1-5).
+- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
+- Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -87,11 +87,11 @@ Dernière mise à jour : 2026-12-17
 
 ## Prochaines actions
 
-1. Ouvrir la PR S1-5, vérifier la CI multi-Python (`unittest`, lint, mypy,
-   bandit, coverage) puis fusionner dans `feat/s1-scope-mandate`.
-2. Revue de sécurité de fin de Sprint 1 et fusion de S1 dans
-   `feat/pentx-autonomy` avant de démarrer S2 (budget de risque et bruit
-   adaptatif).
+1. Fusionner `feat/s1-scope-mandate` dans `feat/pentx-autonomy` via la PR de
+   clôture de Sprint 1 après vérification de la CI multi-Python.
+2. Démarrer S2-1 sur `feat/s2-risk-budget` depuis `feat/pentx-autonomy`
+   (budget de risque, réservations/règlements, intégration gate/engine et
+   tests de concurrence).
 
 ## Journal
 
@@ -151,3 +151,5 @@ Dernière mise à jour : 2026-12-17
 | 2026-12-17 | S1-4 : PR #24 fusionnée dans `feat/s1-scope-mandate` (`4c49daf`) ; branche `feat/s1-gate-cli-integration` créée pour S1-5 |
 | 2026-12-17 | S1-5 : `mandate_evolution.py` (5 types d'amendements, auto-approbation bornée, re-signature nonce, historique signé, store `0600`), `mandate_wizard.py` (questionnaire 4 phases, fiche, `--answers-file`), gate/CLI/mission branchés, `--gate-absent` explicite, `pentx mandate create/status/amendments/history/approve/reject/propose-*` |
 | 2026-12-17 | S1-5 : 473 tests verts, coverage 86,3 %, modules S1-5 evolution 92,4 %/wizard 95,0 %, safety 90,9 % avec ces modules, compileall/benchmark planner/CLI skill-packs/bandit HIGH/mypy `--no-native-parser` (39 fichiers) OK ; `ruff` non installé localement, à valider en CI |
+| 2026-12-18 | S1-5 : CI PR #25 verte (Python 3.11–3.14, quality, CodeQL), fusionnée dans `feat/s1-scope-mandate` (`48b2a7b`) ; branche `feat/s1-gate-cli-integration` supprimée localement |
+| 2026-12-18 | Sprint 1 clôturé : revue de sécurité de fin de sprint, statut et backlog mis à jour, préparation de la fusion `feat/s1-scope-mandate` → `feat/pentx-autonomy` |

@@ -1,14 +1,15 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-16
+Dernière mise à jour : 2026-12-18
 
 ## Phase courante
 
-**Sprint 0 — Fondations (S0-1 à S0-8 et S0-T mergées ; jalon S0 en cours de fusion vers `main`).**
+**Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés et fusionnés ; clôture et fusion dans le programme en cours).**
 
-- Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11)).
-- Branche sprint : `feat/s0-fondations` (S0-T mergé via PR [#18](https://github.com/BrigadeXFantome/shadow-hunter/pull/18)).
-- Documentation : mergée dans la branche programme.
+- Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
+- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
+- Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
+- Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
   révocation, liaison mandat/empreinte, contrôle d'intégrité à chaque gate),
@@ -24,10 +25,39 @@ Dernière mise à jour : 2026-12-16
   ADR-0001/0002/0004 : scope puis intégrité du ledger puis refus hard-deny
   (`DOS`, `DATA_DESTRUCTION`, `SUPPLY_CHAIN`) avant toute autorisation humaine,
   overrides manuels legacy sans effet, grant sans scope refusé, approbations
-  expirées ou rejouées bloquantes ; aucune fonction d'autonomie activée.
-- `main` : baseline stable, non modifiée.
+  expirées ou rejouées bloquantes ; module de mandat signé HMAC-SHA256
+  (`scripts/lib/mandate.py`) avec JSON canonique, clé locale
+  `~/.pentx/mandate.key` (`0600`, `pentx mandate init`), vérification
+  signature/expiration avec skew 60 s/`policy_hash`/liaison mission-mandat-nonce,
+  erreurs typées et `plan_hash` limité à l'audit ; ledger d'approbations v2
+  versionné/hash-chaîné avec champs canoniques (`issued_at`, `decision`,
+  `use_limit`, `used_count`, `revoked_at`), refus strict du v1 en lecture et
+  migration explicite validée/atomique avec sauvegarde `.v1.bak` ; nouveau
+  `scope_resolver.py` avec modes par root (`active`, `passive`, `contextual`,
+  `out`), IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions,
+  wildcard explicite, pinning DNS/anti-rebinding et empreinte de décision,
+  attestation ephemeral Tier 3 à deux signaux dans
+  `scripts/lib/ephemeral_attestation.py` (racine `ephemeral: true` du mandat
+  plus label/tag machine, TXT DNS ou header HTTP lié au nonce du mandat,
+  expiration bornée par le TTL d'attestation et l'expiration du mandat,
+  résultat `Auto-Approved-Ephemeral` journalisé dans la décision de scope),
+  façade `scope_context.py` compatible, intégration `run_context.py` et
+  `risk_gate.py` (dont autorisation contextuelle et propagation des labels) ;
+  S1-5 : mandat vérifié à chaque décision du gate et propagé à la mission et à
+  la CLI, absence explicite `--gate-absent`/`GateAbsent` auditée, suppression
+  des contournements legacy, CLI `mandate create --interactive|--answers-file`,
+  `status`, `amendments`, `history`, `approve`/`reject` et propositions
+  d'extension/tier/budget/exclusion, questionnaire interactif 4 phases avec
+  fiche récapitulative, amendements dynamiques re-signés avec nouveau nonce et
+  historique signé (Co-Pilot avec approbation opérateur ; Auto-Pilot limité aux
+  extensions in-root, tiers 0–3 et budgets +20 %), propositions automatiques
+  depuis les découvertes de mission et notices opérateur.
+- `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
-  les PR de sprint et de programme.
+  les PR de sprint et de programme ; la couverture des modules de sûreté inclut
+  `lib/mandate.py`, `lib/scope_resolver.py`,
+  `lib/ephemeral_attestation.py`, `lib/mandate_evolution.py` et
+  `lib/mandate_wizard.py`.
 
 ## Décisions prises
 
@@ -50,13 +80,18 @@ Dernière mise à jour : 2026-12-16
 
 ## Blocages
 
-- Aucun blocage technique.
+- Aucun blocage technique. Limite locale Termux : `ruff` absent de
+  l'environnement ; `mypy` fonctionne avec `--no-native-parser` (l'extension
+  native plante sous Python 3.14). La CI reste la référence pour ruff/mypy
+  standard.
 
 ## Prochaines actions
 
-1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
-2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
-3. Créer `feat/s1-scope-mandate` et démarrer S1-1 (module de mandat HMAC).
+1. Fusionner `feat/s1-scope-mandate` dans `feat/pentx-autonomy` via la PR de
+   clôture de Sprint 1 après vérification de la CI multi-Python.
+2. Démarrer S2-1 sur `feat/s2-risk-budget` depuis `feat/pentx-autonomy`
+   (budget de risque, réservations/règlements, intégration gate/engine et
+   tests de concurrence).
 
 ## Journal
 
@@ -100,3 +135,21 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | S0-T : tests d'invariants d'abord (hard-deny non autorisable, scope avant hard-deny, grant vide fail-closed, expiration bloquante), gate réordonné et anciens tests adaptés avec références ADR-0001/0002/0004 |
 | 2026-12-16 | S0-T : 338 tests verts, mypy 34 fichiers, bandit HIGH OK, safety 93,4 %, coverage 86,0 %, benchmark planner et CLI skill-packs OK, revue en cours |
 | 2026-12-16 | PR #18 (S0-T → sprint) mergée ; S0-T terminé ; Sprint 0 complet |
+| 2026-12-16 | PR #19 (gate S0 → programme) mergée ; PR #20 (programme → `main`) mergée ; tag `pentx-autonomy-s0` créé et poussé |
+| 2026-12-16 | Création de `feat/s1-scope-mandate` et `feat/s1-mandate-module` ; démarrage S1-1 |
+| 2026-12-16 | S1-1 : `lib/mandate.py` (JSON canonique, HMAC-SHA256 temps constant, validation stricte, expiration/skew, policy hash, liaison nonce/mandat/mission), clé `~/.pentx/mandate.key` `0600`, `pentx mandate init`/`--rotate`, erreurs typées |
+| 2026-12-16 | S1-1 : 382 tests verts, mandate 92,0 %, safety 93,1 %, coverage 86,3 %, mypy 35 fichiers, bandit HIGH OK, benchmark planner et CLI skill-packs OK, revue en cours |
+| 2026-12-16 | S1-1 : PR #21 ouverte puis fusionnée dans `feat/s1-scope-mandate` (`d278418`) ; alerte CodeQL chmod corrigée ; branche `feat/s1-mandate-module` supprimée ; création de `feat/s1-ledger-v2` |
+| 2026-12-16 | S1-2 : ledger v2 versionné/hash-chaîné (`schema_version: 2`, champs canoniques `issued_at`/`decision`/`use_limit`/`used_count`/`revoked_at`), rejet strict v1, migration explicite validée/atomique avec sauvegarde `.v1.bak`, compatibilité API/CLI/gate |
+| 2026-12-16 | S1-2 : 388 tests verts, approvals 83,6 %, safety 91,6 %, coverage 86,1 %, mypy 35 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |
+| 2026-12-16 | S1-2 : PR #22 fusionnée dans `feat/s1-scope-mandate` (`a8e9f2b`) ; branche `feat/s1-ledger-v2` supprimée ; création de `feat/s1-scope-resolver` |
+| 2026-12-16 | S1-3 : `scope_resolver.py` (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning/anti-rebinding, empreinte), façade `scope_context.py`, intégrations `run_context.py`/`risk_gate.py` |
+| 2026-12-16 | S1-3 : 404 tests verts, scope_resolver 92,7 %, scope_context 98,8 %, safety 91,4 %, coverage 86,3 %, mypy 36 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |
+| 2026-12-16 | S1-3 : PR #23 fusionnée dans `feat/s1-scope-mandate` (`1c520ca`) ; branche `feat/s1-scope-resolver` supprimée ; création de `feat/s1-ephemeral-attestation` |
+| 2026-12-16 | S1-4 : `ephemeral_attestation.py` (deux signaux Tier 3 : racine `ephemeral: true` + label machine/TXT DNS/header HTTP lié au nonce et au TTL, expiration mandat/TTL, anti-rejeu de preuve, `Auto-Approved-Ephemeral`), intégration `scope_resolver.py`/`scope_context.py`/`risk_gate.py` |
+| 2026-12-16 | S1-4 : 436 tests verts, ephemeral_attestation 97,7 %, scope_resolver 92,5 %, scope_context 98,8 %, safety 92,2 %, coverage 86,9 %, mypy 37 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |
+| 2026-12-17 | S1-4 : PR #24 fusionnée dans `feat/s1-scope-mandate` (`4c49daf`) ; branche `feat/s1-gate-cli-integration` créée pour S1-5 |
+| 2026-12-17 | S1-5 : `mandate_evolution.py` (5 types d'amendements, auto-approbation bornée, re-signature nonce, historique signé, store `0600`), `mandate_wizard.py` (questionnaire 4 phases, fiche, `--answers-file`), gate/CLI/mission branchés, `--gate-absent` explicite, `pentx mandate create/status/amendments/history/approve/reject/propose-*` |
+| 2026-12-17 | S1-5 : 473 tests verts, coverage 86,3 %, modules S1-5 evolution 92,4 %/wizard 95,0 %, safety 90,9 % avec ces modules, compileall/benchmark planner/CLI skill-packs/bandit HIGH/mypy `--no-native-parser` (39 fichiers) OK ; `ruff` non installé localement, à valider en CI |
+| 2026-12-18 | S1-5 : CI PR #25 verte (Python 3.11–3.14, quality, CodeQL), fusionnée dans `feat/s1-scope-mandate` (`48b2a7b`) ; branche `feat/s1-gate-cli-integration` supprimée localement |
+| 2026-12-18 | Sprint 1 clôturé : revue de sécurité de fin de sprint, statut et backlog mis à jour, préparation de la fusion `feat/s1-scope-mandate` → `feat/pentx-autonomy` |

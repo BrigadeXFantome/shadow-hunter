@@ -18,6 +18,7 @@
     "nonce",
     "policy_version",
     "policy_hash",
+    "plan_hash",
     "signature"
   ],
   "properties": {
@@ -66,6 +67,66 @@
     "policy_version": {"type": "string", "minLength": 1},
     "policy_hash": {"type": "string", "pattern": "^sha256:"},
     "plan_hash": {"type": "string", "pattern": "^sha256:"},
+    "scope_exclusions": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value"],
+            "properties": {
+              "value": {"type": "string", "minLength": 1},
+              "reason": {"type": "string"}
+            }
+          }
+        ]
+      }
+    },
+    "autonomy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"type": "string", "enum": ["co_pilot", "auto_pilot"]},
+        "auto_approval": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scope_extension_within_root": {"type": "boolean"},
+            "tier_escalation_within_max": {"type": "boolean"},
+            "budget_adjustment_within_20_percent": {"type": "boolean"}
+          }
+        }
+      }
+    },
+    "context": {"type": "object"},
+    "amendments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["amendment_id", "type", "status", "justification", "diff"],
+        "properties": {
+          "amendment_id": {"type": "string", "minLength": 1},
+          "type": {
+            "type": "string",
+            "enum": [
+              "scope_extension",
+              "ephemeral_addition",
+              "tier_escalation",
+              "budget_adjustment",
+              "scope_exclusion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["proposed", "approved", "rejected", "applied"]
+          },
+          "justification": {"type": "string", "minLength": 1},
+          "diff": {"type": "object"}
+        }
+      }
+    },
     "signature": {"type": "string", "pattern": "^hmac-sha256:"}
   }
 }

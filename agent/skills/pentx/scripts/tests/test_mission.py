@@ -19,6 +19,8 @@ from coverage_matrix import CoverageEntry, CoverageMatrix
 from mission import MissionController, MissionState
 from planner import Planner
 from risk_engine import RiskManager
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _gate_fixtures import FIXTURE_KEY, fixture_mandate
 from risk_gate import GateAudit, GateStatus, OperatorGrant, RiskGate
 from session import SESSION_FILENAME, SessionStore
 
@@ -77,7 +79,7 @@ class FakeExecutor:
 
 
 class ActionGateExecutor(FakeExecutor):
-    def __init__(self, gate, risk_action="PERSISTENCE", **kwargs):
+    def __init__(self, gate, risk_action="EXPLOIT_SQLI", **kwargs):
         super().__init__(**kwargs)
         self.gate = gate
         self.risk_action = risk_action
@@ -88,7 +90,7 @@ class ActionGateExecutor(FakeExecutor):
         self.calls.append(spec.action_id)
         decision = self.gate.evaluate(
             self.risk_action,
-            "RECON",
+            "DATA_READ",
             critical_findings(),
             target="example.com",
             interactive=False,
@@ -122,6 +124,8 @@ class MissionTests(unittest.TestCase):
             operator_grant=OperatorGrant(),
             audit=GateAudit(root / "gate-audit.jsonl"),
             approval_ledger_path=str(root / "mission" / "approvals.jsonl"),
+            mandate=fixture_mandate(),
+            mandate_key=FIXTURE_KEY,
         )
 
     @staticmethod
@@ -131,8 +135,8 @@ class MissionTests(unittest.TestCase):
             ActionSpec(
                 "exploit.validate",
                 4,
-                "PERSISTENCE",
-                "Validate persistence capability",
+                "EXPLOIT_SQLI",
+                "Validate exploit capability",
                 requires_confirmed=True,
             )
         )
@@ -349,6 +353,7 @@ class MissionTests(unittest.TestCase):
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
             autonomy="full",
+            goal="DATA_READ",
         )
         paused = controller.run()
 
@@ -369,7 +374,8 @@ class MissionTests(unittest.TestCase):
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
             autonomy="full",
-            approve_actions=["PERSISTENCE"],
+            goal="DATA_READ",
+            approve_actions=["EXPLOIT_SQLI"],
         ).run()
 
         self.assertEqual(resumed.status, "done")
@@ -387,6 +393,7 @@ class MissionTests(unittest.TestCase):
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
             autonomy="full",
+            goal="DATA_READ",
         ).run()
         approval_id = paused.pending_approval_id
         self.assertTrue(approval_id)
@@ -405,6 +412,7 @@ class MissionTests(unittest.TestCase):
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
             autonomy="full",
+            goal="DATA_READ",
             approval_id=approval_id,
         ).run()
 

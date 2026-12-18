@@ -4,11 +4,17 @@
 
 1. Confirm written authorization for the target and scope.
 2. Create/verify the mandate key and token:
-   - `pentx mandate init` (planned)
+   - `pentx mandate init`
    - `pentx auth init`
-3. Create a mandate with explicit scope roots, tier limits, budget, and expiry.
+3. Create a mandate with explicit scope roots, tier limits, budget, and expiry:
+   - interactive: `pentx mandate create --interactive` (review the summary sheet)
+   - or form: `pentx mandate create --answers-file answers.json`
+   - verify with `pentx mandate status`
 4. Verify the target is in scope and not excluded (metadata/link-local/loopback).
 5. Start the approval API only on loopback if external approval is needed.
+6. Only for an explicit, audited exception, run with `--gate-absent` (mutually
+   exclusive with `--mandate`; decisions are labelled `GateAbsent`). Never use
+   legacy flags as an undeclared bypass.
 
 ## Start
 
@@ -18,8 +24,12 @@ python3 pentx.py https://target.example.test --mandate ~/.pentx/mandate.json
 
 Expected states:
 
-- `awaiting_mandate` — missing/invalid mandate.
-- `active` — gate allows.
+- `awaiting_mandate` — missing/invalid mandate; create it with
+  `pentx mandate create --interactive` (a TTY prompts automatically when the
+  default mandate is absent).
+- `active` — gate allows with a verified signed mandate.
+- `mandate_invalid` — signature, expiry, policy hash, key, or binding failure.
+- `absent` — explicit `--gate-absent` run (audited with label `GateAbsent`).
 - `suspended` — branch-level safety condition.
 - `read_only` — integrity error.
 
@@ -31,6 +41,13 @@ Expected states:
 - Only the affected branch suspends.
 - Do not approve a destructive batch without reading the blast radius and
   compensation plan.
+- Review mandate amendment proposals before approving:
+  `pentx mandate amendments --status proposed`, then
+  `pentx mandate approve <ID>` or `pentx mandate reject <ID> --reason "..."`.
+  Applying re-signs the mandate with a fresh nonce; inspect signed history with
+  `pentx mandate history`. Auto-Pilot may auto-apply only bounded cases enabled
+  by signed `autonomy.auto_approval`; exclusions and out-of-root additions still
+  require the operator.
 
 ## Approval
 
@@ -65,9 +82,10 @@ Expected states:
 
 | Symptom | Action |
 |---|---|
-| `mandate_invalid` | Check signature, expiry, policy hash, key permissions |
-| `scope_denied` | Check root mode, CNAME/CDN, exclusions, DNS pinning |
-| `budget_exceeded` | Wait for cooldown or re-plan; do not raise limits silently |
+| `mandate_invalid` | Check signature, expiry, policy hash, key permissions (`pentx mandate status`) |
+| `awaiting_mandate` | Run `pentx mandate init && pentx mandate create --interactive`, or pass `--mandate PATH` |
+| `scope_denied` | Check root mode, CNAME/CDN, exclusions, DNS pinning; propose an extension with operator approval |
+| `budget_exceeded` | Wait for cooldown or re-plan; propose a bounded adjustment, do not raise limits silently |
 | `integrity_error` | Stop; inspect the first bad journal/ledger entry; restore |
 | 401 from API | Run `pentx auth init`; check `~/.pentx/token` permissions |
 | `compensation_failed` | Notify operator; do not continue destructive actions |

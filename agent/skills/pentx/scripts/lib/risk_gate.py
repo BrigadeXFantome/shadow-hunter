@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import hmac
 import json
+import math
 import sys
 import uuid
 from collections import OrderedDict
@@ -46,6 +48,19 @@ from execution_policy import (
     is_irreversible,
 )
 from risk_engine import RiskManager, RiskVerdict
+from ephemeral_attestation import AUTO_APPROVED_LABEL
+from mandate import (
+    DEFAULT_CLOCK_SKEW_SECONDS,
+    HASH_PREFIX,
+    MandateError,
+    MandateExpired,
+    MandateMismatch,
+    MandateMissing,
+    MandatePolicyMismatch,
+    VerifiedMandate,
+    load_mandate,
+    verify_mandate,
+)
 from risk_policy import Tier
 from scope_context import (
     ScopeContext,
@@ -53,6 +68,7 @@ from scope_context import (
     host as canonical_host,
     host_in_scope,
 )
+from scope_resolver import ScopeResolver
 
 
 DEFAULT_SCOPE: Tuple[str, ...] = ()
@@ -271,6 +287,44 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
     )
 
 
+def compute_policy_hash(
+    gate_policy: Optional[GatePolicy] = None,
+    manager: Optional[RiskManager] = None,
+) -> str:
+    """Return the stable policy digest bound into every signed mandate."""
+
+    policy = gate_policy if gate_policy is not None else load_gate_policy()
+    risk_manager = manager if manager is not None else RiskManager()
+    return _digest(
+        {
+            "gate_policy": policy,
+            "risk_policy": getattr(risk_manager, "policy", None),
+            "strict_spec": getattr(risk_manager, "strict_spec", None),
+            "require_attestation": getattr(
+                risk_manager, "require_attestation", None
+            ),
+        }
+    )
+
+
+active_policy_hash = compute_policy_hash
+policy_hash_for = compute_policy_hash
+
+
+def action_tier_for(action: Any) -> int:
+    """Map an action to the S1 tier scale (0..3)."""
+
+    name = str(action or "").strip().upper()
+    if name in ("", "PLAN", "PASSIVE"):
+        return 0
+    impact = impact_for_action(name)
+    if impact == ImpactClass.REVERSIBLE:
+        return 1
+    if impact == ImpactClass.DEGRADING:
+        return 2
+    return 3
+
+
 @dataclass
 class ExecutionProfile:
     level: float
@@ -447,6 +501,16 @@ class GateDecision:
     epoch: int = 0
     cache_key: str = ""
     cache_hit: bool = False
+    mandate_id: str = ""
+    mandate_nonce: str = ""
+    mandate_status: str = ""
+    mandate_expires_at: str = ""
+    reason_code: str = ""
+    labels: List[str] = field(default_factory=list)
+    attestation: Optional[Dict[str, Any]] = None
+    ephemeral: bool = False
+    budget: Dict[str, Any] = field(default_factory=dict)
+    budget_remaining: int = 0
 
     @property
     def allowed(self) -> bool:
@@ -487,6 +551,16 @@ class GateDecision:
             "epoch": int(self.epoch),
             "cache_key": self.cache_key,
             "cache_hit": bool(self.cache_hit),
+            "reason_code": self.reason_code,
+            "mandate_id": self.mandate_id,
+            "mandate_nonce": self.mandate_nonce,
+            "mandate_status": self.mandate_status,
+            "mandate_expires_at": self.mandate_expires_at,
+            "labels": list(self.labels),
+            "attestation": self.attestation,
+            "ephemeral": bool(self.ephemeral),
+            "budget": dict(self.budget),
+            "budget_remaining": int(self.budget_remaining),
         }
 
 
@@ -732,7 +806,19 @@ class RiskGate:
         clock: Optional[Callable[[], datetime]] = None,
         human_authorization: Optional[Any] = None,
         scope_context: Optional[Any] = None,
-        scope_resolver: Optional[Callable[[str], Any]] = None,
+        scope_resolver: Optional[Any] = None,
+        mandate: Optional[Any] = None,
+        mandate_path: Optional[Any] = None,
+        mandate_key: Optional[Any] = None,
+        mandate_key_path: Optional[Any] = None,
+        gate_absent: bool = False,
+        mandate_clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
+        attestation: Optional[Any] = None,
+        attestation_verifier: Optional[Any] = None,
+        machine_reader: Optional[Callable[[str], Any]] = None,
+        dns_txt_reader: Optional[Callable[[str], Any]] = None,
+        http_header_reader: Optional[Callable[[str], Any]] = None,
+        attestation_ttl_seconds: Optional[float] = None,
         mission_id: str = "",
         mandate_id: str = "",
         session_id: str = "",
@@ -746,6 +832,8 @@ class RiskGate:
         gate_cache: Optional[GateDecisionCache] = None,
         **legacy: Any,
     ):
+        mandate_bytes = legacy.pop("mandate_bytes", None)
+        mandate_file = legacy.pop("mandate_file", None)
         del legacy
         self.manager = manager or RiskManager()
         self.policy = gate_policy or load_gate_policy()
@@ -811,7 +899,34 @@ class RiskGate:
         self._last_context_fingerprint: Optional[str] = None
         self._last_scope_decision: Optional[ScopeDecision] = None
         self._last_scope_fingerprints: Dict[str, str] = {}
+        self._mandate_key = mandate_key
+        self._mandate_key_path = mandate_key_path
+        self._gate_absent = bool(gate_absent)
+        self._mandate_clock_skew_seconds = int(mandate_clock_skew_seconds or 0)
+        self._attestation = (
+            attestation_verifier if attestation_verifier is not None else attestation
+        )
+        self._machine_reader = machine_reader
+        self._dns_txt_reader = dns_txt_reader
+        self._http_header_reader = http_header_reader
+        self._attestation_ttl_seconds = attestation_ttl_seconds
+        self.mandate: Optional[VerifiedMandate] = None
+        self._mandate_input: Any = None
+        self._mandate_error: Optional[MandateError] = None
+        self._mandate_file_path: Optional[Path] = None
+        self._budget_requests_used = 0
+        self._detection_score = 0.0
+        self._evaluation_reason_code = ""
+        self._evaluation_scope_decision: Optional[ScopeDecision] = None
         self._validate_policy_consistency()
+        self._init_mandate(
+            mandate=mandate,
+            mandate_path=mandate_path,
+            mandate_bytes=mandate_bytes,
+            mandate_file=mandate_file,
+            mission_id=mission_id,
+            mandate_id=mandate_id,
+        )
 
     @property
     def decision_cache(self) -> GateDecisionCache:
@@ -854,15 +969,458 @@ class RiskGate:
             self._cache_invalidate("epoch_set")
 
     def _policy_fingerprint(self) -> str:
-        return _digest(
-            {
-                "gate_policy": self.policy,
-                "risk_policy": getattr(self.manager, "policy", None),
-                "strict_spec": getattr(self.manager, "strict_spec", None),
-                "require_attestation": getattr(
-                    self.manager, "require_attestation", None
-                ),
+        return compute_policy_hash(self.policy, self.manager)
+
+    @property
+    def policy_hash(self) -> str:
+        return self._policy_fingerprint()
+
+    @property
+    def gate_absent(self) -> bool:
+        return bool(getattr(self, "_gate_absent", False))
+
+    @property
+    def mandate_error(self) -> Optional[MandateError]:
+        return getattr(self, "_mandate_error", None)
+
+    @property
+    def mandate_status(self) -> str:
+        if self.gate_absent:
+            return "absent"
+        error = self.mandate_error
+        if error is not None:
+            if isinstance(error, MandateMissing):
+                return "awaiting_mandate"
+            return "mandate_invalid"
+        if self.mandate is not None:
+            return "active"
+        return "awaiting_mandate"
+
+    def _init_mandate(
+        self,
+        *,
+        mandate: Any,
+        mandate_path: Any,
+        mandate_bytes: Any,
+        mandate_file: Any,
+        mission_id: str,
+        mandate_id: str,
+    ) -> None:
+        self._mandate_source_path: Optional[Path] = None
+        self._mandate_input = None
+        if self.gate_absent:
+            self.mandate = None
+            self._mandate_error = None
+            return
+        raw = mandate
+        if raw is None:
+            if mandate_bytes is not None:
+                raw = mandate_bytes
+            elif mandate_file is not None:
+                self._mandate_source_path = Path(mandate_file).expanduser()
+            elif mandate_path is not None:
+                self._mandate_source_path = Path(mandate_path).expanduser()
+        if isinstance(raw, Path):
+            self._mandate_source_path = raw.expanduser()
+            raw = None
+        elif isinstance(raw, str) and raw and not raw.lstrip().startswith("{"):
+            candidate = Path(raw).expanduser()
+            if candidate.exists():
+                self._mandate_source_path = candidate
+                raw = None
+        if self._mandate_source_path is None and raw is None:
+            from mandate import default_mandate_path
+
+            self._mandate_source_path = default_mandate_path()
+        self._mandate_input = raw
+        self.refresh_mandate()
+
+    def _mandate_from_verified(
+        self, verified: VerifiedMandate
+    ) -> VerifiedMandate:
+        try:
+            expires = datetime.fromisoformat(
+                str(verified.expires_at).replace("Z", "+00:00")
+            )
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise MandateMismatch("mandate expires_at is invalid") from exc
+        now = self.clock()
+        if now >= expires + timedelta(seconds=self._mandate_clock_skew_seconds):
+            raise MandateExpired(
+                f"mandate expired at {verified.expires_at} "
+                f"(clock skew allowance {self._mandate_clock_skew_seconds}s)"
+            )
+        active_hash = self.policy_hash
+        if not hmac.compare_digest(
+            str(verified.policy_hash).encode("utf-8"),
+            str(active_hash).encode("utf-8"),
+        ):
+            raise MandatePolicyMismatch(
+                "mandate policy_hash does not match the active policy"
+            )
+        if self.mission_id and self.mission_id != verified.mission_id:
+            raise MandateMismatch("mandate mission_id does not match the mission")
+        if self.mandate_id and self.mandate_id != verified.mandate_id:
+            raise MandateMismatch("mandate mandate_id does not match the mission")
+        return verified
+
+    def refresh_mandate(self) -> Optional[VerifiedMandate]:
+        """Re-verify the mandate against the current clock, policy, and binding."""
+
+        if self.gate_absent:
+            self.mandate = None
+            self._mandate_error = None
+            return None
+        self._mandate_error = None
+        try:
+            raw = self._mandate_input
+            source_path = getattr(self, "_mandate_source_path", None)
+            if source_path is not None:
+                raw = load_mandate(source_path)
+            if isinstance(raw, VerifiedMandate):
+                verified = self._mandate_from_verified(raw)
+            else:
+                if raw is None:
+                    raise MandateMissing(
+                        "mandate is missing; expected signed canonical JSON "
+                        "(run: pentx mandate create --interactive)"
+                    )
+                verified = verify_mandate(
+                    raw,
+                    key=self._mandate_key,
+                    key_path=self._mandate_key_path,
+                    now=self.clock(),
+                    policy_hash=self.policy_hash,
+                    expected_mission_id=self.mission_id or None,
+                    expected_mandate_id=self.mandate_id or None,
+                    clock_skew_seconds=self._mandate_clock_skew_seconds,
+                )
+        except MandateError as exc:
+            self.mandate = None
+            self._mandate_error = exc
+            return None
+        previous = self.mandate
+        if (
+            previous is not None
+            and (
+                previous.mandate_id != verified.mandate_id
+                or previous.nonce != verified.nonce
+                or previous.mission_id != verified.mission_id
+            )
+        ):
+            self._budget_requests_used = 0
+            self._detection_score = 0.0
+            self._cache_invalidate("mandate_changed")
+        self.mandate = verified
+        if not self.mission_id:
+            self.mission_id = verified.mission_id
+        if not self.mandate_id:
+            self.mandate_id = verified.mandate_id
+        return verified
+
+    def validate_mandate(self) -> Optional[VerifiedMandate]:
+        """Refresh the mandate and raise an actionable ValueError on failure."""
+
+        if self.gate_absent:
+            return None
+        verified = self.refresh_mandate()
+        if verified is not None:
+            return verified
+        error = self.mandate_error
+        if error is None:
+            raise ValueError(
+                "awaiting_mandate: mandate is missing; "
+                "run: pentx mandate create --interactive"
+            )
+        code = getattr(error, "error_code", "mandate_invalid")
+        if isinstance(error, MandateMissing):
+            raise ValueError(f"awaiting_mandate ({code}): {error}")
+        raise ValueError(f"mandate_invalid ({code}): {error}")
+
+    def set_mandate(
+        self,
+        mandate: Any,
+        *,
+        path: Optional[Any] = None,
+        key_path: Optional[Any] = None,
+        reset_budget: bool = True,
+    ) -> Optional[VerifiedMandate]:
+        self._gate_absent = False
+        if path is not None:
+            self._mandate_source_path = Path(path).expanduser()
+            self._mandate_input = None
+        elif isinstance(mandate, Path):
+            self._mandate_source_path = mandate.expanduser()
+            self._mandate_input = None
+        else:
+            if isinstance(mandate, str) and mandate and not mandate.lstrip().startswith("{"):
+                candidate = Path(mandate).expanduser()
+                if candidate.exists():
+                    self._mandate_source_path = candidate
+                    self._mandate_input = None
+                else:
+                    self._mandate_source_path = None
+                    self._mandate_input = mandate
+            else:
+                self._mandate_source_path = None
+                self._mandate_input = mandate
+        if key_path is not None:
+            self._mandate_key_path = key_path
+        if reset_budget:
+            self._budget_requests_used = 0
+            self._detection_score = 0.0
+        self._cache_invalidate("mandate_changed")
+        return self.refresh_mandate()
+
+    def _mandate_fingerprint(self) -> Any:
+        if self.gate_absent:
+            return {"gate_mode": "absent"}
+        mandate = self.mandate
+        if mandate is None:
+            return None
+        return {
+            "mandate_id": mandate.mandate_id,
+            "mission_id": mandate.mission_id,
+            "nonce": mandate.nonce,
+            "policy_hash": mandate.policy_hash,
+            "policy_version": mandate.policy_version,
+            "expires_at": mandate.expires_at,
+            "scope_roots": mandate.scope_roots,
+            "tier_limits": mandate.tier_limits,
+            "budget": mandate.budget,
+        }
+
+    def budget_status(self) -> Dict[str, Any]:
+        mandate = self.mandate
+        if mandate is None:
+            return {
+                "requests_limit": 0,
+                "requests_used": int(self._budget_requests_used),
+                "requests_remaining": 0,
+                "concurrency_limit": 0,
+                "detection_score": round(float(self._detection_score), 4),
+                "detection_score_max": 0.0,
+                "mandate_id": "",
             }
+        budget = mandate.budget
+        limit = int(budget.get("requests", 0))
+        used = int(self._budget_requests_used)
+        return {
+            "requests_limit": limit,
+            "requests_used": used,
+            "requests_remaining": max(0, limit - used),
+            "concurrency_limit": int(budget.get("concurrency", 0)),
+            "detection_score": round(float(self._detection_score), 4),
+            "detection_score_max": float(budget.get("detection_score_max", 0.0)),
+            "mandate_id": mandate.mandate_id,
+        }
+
+    def reset_budget(self) -> None:
+        self._budget_requests_used = 0
+        self._detection_score = 0.0
+
+    @staticmethod
+    def _budget_request_cost(
+        budget_reservation: Optional[Mapping[str, Any]],
+        requests: Any,
+        default: int = 1,
+    ) -> int:
+        value: Any = None
+        if isinstance(budget_reservation, Mapping):
+            if "requests" in budget_reservation:
+                value = budget_reservation.get("requests")
+        if requests is not None:
+            value = requests
+        if value is None:
+            return int(default)
+        if isinstance(value, bool):
+            raise ValueError("requests must be a non-negative integer")
+        try:
+            number = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("requests must be a non-negative integer") from exc
+        if number < 0:
+            raise ValueError("requests must be a non-negative integer")
+        return number
+
+    @staticmethod
+    def _budget_concurrency(
+        budget_reservation: Optional[Mapping[str, Any]], concurrency: Any
+    ) -> Optional[int]:
+        value = concurrency
+        if value is None and isinstance(budget_reservation, Mapping):
+            value = budget_reservation.get("concurrency")
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ValueError("concurrency must be a positive integer")
+        try:
+            number = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("concurrency must be a positive integer") from exc
+        if number < 1:
+            raise ValueError("concurrency must be a positive integer")
+        return number
+
+    @staticmethod
+    def _budget_detection(
+        budget_reservation: Optional[Mapping[str, Any]],
+        detection_score: Any,
+        stealth: Any,
+    ) -> Optional[float]:
+        value = detection_score
+        if value is None and isinstance(budget_reservation, Mapping):
+            value = budget_reservation.get("detection_score")
+        numbers: List[float] = []
+        if value is not None:
+            if isinstance(value, bool):
+                raise ValueError("detection_score must be between 0 and 1")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("detection_score must be between 0 and 1") from exc
+            if not math.isfinite(number) or number < 0.0 or number > 1.0:
+                raise ValueError("detection_score must be between 0 and 1")
+            numbers.append(number)
+        if stealth is not None:
+            try:
+                number = float(stealth) / 10.0
+            except (TypeError, ValueError):
+                number = 0.0
+            if math.isfinite(number):
+                numbers.append(max(0.0, min(1.0, number)))
+        return max(numbers) if numbers else None
+
+    def _budget_issue(
+        self,
+        *,
+        requests_cost: int,
+        concurrency_needed: Optional[int],
+        detection_score: Optional[float],
+    ) -> Optional[Tuple[str, str]]:
+        mandate = self.mandate
+        if mandate is None:
+            return None
+        budget = mandate.budget
+        limit = int(budget.get("requests", 0))
+        used = int(self._budget_requests_used)
+        if used + int(requests_cost) > limit:
+            return (
+                "budget_exceeded",
+                f"request budget exceeded: {used}+{requests_cost} > {limit}",
+            )
+        concurrency_limit = int(budget.get("concurrency", 0))
+        if concurrency_needed is not None and int(concurrency_needed) > concurrency_limit:
+            return (
+                "budget_exceeded",
+                f"concurrency budget exceeded: {concurrency_needed} > {concurrency_limit}",
+            )
+        score_max = float(budget.get("detection_score_max", 0.0))
+        effective_score = max(
+            float(self._detection_score),
+            float(detection_score) if detection_score is not None else 0.0,
+        )
+        if effective_score > score_max + 1e-9:
+            return (
+                "budget_exceeded",
+                f"detection score budget exceeded: {effective_score:.3f} > {score_max:.3f}",
+            )
+        return None
+
+    def _scope_resolver_callable(self) -> Optional[Callable[[str], Any]]:
+        for candidate in (self.scope_resolver, self.scope_context):
+            if isinstance(candidate, ScopeResolver):
+                return candidate.resolver
+        if callable(self.scope_resolver):
+            return self.scope_resolver
+        context = self.scope_context
+        if isinstance(context, ScopeContext):
+            resolver = getattr(context, "_resolver", None)
+            if callable(resolver):
+                return resolver
+            obj = getattr(context, "_resolver_obj", None)
+            if isinstance(obj, ScopeResolver):
+                return obj.resolver
+        return None
+
+    def _mandate_scope_attestation_kwargs(self) -> Dict[str, Any]:
+        kwargs: Dict[str, Any] = {}
+        for candidate in (self.scope_resolver, self.scope_context):
+            if isinstance(candidate, ScopeResolver):
+                if self._attestation is None and candidate.attestation is not None:
+                    kwargs["attestation"] = candidate.attestation
+                if self._machine_reader is None and candidate.machine_reader is not None:
+                    kwargs["machine_reader"] = candidate.machine_reader
+                if self._dns_txt_reader is None and candidate.dns_txt_reader is not None:
+                    kwargs["dns_txt_reader"] = candidate.dns_txt_reader
+                if (
+                    self._http_header_reader is None
+                    and candidate.http_header_reader is not None
+                ):
+                    kwargs["http_header_reader"] = candidate.http_header_reader
+                if (
+                    self._attestation_ttl_seconds is None
+                    and candidate.attestation_ttl_seconds is not None
+                ):
+                    kwargs["attestation_ttl_seconds"] = candidate.attestation_ttl_seconds
+        if "attestation" not in kwargs and self._attestation is not None:
+            kwargs["attestation"] = self._attestation
+        for key, value in (
+            ("machine_reader", self._machine_reader),
+            ("dns_txt_reader", self._dns_txt_reader),
+            ("http_header_reader", self._http_header_reader),
+        ):
+            if key not in kwargs and value is not None:
+                kwargs[key] = value
+        if (
+            "attestation_ttl_seconds" not in kwargs
+            and self._attestation_ttl_seconds is not None
+        ):
+            kwargs["attestation_ttl_seconds"] = self._attestation_ttl_seconds
+        return kwargs
+
+    def _build_mandate_scope_resolver(self) -> Optional[ScopeResolver]:
+        if self.mandate is None:
+            return None
+        kwargs = self._mandate_scope_attestation_kwargs()
+        return ScopeResolver.from_mandate(
+            self.mandate,
+            resolver=self._scope_resolver_callable(),
+            allow_unresolved=True,
+            **kwargs,
+        )
+
+    @staticmethod
+    def _merge_scope_decisions(
+        explicit: ScopeDecision, mandate: ScopeDecision
+    ) -> ScopeDecision:
+        if not explicit.allowed:
+            return explicit
+        if not mandate.allowed:
+            return mandate
+        labels: List[str] = []
+        for label in list(explicit.labels) + list(mandate.labels):
+            if label and label not in labels:
+                labels.append(label)
+        return ScopeDecision(
+            allowed=True,
+            mode=explicit.mode,
+            matched_root=explicit.matched_root or mandate.matched_root,
+            canonical_host=explicit.canonical_host or mandate.canonical_host,
+            pinned_ips=list(explicit.pinned_ips or mandate.pinned_ips),
+            reason_code=explicit.reason_code or mandate.reason_code,
+            reason=explicit.reason or mandate.reason,
+            excluded_reason=explicit.excluded_reason,
+            policy_version=explicit.policy_version or mandate.policy_version,
+            epoch=explicit.epoch,
+            cname_chain=list(explicit.cname_chain or mandate.cname_chain),
+            resolved=bool(explicit.resolved or mandate.resolved),
+            attestation=mandate.attestation or explicit.attestation,
+            ephemeral=bool(explicit.ephemeral or mandate.ephemeral),
+            labels=labels,
+            authorization_id=explicit.authorization_id or mandate.authorization_id,
         )
 
     def _context_fingerprint(self) -> str:
@@ -887,6 +1445,7 @@ class RiskGate:
                 "scope_context": provided,
                 "adaptive_factors": getattr(self, "_adaptive_factors", {}),
                 "successes": getattr(self, "_successes", {}),
+                "mandate": self._mandate_fingerprint(),
             }
         )
 
@@ -1031,6 +1590,8 @@ class RiskGate:
                 "safe_mode": bool(self.safe_mode),
                 "mission_id": self.mission_id,
                 "mandate_id": self.mandate_id,
+                "mandate": self._mandate_fingerprint(),
+                "action_tier": action_tier_for(action),
                 "graph_version": self.graph_version,
                 "asset_graph_version": self.asset_graph_version,
                 "adaptive_factors": dict(self._adaptive_factors),
@@ -1138,6 +1699,14 @@ class RiskGate:
         decision.epoch = int(epoch)
         decision.cache_key = key
         decision.cache_hit = True
+        if self.mandate is not None:
+            decision.mandate_id = self.mandate.mandate_id
+            decision.mandate_nonce = self.mandate.nonce
+            decision.mandate_status = "active"
+            decision.mandate_expires_at = self.mandate.expires_at
+        decision.reason_code = decision.reason_code or "allowed"
+        decision.budget = self.budget_status()
+        decision.budget_remaining = int(decision.budget.get("requests_remaining", 0))
         self.audit.append(decision.to_dict())
         return decision
 
@@ -1185,6 +1754,16 @@ class RiskGate:
             return provided
         if isinstance(provided, dict):
             return ScopeContext.from_dict(provided)
+        if isinstance(provided, ScopeResolver):
+            return ScopeContext.build(
+                target_host,
+                scope=[root.to_dict() for root in provided.roots],
+                excluded=[root.value for root in provided.excluded_roots],
+                mode=provided.mode,
+                policy_version=provided.policy_version,
+                epoch=provided.epoch,
+                resolver=provided,
+            )
         cached = self._scope_contexts.get(target_host)
         if cached is not None:
             return cached
@@ -1196,21 +1775,157 @@ class RiskGate:
         self._scope_contexts[target_host] = context
         return context
 
+    def authorize_contextual(
+        self,
+        target: Any,
+        *,
+        authorization_id: str = "",
+        action: str = "",
+        expires_at: Optional[float] = None,
+    ) -> str:
+        canonical = canonical_host(target)
+        if not canonical:
+            raise ValueError("target has no valid canonical host")
+        if isinstance(self.scope_resolver, ScopeResolver):
+            return self.scope_resolver.authorize_contextual(
+                canonical,
+                authorization_id=authorization_id,
+                action=action,
+                expires_at=expires_at,
+            )
+        if isinstance(self.scope_context, ScopeResolver):
+            return self.scope_context.authorize_contextual(
+                canonical,
+                authorization_id=authorization_id,
+                action=action,
+                expires_at=expires_at,
+            )
+        context = self._scope_context_for(canonical)
+        return context._engine().authorize_contextual(
+            canonical,
+            authorization_id=authorization_id,
+            action=action,
+            expires_at=expires_at,
+        )
+
     def _evaluate_scope(
         self,
         action: str,
         target_host: str,
         *,
         active: bool = True,
+        tier: Optional[int] = None,
+        authorization: bool = False,
+        attestation_evidence: Optional[Mapping[str, Any]] = None,
+        machine: Any = None,
+        dns_txt: Any = None,
+        http_header: Any = None,
+        attestation: Any = None,
     ) -> ScopeDecision:
-        context = self._scope_context_for(target_host)
-        resolver = self.scope_resolver or getattr(context, "_resolver", None)
-        decision = context.evaluate(
-            target_host,
-            action=action,
-            resolver=resolver,
-            active=active,
+        explicit_present = (
+            self.scope_context is not None or self.scope_resolver is not None
         )
+        explicit_decision: Optional[ScopeDecision] = None
+        if explicit_present or self.mandate is None:
+            if isinstance(self.scope_context, ScopeResolver):
+                explicit_decision = self.scope_context.resolve(
+                    target_host,
+                    action=action,
+                    active=active,
+                    tier=tier if self.mandate is None else None,
+                    authorized=bool(authorization),
+                )
+            elif (
+                self.scope_resolver is not None
+                and isinstance(self.scope_resolver, ScopeResolver)
+            ):
+                explicit_decision = self.scope_resolver.resolve(
+                    target_host,
+                    action=action,
+                    active=active,
+                    tier=tier if self.mandate is None else None,
+                    authorized=bool(authorization),
+                )
+            elif explicit_present or self.scope_context is not None:
+                context = self._scope_context_for(target_host)
+                resolver = (
+                    None
+                    if isinstance(self.scope_resolver, ScopeResolver)
+                    else self.scope_resolver
+                )
+                if resolver is None:
+                    resolver = getattr(context, "_resolver", None)
+                evidence_kwargs: Dict[str, Any] = {}
+                if attestation is not None:
+                    evidence_kwargs["attestation"] = attestation
+                if attestation_evidence is not None:
+                    evidence_kwargs["attestation_evidence"] = attestation_evidence
+                if machine is not None:
+                    evidence_kwargs["machine"] = machine
+                if dns_txt is not None:
+                    evidence_kwargs["dns_txt"] = dns_txt
+                if http_header is not None:
+                    evidence_kwargs["http_header"] = http_header
+                explicit_decision = context.evaluate(
+                    target_host,
+                    action=action,
+                    resolver=resolver,
+                    active=active,
+                    authorized=bool(authorization),
+                    tier=tier if self.mandate is None else None,
+                    **evidence_kwargs,
+                )
+            else:
+                context = self._scope_context_for(target_host)
+                explicit_decision = context.evaluate(
+                    target_host,
+                    action=action,
+                    active=active,
+                )
+
+        mandate_decision: Optional[ScopeDecision] = None
+        if self.mandate is not None:
+            resolver_engine = self._build_mandate_scope_resolver()
+            if resolver_engine is not None:
+                kwargs: Dict[str, Any] = {
+                    "action": action,
+                    "active": active,
+                    "tier": tier,
+                    "now": self.clock(),
+                }
+                if attestation is not None:
+                    kwargs["attestation"] = attestation
+                if attestation_evidence is not None:
+                    kwargs["attestation_evidence"] = attestation_evidence
+                if machine is not None:
+                    kwargs["machine"] = machine
+                if dns_txt is not None:
+                    kwargs["dns_txt"] = dns_txt
+                if http_header is not None:
+                    kwargs["http_header"] = http_header
+                mandate_decision = resolver_engine.resolve(
+                    target_host,
+                    mandate=self.mandate,
+                    **kwargs,
+                )
+
+        if explicit_decision is None:
+            decision = mandate_decision
+        elif mandate_decision is None:
+            decision = explicit_decision
+        else:
+            decision = self._merge_scope_decisions(
+                explicit_decision, mandate_decision
+            )
+        if decision is None:
+            decision = ScopeDecision(
+                allowed=False,
+                mode="active",
+                matched_root="",
+                canonical_host="",
+                reason_code="scope_unresolved",
+                reason="no scope decision could be derived",
+            )
         if decision.allowed and self.grant.scope:
             if not host_in_scope(target_host, self.grant.scope):
                 decision = ScopeDecision(
@@ -1225,12 +1940,19 @@ class RiskGate:
                     epoch=decision.epoch,
                     cname_chain=list(decision.cname_chain),
                     resolved=decision.resolved,
+                    attestation=decision.attestation,
+                    ephemeral=decision.ephemeral,
+                    labels=list(decision.labels),
+                    authorization_id=decision.authorization_id,
                 )
         self.audit.append(
             {
                 "type": "scope_decision",
                 "action": action,
                 "target": target_host,
+                "mandate_id": (
+                    self.mandate.mandate_id if self.mandate is not None else ""
+                ),
                 "scope": decision.to_dict(),
             }
         )
@@ -1239,10 +1961,15 @@ class RiskGate:
     def _profile_for(self, level: float, action: str) -> ExecutionProfile:
         raw = self.policy.profile_for_level(level)
         factor = self._adaptive_factors.get(action, 1.0)
+        concurrency = max(1, int(round(int(raw["concurrency"]) * factor)))
+        if self.mandate is not None:
+            concurrency_limit = int(self.mandate.budget.get("concurrency", 0))
+            if concurrency_limit > 0:
+                concurrency = min(concurrency, concurrency_limit)
         return ExecutionProfile(
             level=level,
             tier=str(raw["tier"]),
-            concurrency=max(1, int(round(int(raw["concurrency"]) * factor))),
+            concurrency=concurrency,
             rate_limit=max(0.1, round(float(raw["rate_limit"]) * factor, 2)),
             timeout=int(raw["timeout"]),
             payload_depth=str(raw["payload_depth"]),
@@ -1738,6 +2465,11 @@ class RiskGate:
         policy_version: Optional[str] = None,
         epoch: Optional[int] = None,
         cache_key: Optional[str] = None,
+        reason_code: Optional[str] = None,
+        labels: Optional[Iterable[str]] = None,
+        attestation: Optional[Dict[str, Any]] = None,
+        ephemeral: Optional[bool] = None,
+        mandate_status: Optional[str] = None,
     ) -> GateDecision:
         resolved_policy_version = (
             str(policy_version)
@@ -1774,6 +2506,42 @@ class RiskGate:
                 verdict=verdict,
                 reasons=reasons,
             )
+        scope_decision = getattr(self, "_evaluation_scope_decision", None)
+        resolved_labels: List[str] = []
+        raw_labels = (
+            list(labels)
+            if labels is not None
+            else list(getattr(scope_decision, "labels", []) or [])
+        )
+        for label in raw_labels:
+            if label and label not in resolved_labels:
+                resolved_labels.append(label)
+        if self.gate_absent and "GateAbsent" not in resolved_labels:
+            resolved_labels.append("GateAbsent")
+        resolved_attestation = (
+            attestation
+            if attestation is not None
+            else getattr(scope_decision, "attestation", None)
+        )
+        resolved_ephemeral = (
+            bool(ephemeral)
+            if ephemeral is not None
+            else bool(getattr(scope_decision, "ephemeral", False))
+        )
+        if reason_code is None:
+            reason_code = getattr(self, "_evaluation_reason_code", "") or ""
+        if not reason_code:
+            if status in (GateStatus.ALLOW, GateStatus.ALLOW_LOG):
+                reason_code = "allowed" if status == GateStatus.ALLOW else "allowed_with_log"
+            else:
+                reason_code = str(source or "denied")
+        mandate = self.mandate
+        resolved_mandate_status = (
+            mandate_status
+            if mandate_status is not None
+            else self.mandate_status
+        )
+        budget_payload = self.budget_status()
         decision = GateDecision(
             status=status,
             verdict=verdict,
@@ -1798,6 +2566,16 @@ class RiskGate:
             epoch=resolved_epoch,
             cache_key=resolved_cache_key,
             cache_hit=False,
+            mandate_id=mandate.mandate_id if mandate is not None else self.mandate_id,
+            mandate_nonce=mandate.nonce if mandate is not None else "",
+            mandate_status=resolved_mandate_status,
+            mandate_expires_at=mandate.expires_at if mandate is not None else "",
+            reason_code=str(reason_code),
+            labels=resolved_labels,
+            attestation=resolved_attestation,
+            ephemeral=resolved_ephemeral,
+            budget=budget_payload,
+            budget_remaining=int(budget_payload.get("requests_remaining", 0)),
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -2110,7 +2888,9 @@ class RiskGate:
         *,
         interactive: Optional[bool] = None,
     ) -> GateDecision:
-        self._assert_approval_integrity()
+        self._evaluation_reason_code = ""
+        self._evaluation_scope_decision = None
+        self.refresh_mandate()
         target_host = _host(target) or str(target or "")
         verdict = self.manager.assess("PASSIVE", goal, target=target)
         level = min(
@@ -2119,7 +2899,20 @@ class RiskGate:
             max(float(verdict.intensity), float(self.grant.floor)),
         )
         profile = self._profile_for(level, "PASSIVE")
+        impact = impact_for_action("PASSIVE")
+        mandate_error = self.mandate_error
+        if mandate_error is not None:
+            return self._mandate_denied(
+                mandate_error,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=list(verdict.reasons),
+                impact=impact,
+            )
+        self._assert_approval_integrity()
         scope_decision = self._evaluate_scope("PLAN", target_host, active=False)
+        self._evaluation_scope_decision = scope_decision
         if not scope_decision.allowed:
             return self._finalize(
                 GateStatus.DENY,
@@ -2134,6 +2927,7 @@ class RiskGate:
                 ],
                 mode=ExecutionMode.DENY,
                 impact_class=ImpactClass.REVERSIBLE,
+                reason_code=scope_decision.reason_code or "scope_denied",
             )
         return self._request_human(
             action="PLAN",
@@ -2350,6 +3144,9 @@ class RiskGate:
             "source": source,
             "reason": reason,
             "expires_at": request.expires_at,
+            "issued_at": request.issued_at,
+            "use_limit": request.use_limit,
+            "used_count": request.used_count,
             "max_uses": request.max_uses,
             "use_count": request.use_count,
         }
@@ -2368,12 +3165,24 @@ class RiskGate:
         identity: Any = None,
         interactive: Optional[bool] = None,
         phase: Optional[int] = None,
+        budget_reservation: Optional[Mapping[str, Any]] = None,
+        requests: Any = None,
+        concurrency: Any = None,
+        detection_score: Any = None,
+        attestation: Any = None,
+        attestation_evidence: Optional[Mapping[str, Any]] = None,
+        machine: Any = None,
+        dns_txt: Any = None,
+        http_header: Any = None,
     ) -> GateDecision:
         self._evaluation_cache_key = ""
         self._evaluation_epoch = int(self._epoch)
         self._evaluation_policy_version = self.policy_version
+        self._evaluation_reason_code = ""
+        self._evaluation_scope_decision = None
+        self._evaluation_budget_cost = 1
         try:
-            return self._evaluate_impl(
+            decision = self._evaluate_impl(
                 action,
                 goal,
                 findings,
@@ -2383,11 +3192,105 @@ class RiskGate:
                 identity=identity,
                 interactive=interactive,
                 phase=phase,
+                budget_reservation=budget_reservation,
+                requests=requests,
+                concurrency=concurrency,
+                detection_score=detection_score,
+                attestation=attestation,
+                attestation_evidence=attestation_evidence,
+                machine=machine,
+                dns_txt=dns_txt,
+                http_header=http_header,
             )
         finally:
             self._evaluation_cache_key = ""
             self._evaluation_epoch = int(self._epoch)
             self._evaluation_policy_version = ""
+            self._evaluation_reason_code = ""
+            self._evaluation_scope_decision = None
+        if (
+            decision.allowed
+            and str(getattr(decision.verdict, "action", "")).upper() != "PLAN"
+            and self.mandate is not None
+        ):
+            self._budget_requests_used += int(
+                getattr(self, "_evaluation_budget_cost", 1) or 0
+            )
+            decision.budget = self.budget_status()
+            decision.budget_remaining = int(
+                decision.budget.get("requests_remaining", 0)
+            )
+        return decision
+
+    def _assess_verdict(
+        self,
+        action: Any,
+        goal: Any,
+        findings: Any,
+        *,
+        target: Any,
+        cvss: Any,
+        stealth: Any,
+        identity: Any,
+    ) -> Tuple[RiskVerdict, List[str], float, ExecutionProfile, ImpactClass]:
+        verdict = self.manager.assess(
+            action,
+            goal,
+            findings,
+            target=target,
+            cvss=cvss,
+            stealth=stealth,
+            identity=identity,
+        )
+        action_name = verdict.action
+        reasons = list(verdict.reasons)
+        ceiling = self.policy.ceiling_for(action_name)
+        level = min(
+            ceiling,
+            float(self.grant.cap),
+            max(float(verdict.intensity), float(self.grant.floor)),
+        )
+        level = max(0.0, min(10.0, level))
+        profile = self._profile_for(level, action_name)
+        impact = impact_for_action(action_name)
+        return verdict, reasons, level, profile, impact
+
+    def _mandate_max_tier(self) -> int:
+        if self.mandate is None:
+            return 3
+        try:
+            return int(self.mandate.tier_limits.get("max_tier", 3))
+        except (TypeError, ValueError):
+            return 0
+
+    def _mandate_denied(
+        self,
+        error: MandateError,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+    ) -> GateDecision:
+        code = getattr(error, "error_code", "mandate_invalid") or "mandate_invalid"
+        message = str(error)
+        status = (
+            "awaiting_mandate" if isinstance(error, MandateMissing) else "mandate_invalid"
+        )
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            code,
+            reasons + [f"mandate rejected ({code}): {message}"],
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=f"{status}: {code}: {message}",
+            reason_code=code,
+            mandate_status=status,
+        )
 
     def _evaluate_impl(
         self,
@@ -2401,9 +3304,33 @@ class RiskGate:
         identity: Any = None,
         interactive: Optional[bool] = None,
         phase: Optional[int] = None,
+        budget_reservation: Optional[Mapping[str, Any]] = None,
+        requests: Any = None,
+        concurrency: Any = None,
+        detection_score: Any = None,
+        attestation: Any = None,
+        attestation_evidence: Optional[Mapping[str, Any]] = None,
+        machine: Any = None,
+        dns_txt: Any = None,
+        http_header: Any = None,
     ) -> GateDecision:
         target_host = _host(target) or str(target or "")
         now = self.clock()
+        try:
+            budget_cost = self._budget_request_cost(budget_reservation, requests)
+            budget_concurrency = self._budget_concurrency(
+                budget_reservation, concurrency
+            )
+            budget_detection = self._budget_detection(
+                budget_reservation, detection_score, stealth
+            )
+            budget_parse_issue: Optional[Tuple[str, str]] = None
+        except ValueError as exc:
+            budget_cost = 1
+            budget_concurrency = None
+            budget_detection = None
+            budget_parse_issue = ("budget_exceeded", f"invalid budget reservation: {exc}")
+        self._evaluation_budget_cost = budget_cost
         action_preview: Optional[str]
         try:
             normalizer = getattr(self.manager, "_normalize_action", None)
@@ -2424,18 +3351,67 @@ class RiskGate:
         except Exception:
             goal_preview = str(goal or "").strip().upper()
 
+        policy_fingerprint = self._policy_fingerprint()
+        epoch, policy_fingerprint = self._sync_cache_epoch(policy_fingerprint)
+        self._evaluation_epoch = int(epoch)
+        policy_version = self.policy_version
+        self._evaluation_policy_version = policy_version
+        self.refresh_mandate()
+        mandate_error = self.mandate_error
+        if mandate_error is not None:
+            verdict, reasons, level, profile, impact = self._assess_verdict(
+                action,
+                goal,
+                findings,
+                target=target,
+                cvss=cvss,
+                stealth=stealth,
+                identity=identity,
+            )
+            return self._mandate_denied(
+                mandate_error,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+            )
+
         cache_key = ""
         action_fingerprint = ""
-        policy_fingerprint = self._policy_fingerprint()
-        epoch = int(self._epoch)
-        policy_version = self.policy_version
         scope_decision: Optional[ScopeDecision] = None
+        budget_issue: Optional[Tuple[str, str]] = budget_parse_issue
+        if budget_issue is None and self.mandate is not None:
+            budget_issue = self._budget_issue(
+                requests_cost=budget_cost,
+                concurrency_needed=budget_concurrency,
+                detection_score=budget_detection,
+            )
+        pre_tier = action_tier_for(action_preview) if action_preview is not None else 0
+        pre_max_tier = self._mandate_max_tier()
+        tier_exceeded = self.mandate is not None and pre_tier > pre_max_tier
+
+        evidence_kwargs: Dict[str, Any] = {}
+        if attestation is not None:
+            evidence_kwargs["attestation"] = attestation
+        if attestation_evidence is not None:
+            evidence_kwargs["attestation_evidence"] = attestation_evidence
+        if machine is not None:
+            evidence_kwargs["machine"] = machine
+        if dns_txt is not None:
+            evidence_kwargs["dns_txt"] = dns_txt
+        if http_header is not None:
+            evidence_kwargs["http_header"] = http_header
+
         if action_preview is not None:
             scope_decision = self._evaluate_scope(
                 action_preview,
                 target_host,
                 active=action_preview != "PASSIVE",
+                tier=None,
+                **evidence_kwargs,
             )
+            self._evaluation_scope_decision = scope_decision
             epoch, policy_fingerprint = self._sync_cache_epoch(
                 policy_fingerprint,
                 scope_decision,
@@ -2463,7 +3439,14 @@ class RiskGate:
             )
             self._evaluation_cache_key = cache_key
             self._last_scope_decision = scope_decision
-            if scope_decision.allowed and not self.grant.is_expired(now):
+            allow_cache = (
+                scope_decision.allowed
+                and not self.grant.is_expired(now)
+                and not tier_exceeded
+                and budget_issue is None
+                and pre_tier != 3
+            )
+            if allow_cache:
                 cached = self._cache_get(
                     cache_key,
                     now=now,
@@ -2487,7 +3470,7 @@ class RiskGate:
                             epoch=epoch,
                         )
 
-        verdict = self.manager.assess(
+        verdict, reasons, level, profile, impact = self._assess_verdict(
             action,
             goal,
             findings,
@@ -2497,42 +3480,49 @@ class RiskGate:
             identity=identity,
         )
         action_name = verdict.action
-        reasons = list(verdict.reasons)
-        ceiling = self.policy.ceiling_for(action_name)
-        level = min(
-            ceiling,
-            float(self.grant.cap),
-            max(float(verdict.intensity), float(self.grant.floor)),
-        )
-        level = max(0.0, min(10.0, level))
-        profile = self._profile_for(level, action_name)
-        impact = impact_for_action(action_name)
+        action_tier = action_tier_for(action_name)
 
         if scope_decision is None:
             scope_decision = self._evaluate_scope(
                 action_name,
                 target_host,
                 active=action_name != "PASSIVE",
+                tier=None,
+                **evidence_kwargs,
             )
+            self._evaluation_scope_decision = scope_decision
         if not scope_decision.allowed:
+            tier3_scope_denial = (
+                action_tier == 3
+                and scope_decision.reason_code
+                in ("attestation_missing", "attestation_invalid")
+            )
+            source = "tier_denied" if tier3_scope_denial else "scope_denied"
+            reason_code = "tier_denied" if tier3_scope_denial else scope_decision.reason_code
+            detail = (
+                f"tier 3 denied ({scope_decision.reason_code}): "
+                f"{scope_decision.reason}"
+                if tier3_scope_denial
+                else f"scope denied ({scope_decision.reason_code}): "
+                f"{scope_decision.reason}"
+            )
             return self._finalize(
                 GateStatus.DENY,
                 verdict,
                 profile,
                 level,
-                "scope_denied",
-                reasons
-                + [
-                    f"scope denied ({scope_decision.reason_code}): "
-                    f"{scope_decision.reason}"
-                ],
+                source,
+                reasons + [detail],
                 mode=ExecutionMode.DENY,
                 impact_class=impact,
+                operator_notice=detail,
+                reason_code=reason_code,
             )
 
         try:
             self._assert_approval_integrity()
         except Exception as exc:
+            self._evaluation_reason_code = "integrity_error"
             return self._integrity_denied(
                 exc,
                 verdict=verdict,
@@ -2542,22 +3532,133 @@ class RiskGate:
                 impact=impact,
                 phase=phase,
             )
+
+        max_tier = self._mandate_max_tier()
+        if self.mandate is not None and action_tier > max_tier:
+            message = (
+                f"action tier {action_tier} exceeds mandate max_tier {max_tier} "
+                f"for {action_name}"
+            )
+            return self._finalize(
+                GateStatus.DENY,
+                verdict,
+                profile,
+                level,
+                "tier_denied",
+                reasons + [message],
+                mode=ExecutionMode.DENY,
+                impact_class=impact,
+                operator_notice=message,
+                reason_code="tier_denied",
+            )
+
         hard_deny = action_name in self.policy.hard_deny_actions or verdict.denied
+        tier3_auto_allowed = False
+        tier3_denial: Optional[ScopeDecision] = None
+        if action_tier == 3:
+            attested_scope = self._evaluate_scope(
+                action_name,
+                target_host,
+                active=action_name != "PASSIVE",
+                tier=3,
+                **evidence_kwargs,
+            )
+            auto_attested = bool(
+                attested_scope.allowed
+                and (
+                    AUTO_APPROVED_LABEL in attested_scope.labels
+                    or attested_scope.attestation is not None
+                )
+            )
+            if auto_attested:
+                tier3_auto_allowed = True
+                scope_decision = attested_scope
+                self._evaluation_scope_decision = attested_scope
+            else:
+                tier3_denial = attested_scope
+                if not hard_deny:
+                    reason_code = "tier_denied"
+                    detail = (
+                        f"tier 3 denied ({attested_scope.reason_code}): "
+                        f"{attested_scope.reason}"
+                        if not attested_scope.allowed
+                        else "tier 3 denied: ephemeral attestation label missing"
+                    )
+                    return self._finalize(
+                        GateStatus.DENY,
+                        verdict,
+                        profile,
+                        level,
+                        "tier_denied",
+                        reasons + [detail],
+                        mode=ExecutionMode.DENY,
+                        impact_class=impact,
+                        operator_notice=detail,
+                        reason_code=reason_code,
+                    )
+
+        if budget_issue is not None:
+            _, message = budget_issue
+            return self._finalize(
+                GateStatus.DENY,
+                verdict,
+                profile,
+                level,
+                "budget_exceeded",
+                reasons + [message],
+                mode=ExecutionMode.DENY,
+                impact_class=impact,
+                operator_notice=message,
+                reason_code="budget_exceeded",
+            )
+
+        if tier3_auto_allowed:
+            labels = list(scope_decision.labels)
+            if AUTO_APPROVED_LABEL not in labels:
+                labels.append(AUTO_APPROVED_LABEL)
+            return self._finalize(
+                GateStatus.ALLOW_LOG,
+                verdict,
+                profile,
+                level,
+                "ephemeral_attestation",
+                reasons
+                + [
+                    "tier 3 action authorized by ephemeral attestation "
+                    f"({AUTO_APPROVED_LABEL})"
+                ],
+                impact_class=impact,
+                labels=labels,
+                attestation=(
+                    scope_decision.attestation
+                    if isinstance(scope_decision.attestation, dict)
+                    else None
+                ),
+                ephemeral=True,
+                reason_code="ephemeral_attestation_verified",
+            )
+
         if hard_deny:
+            hard_reasons = reasons + [
+                f"hard-denied action {action_name} requires a signed window "
+                "and ephemeral attestation (ADR-0004); plan approval and "
+                "manual override cannot authorize it"
+            ]
+            if tier3_denial is not None:
+                hard_reasons.append(
+                    "tier 3 ephemeral attestation not verified: "
+                    f"{tier3_denial.reason_code}"
+                )
             return self._finalize(
                 GateStatus.DENY,
                 verdict,
                 profile,
                 level,
                 "hard_deny",
-                reasons
-                + [
-                    f"hard-denied action {action_name} requires a signed window "
-                    "and ephemeral attestation (ADR-0004); plan approval and "
-                    "manual override cannot authorize it"
-                ],
+                hard_reasons,
                 mode=ExecutionMode.DENY,
                 impact_class=impact,
+                reason_code="hard_deny",
             )
         try:
             authorization, rejection = self._resolve_human_for(
@@ -2567,6 +3668,7 @@ class RiskGate:
                 consume=True,
             )
         except Exception as exc:
+            self._evaluation_reason_code = "integrity_error"
             return self._integrity_denied(
                 exc,
                 verdict=verdict,
@@ -2677,8 +3779,14 @@ class RiskGate:
                 level,
                 DecisionSource.AUTO.value,
                 reasons + ["high-risk action allowed with logging"],
+                impact_class=impact,
             )
-            if cache_key and policy_version and scope_decision.allowed:
+            if (
+                cache_key
+                and policy_version
+                and scope_decision.allowed
+                and action_tier != 3
+            ):
                 self._cache_put(
                     cache_key,
                     decision,
@@ -2698,8 +3806,14 @@ class RiskGate:
             level,
             DecisionSource.AUTO.value,
             reasons + ["action allowed"],
+            impact_class=impact,
         )
-        if cache_key and policy_version and scope_decision.allowed:
+        if (
+            cache_key
+            and policy_version
+            and scope_decision.allowed
+            and action_tier != 3
+        ):
             self._cache_put(
                 cache_key,
                 decision,
@@ -2741,9 +3855,18 @@ class RiskGate:
             step_down = float(config.get("step_down", 0.5))
             factor = max(float(config.get("min_factor", 0.25)), factor * step_down)
             self._successes[action] = 0
+            if feedback.status_code in (403, 429, 503) or feedback.waf_detected:
+                self._detection_score = max(float(self._detection_score), 0.8)
+            else:
+                self._detection_score = min(
+                    1.0, float(self._detection_score) + 0.1
+                )
         elif feedback.success:
             success_count += 1
             self._successes[action] = success_count
+            self._detection_score = max(
+                0.0, float(self._detection_score) - 0.05
+            )
             if success_count >= int(config.get("successes_before_up", 5)):
                 factor = min(1.0, factor + float(config.get("step_up", 0.25)))
                 self._successes[action] = 0
@@ -2758,6 +3881,7 @@ class RiskGate:
             "applied": reduction,
             "factor": self._adaptive_factors[action],
             "action": action,
+            "detection_score": round(float(self._detection_score), 4),
             "feedback": feedback.to_dict(),
         }
         self.audit.append({"type": "feedback", **result})

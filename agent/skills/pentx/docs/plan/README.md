@@ -9,20 +9,23 @@ ici, en français.
 | Élément | État |
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
-| Branche programme | `feat/pentx-autonomy` ; aucun code runtime modifié par la Phase 0 |
-| Sprint 0 — fondations de sûreté | Terminé sur `feat/s0-fondations` (S0-1 à S0-8 et S0-T mergées) ; PR de gate vers `feat/pentx-autonomy` en cours |
-| `main` | Baseline stable, non modifiée |
-| Runtime actuel | Scope fail-closed et DNS pinning, ledger d'approbations bloquant, API loopback authentifiée, preuves content-addressed ; refus hard-deny avant autorisation humaine et overrides legacy inopérants ; mandat signé, budget de risque et Tier 3 deux signaux encore à venir |
+| Branche programme | `feat/pentx-autonomy` ; Phase 0 et S0 intégrés ; S1 développé sur `feat/s1-scope-mandate` |
+| Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
+| Sprint 1 — mandat et scope | S1-1 à S1-4 fusionnés dans `feat/s1-scope-mandate` (dont PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) pour l'attestation ephemeral) ; S1-5 implémenté sur `feat/s1-gate-cli-integration`, 473 tests verts, en attente de revue/PR |
+| `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 non fusionné |
+| Runtime actuel | ScopeResolver complet (modes par root `active`/`passive`/`contextual`/`out`, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux (racine `ephemeral: true` du mandat + label machine/TXT DNS/header HTTP lié au nonce et au TTL, label `Auto-Approved-Ephemeral`), mandat signé HMAC-SHA256 vérifié à chaque décision du gate et propagé à la mission/CLI, absence explicite `--gate-absent`/`GateAbsent`, CLI `pentx mandate` complète avec questionnaire interactif, amendements dynamiques re-signés (proposition, décision opérateur ou auto-approbation bornée, historique signé), ledger d'approbations v2 versionné/hash-chaîné avec migration v1 explicite, API loopback authentifiée, preuves content-addressed, refus hard-deny avant autorisation humaine et overrides legacy inopérants |
 
-**Important :** la documentation décrit la cible. Le code actuel n'est pas encore
-conforme. Les sprints S0 à S5 corrigent cet écart.
+**Important :** la documentation décrit la cible. S0 et les invariants de
+sûreté S1 sont implémentés sur les branches de sprint, mais `main` reste au
+jalon S0 et les sprints S2 à S5 (budget de risque, destruction, graphe, coût,
+business/UX) restent à livrer.
 
 ## Prochaines décisions à prendre
 
-1. Fusionner la PR de gate S0 (`feat/s0-fondations` → `feat/pentx-autonomy`).
-2. Fusionner le programme dans `main` avec le tag `pentx-autonomy-s0`.
-3. Démarrer le Sprint 1 (mandat signé, ledger v2, scope resolver complet,
-   attestation ephemeral, intégration gate/CLI).
+1. Relire et fusionner S1-5 dans `feat/s1-scope-mandate` après CI verte.
+2. Effectuer la revue de sécurité de fin de Sprint 1 puis fusionner S1 dans
+   `feat/pentx-autonomy`.
+3. Démarrer S2 (budget de risque et bruit adaptatif).
 
 ## Derniers ADR
 
@@ -83,5 +86,7 @@ conforme. Les sprints S0 à S5 corrigent cet écart.
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
-doctrine cible est fail-closed. Tant que S0 n'est pas terminé, le runtime actuel
-ne doit pas être considéré comme conforme aux invariants de sûreté décrits ici.
+doctrine cible est fail-closed. Les invariants S0/S1 sont implémentés sur les
+branches de sprint mais `main` n'intègre encore que S0 ; les contrôles de budget
+de risque, destruction et evidence-backed reporting complets (S2-S5) ne doivent
+pas être considérés comme acquis avant leurs sprints respectifs.

@@ -136,6 +136,6 @@ Rules:
 - [`../design/threat-model.md`](../design/threat-model.md)
 - ADR-0001, ADR-0004
 - Code: `scope_context.py`, `run_context.py`, `risk_gate.py`,
-  `scripts/lib/scope_resolver.py` (planned)
+  `scripts/lib/scope_resolver.py`
 - Tests: `test_run_context.py`, `test_risk_gate.py`,
-  `scripts/tests/test_scope_resolver.py` (planned)
+  `scripts/tests/test_scope_resolver.py`

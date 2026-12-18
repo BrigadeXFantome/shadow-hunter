@@ -94,6 +94,17 @@ Rules:
   request, and the current policy. An approval cannot widen scope.
 - Key material MUST never be logged. Losing the key invalidates the mandate; the
   operator must issue a new one.
+- Optional signed fields MAY carry `scope_exclusions`, `autonomy`, `context`,
+  and the applied `amendments` history. Exclusions only narrow scope.
+- Mandate evolution MUST use signed amendments: each applied amendment
+  re-issues the mandate with a fresh nonce and appends its decision and diff to
+  the signed history. Operator approval is required in Co-Pilot and for any
+  out-of-root extension, exclusion, or unbounded change. Auto-Pilot may
+  auto-apply only the bounded cases enabled by `autonomy.auto_approval`
+  (in-root scope extension, tier bounded to 0–3, budget increase within 20 %).
+- A missing mandate MUST deny (`awaiting_mandate`). The only explicit absence
+  mode is `--gate-absent`, which is mutually exclusive with `--mandate` and
+  labels decisions `GateAbsent`; no legacy flag may silently bypass the mandate.
 - Asymmetric signatures (Ed25519) MAY be added later for multi-party mandates;
   HMAC is the required baseline.
 
@@ -115,7 +126,7 @@ Rules:
 
 ### Risks
 
-- **Key loss** blocks missions. Mitigation: explicit `pentx auth init` and a
+- **Key loss** blocks missions. Mitigation: explicit `pentx mandate init` and a
   runbook; no automatic key regeneration under the same mandate.
 - **Clock skew** could expire valid mandates. Mitigation: UTC timestamps, a
   documented skew allowance, and a clear fail-closed error.
@@ -140,6 +151,11 @@ Rules:
 - A tampered ledger entry denies and reports `Integrity-Error`.
 - A policy hash change invalidates cached decisions.
 - A mandate scope cannot be widened by CLI flags.
+- A missing mandate denies in `awaiting_mandate`; legacy bypass flags are
+  ignored; `--gate-absent` is explicit and audited with label `GateAbsent`.
+- An amendment is refused without operator approval unless Auto-Pilot's bounded
+  auto-approval policy allows it; an applied amendment re-signs with a fresh
+  nonce and records its diff in signed history.
 - The key file has `0600` permissions and is never logged.
 
 ## Links
@@ -147,5 +163,8 @@ Rules:
 - [`../design/mandate.md`](../design/mandate.md)
 - [`../design/state-machines.md`](../design/state-machines.md)
 - ADR-0002, ADR-0004, ADR-0009, ADR-0011
-- Code: `scripts/lib/mandate.py` (planned), `approvals.py`, `risk_gate.py`
-- Tests: `scripts/tests/test_mandate.py` (planned), `test_approvals.py`
+- Code: `scripts/lib/mandate.py`, `mandate_wizard.py`, `mandate_evolution.py`,
+  `approvals.py`, `risk_gate.py`, `mission.py`, `pentx.py`
+- Tests: `scripts/tests/test_mandate.py`, `test_mandate_wizard.py`,
+  `test_mandate_evolution.py`, `test_mandate_gate_integration.py`,
+  `test_approvals.py`

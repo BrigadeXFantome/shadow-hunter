@@ -63,3 +63,27 @@ progressive and require a stable window.
 - Calibration cap and fallback 1 req/s.
 - 80%/100% behavior.
 - Epoch invalidation.
+
+## Implementation (S2-1)
+
+- Module: `scripts/lib/risk_budget.py` — `RiskBudget`, `BudgetLimits`,
+  `BudgetEstimate`, `BudgetReservation`, and typed `BudgetError` subclasses.
+- Durable ledger: append-only JSONL (`risk-budget.jsonl`) with canonical JSON
+  hash chain, `flock` plus process-local lock, `0600`, fsync, strict replay,
+  TTL expiry, idempotent reservation IDs, and fail-closed corruption handling.
+  The runtime schema is `docs/schemas/budget-event.schema.json`
+  (schema version `1`, event types `configure`, `reconfigure`, `reservation`,
+  `settlement`, `release`, `expiration`, `reset`, `detection`).
+- Atomic operations: `reserve`, `settle`, `release`, `consume` (reserve and
+  immediate settlement), `update_detection_score`, `reset`, `reconfigure`, and
+  `verify`; `check`/`can_reserve` validate limits without mutating state.
+- Gate/engine integration: `RiskGate` estimates costs through
+  `RiskManager.estimate_budget` (with an action-based fallback), accepts
+  explicit request/concurrency/destructive/detection overrides, persists
+  branch usage, consumes atomically before every allowed decision including
+  cache hits and human/preapproved paths, never consumes `PLAN` approvals, and
+  denies fail-closed on `BudgetExceeded` or ledger integrity errors.
+  `record_feedback` persists the updated detection score to the ledger.
+- Mandate budget fields remain `requests`, `concurrency`, and
+  `detection_score_max`; destructive potential defaults from
+  `BudgetLimits.from_mandate` unless explicitly overridden.

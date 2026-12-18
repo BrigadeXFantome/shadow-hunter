@@ -12,6 +12,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   diagrams.
 - French operator-facing plan and ADR summaries.
 - Root contribution and security policies, PR template, and CODEOWNERS.
+- S2-1 `RiskBudget` (`scripts/lib/risk_budget.py`): atomic reservations,
+  settlements, releases, idempotent consumption, expiry, branch-scoped
+  concurrency/destructive/request/detection limits, durable hash-chained JSONL
+  ledger, and detection score persistence.
 
 ### Changed
 
@@ -19,11 +23,17 @@ All notable changes to the Pentx skill are documented here. The format follows
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
 - CI will run on the `feat/pentx-autonomy` program branch.
+- `RiskGate` and `RiskManager` estimate and consume risk budget per action,
+  including cache hits, high-risk allows, ephemeral Tier 3, and human-approved
+  decisions; `PLAN` approvals do not consume budget, and feedback updates the
+  persisted detection score.
 
 ### Security
 
 - Documents the remediation plan for advisory scope, approval replay, ledger
   integrity, unauthenticated API, unverified findings, and secret leakage.
+- Risk budget checks and durable consumption fail closed on exceeded limits,
+  malformed reservations, missing ledgers, or hash-chain corruption.
 
 ### Notes
 

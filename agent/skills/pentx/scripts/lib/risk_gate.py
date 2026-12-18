@@ -48,6 +48,16 @@ from execution_policy import (
     is_irreversible,
 )
 from risk_engine import RiskManager, RiskVerdict
+from risk_budget import (
+    BudgetError,
+    BudgetEstimate,
+    BudgetExceeded,
+    BudgetIntegrityError,
+    BudgetLimits,
+    JOURNAL_FILENAME,
+    RiskBudget,
+    estimate_action_budget,
+)
 from ephemeral_attestation import AUTO_APPROVED_LABEL
 from mandate import (
     DEFAULT_CLOCK_SKEW_SECONDS,
@@ -830,11 +840,19 @@ class RiskGate:
         cache_max_entries: int = 128,
         cache: Optional[GateDecisionCache] = None,
         gate_cache: Optional[GateDecisionCache] = None,
+        risk_budget: Optional[Any] = None,
+        risk_budget_path: Optional[Any] = None,
+        branch_id: str = "",
         **legacy: Any,
     ):
         mandate_bytes = legacy.pop("mandate_bytes", None)
         mandate_file = legacy.pop("mandate_file", None)
+        budget_branch_id = legacy.pop("budget_branch_id", None)
+        budget_path = legacy.pop("budget_path", None)
         del legacy
+        resolved_budget_path = (
+            risk_budget_path if risk_budget_path is not None else budget_path
+        )
         self.manager = manager or RiskManager()
         self.policy = gate_policy or load_gate_policy()
         self.grant = operator_grant or OperatorGrant()
@@ -914,8 +932,21 @@ class RiskGate:
         self._mandate_input: Any = None
         self._mandate_error: Optional[MandateError] = None
         self._mandate_file_path: Optional[Path] = None
+        self.risk_budget = risk_budget
+        self._risk_budget_explicit = risk_budget is not None
+        self.risk_budget_path: Optional[Path] = (
+            Path(resolved_budget_path)
+            if resolved_budget_path is not None
+            else None
+        )
+        self._risk_budget_signature: Tuple[Any, ...] = ()
+        self.branch_id = str(branch_id or budget_branch_id or "main").strip() or "main"
         self._budget_requests_used = 0
         self._detection_score = 0.0
+        self._evaluation_budget_cost = 1
+        self._evaluation_budget_concurrency = 1
+        self._evaluation_budget_destructive = 0.0
+        self._evaluation_budget_detection: Optional[float] = None
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision: Optional[ScopeDecision] = None
         self._validate_policy_consistency()
@@ -1112,6 +1143,9 @@ class RiskGate:
         ):
             self._budget_requests_used = 0
             self._detection_score = 0.0
+            if not self._risk_budget_explicit:
+                self.risk_budget = None
+                self._risk_budget_signature = ()
             self._cache_invalidate("mandate_changed")
         self.mandate = verified
         if not self.mission_id:
@@ -1172,7 +1206,10 @@ class RiskGate:
             self._budget_requests_used = 0
             self._detection_score = 0.0
         self._cache_invalidate("mandate_changed")
-        return self.refresh_mandate()
+        verified = self.refresh_mandate()
+        if reset_budget and verified is not None:
+            self.reset_budget()
+        return verified
 
     def _mandate_fingerprint(self) -> Any:
         if self.gate_absent:
@@ -1192,32 +1229,305 @@ class RiskGate:
             "budget": mandate.budget,
         }
 
+    def _risk_budget_path(self) -> Path:
+        if self.risk_budget_path is not None:
+            return self.risk_budget_path
+        audit_path = getattr(self.audit, "path", None)
+        base = Path(audit_path).parent if audit_path is not None else Path("output")
+        return base / JOURNAL_FILENAME
+
+    def _get_risk_budget(self) -> Optional[Any]:
+        mandate = self.mandate
+        if mandate is None:
+            return None
+        if self._risk_budget_explicit:
+            return self.risk_budget
+        path = self._risk_budget_path()
+        limits = BudgetLimits.from_mandate(mandate)
+        mission_id = str(getattr(mandate, "mission_id", "") or self.mission_id or "")
+        mandate_id = str(getattr(mandate, "mandate_id", "") or self.mandate_id or "")
+        nonce = str(getattr(mandate, "nonce", "") or "")
+        policy_version = str(
+            getattr(mandate, "policy_version", "") or self.policy_version
+        )
+        branch_id = str(self.branch_id or "main")
+        signature = (
+            str(path),
+            mission_id,
+            branch_id,
+            mandate_id,
+            nonce,
+            tuple(sorted((str(key), value) for key, value in limits.to_dict().items())),
+            policy_version,
+        )
+        if self.risk_budget is not None and self._risk_budget_signature == signature:
+            return self.risk_budget
+        budget = RiskBudget(
+            mission_id=mission_id,
+            branch_id=branch_id,
+            limits=limits,
+            path=path,
+            policy_version=policy_version,
+            clock=self.clock,
+            mandate_id=mandate_id,
+            mandate_nonce=nonce,
+            actor="risk-gate",
+        )
+        self.risk_budget = budget
+        self._risk_budget_signature = signature
+        return budget
+
+    @staticmethod
+    def _read_budget_status(budget: Any) -> Dict[str, Any]:
+        for name in ("status", "get_status", "budget_status", "snapshot"):
+            value = getattr(budget, name, None)
+            if callable(value):
+                result = value()
+                if isinstance(result, Mapping):
+                    return dict(result)
+                raise BudgetIntegrityError("risk budget status must be an object")
+            if isinstance(value, Mapping):
+                return dict(value)
+        raise BudgetIntegrityError("risk budget does not expose a status method")
+
+    def _default_budget_status(self) -> Dict[str, Any]:
+        return {
+            "requests_limit": 0,
+            "requests_used": int(self._budget_requests_used),
+            "requests_remaining": 0,
+            "concurrency_limit": 0,
+            "detection_score": round(float(self._detection_score), 4),
+            "detection_score_max": 0.0,
+            "mandate_id": "",
+        }
+
+    def _risk_budget_integrity_status(
+        self, mandate: Any, exc: Exception
+    ) -> Dict[str, Any]:
+        try:
+            limits = BudgetLimits.from_mandate(mandate).to_dict()
+        except Exception:
+            limits = {}
+        message = str(exc)
+        if "Integrity-Error" not in message:
+            message = f"Integrity-Error: {message}"
+        return {
+            "mission_id": str(
+                getattr(mandate, "mission_id", "") or self.mission_id or ""
+            ),
+            "branch_id": self.branch_id,
+            "policy_version": str(
+                getattr(mandate, "policy_version", "") or self.policy_version
+            ),
+            "epoch": int(self._epoch),
+            "state": "integrity_error",
+            "integrity_error": message,
+            "limits": limits,
+            "requests_limit": 0,
+            "requests_reserved": 0,
+            "requests_settled": 0,
+            "requests_used": 0,
+            "requests_committed": 0,
+            "requests_remaining": 0,
+            "concurrency_limit": 0,
+            "concurrency_reserved": 0,
+            "concurrency_available": 0,
+            "destructive_limit": 0.0,
+            "destructive_reserved": 0.0,
+            "destructive_settled": 0.0,
+            "destructive_remaining": 0.0,
+            "detection_score": 1.0,
+            "detection_score_max": 0.0,
+            "reserved": {
+                "requests": 0,
+                "concurrency": 0,
+                "destructive_potential": 0.0,
+            },
+            "settled": {"requests": 0, "destructive_potential": 0.0},
+            "active_reservations": 0,
+            "reservation_count": 0,
+            "mandate_id": str(
+                getattr(mandate, "mandate_id", "") or self.mandate_id or ""
+            ),
+        }
+
     def budget_status(self) -> Dict[str, Any]:
         mandate = self.mandate
         if mandate is None:
-            return {
-                "requests_limit": 0,
-                "requests_used": int(self._budget_requests_used),
-                "requests_remaining": 0,
-                "concurrency_limit": 0,
-                "detection_score": round(float(self._detection_score), 4),
-                "detection_score_max": 0.0,
-                "mandate_id": "",
+            return self._default_budget_status()
+        try:
+            budget = self._get_risk_budget()
+            if budget is None:
+                return self._default_budget_status()
+            raw = self._read_budget_status(budget)
+        except Exception as exc:
+            return self._risk_budget_integrity_status(mandate, exc)
+        state = str(raw.get("state", "ok") or "ok")
+        if state == "integrity_error":
+            error = str(raw.get("integrity_error") or "risk budget integrity error")
+            return self._risk_budget_integrity_status(
+                mandate, BudgetIntegrityError(error)
+            )
+        raw_limits = raw.get("limits")
+        if not isinstance(raw_limits, Mapping):
+            try:
+                raw_limits = BudgetLimits.from_mandate(mandate).to_dict()
+            except Exception:
+                raw_limits = {}
+        mandate_budget = getattr(mandate, "budget", {})
+        budget_data = mandate_budget if isinstance(mandate_budget, Mapping) else {}
+        requests_limit = int(
+            raw.get("requests_limit", raw_limits.get("requests", 0)) or 0
+        )
+        requests_settled = int(
+            raw.get(
+                "requests_settled",
+                raw.get("requests_used", 0),
+            )
+            or 0
+        )
+        requests_reserved = int(raw.get("requests_reserved", 0) or 0)
+        requests_committed = int(
+            raw.get("requests_committed", requests_settled + requests_reserved) or 0
+        )
+        requests_remaining = int(
+            raw.get("requests_remaining", max(0, requests_limit - requests_committed))
+            or 0
+        )
+        detection_score_raw = float(
+            raw.get("detection_score", self._detection_score) or 0.0
+        )
+        payload = dict(raw)
+        payload.update(
+            {
+                "mission_id": str(
+                    raw.get("mission_id")
+                    or getattr(mandate, "mission_id", "")
+                    or self.mission_id
+                    or ""
+                ),
+                "branch_id": str(raw.get("branch_id") or self.branch_id),
+                "policy_version": str(
+                    raw.get("policy_version")
+                    or getattr(mandate, "policy_version", "")
+                    or self.policy_version
+                ),
+                "epoch": int(raw.get("epoch", self._epoch) or 0),
+                "state": "ok",
+                "integrity_error": "",
+                "limits": dict(raw_limits),
+                "requests_limit": requests_limit,
+                "requests_reserved": requests_reserved,
+                "requests_settled": requests_settled,
+                "requests_used": requests_settled,
+                "requests_committed": requests_committed,
+                "requests_remaining": max(0, requests_remaining),
+                "concurrency_limit": int(
+                    raw.get(
+                        "concurrency_limit",
+                        raw_limits.get("concurrency", 0),
+                    )
+                    or 0
+                ),
+                "concurrency_reserved": int(
+                    raw.get("concurrency_reserved", 0) or 0
+                ),
+                "concurrency_available": int(
+                    raw.get("concurrency_available", 0) or 0
+                ),
+                "destructive_limit": float(
+                    raw.get(
+                        "destructive_limit",
+                        raw_limits.get("destructive_potential", 0.0),
+                    )
+                    or 0.0
+                ),
+                "destructive_reserved": float(
+                    raw.get("destructive_reserved", 0.0) or 0.0
+                ),
+                "destructive_settled": float(
+                    raw.get("destructive_settled", 0.0) or 0.0
+                ),
+                "destructive_remaining": float(
+                    raw.get("destructive_remaining", 0.0) or 0.0
+                ),
+                "detection_score": round(detection_score_raw, 4),
+                "detection_score_max": float(
+                    raw.get(
+                        "detection_score_max",
+                        budget_data.get("detection_score_max", 0.0),
+                    )
+                    or 0.0
+                ),
+                "reserved": raw.get(
+                    "reserved",
+                    {
+                        "requests": requests_reserved,
+                        "concurrency": int(raw.get("concurrency_reserved", 0) or 0),
+                        "destructive_potential": float(
+                            raw.get("destructive_reserved", 0.0) or 0.0
+                        ),
+                    },
+                ),
+                "settled": raw.get(
+                    "settled",
+                    {
+                        "requests": requests_settled,
+                        "destructive_potential": float(
+                            raw.get("destructive_settled", 0.0) or 0.0
+                        ),
+                    },
+                ),
+                "active_reservations": int(
+                    raw.get("active_reservations", 0) or 0
+                ),
+                "reservation_count": int(raw.get("reservation_count", 0) or 0),
+                "mandate_id": str(
+                    raw.get("mandate_id")
+                    or getattr(mandate, "mandate_id", "")
+                    or self.mandate_id
+                    or ""
+                ),
             }
-        budget = mandate.budget
-        limit = int(budget.get("requests", 0))
-        used = int(self._budget_requests_used)
-        return {
-            "requests_limit": limit,
-            "requests_used": used,
-            "requests_remaining": max(0, limit - used),
-            "concurrency_limit": int(budget.get("concurrency", 0)),
-            "detection_score": round(float(self._detection_score), 4),
-            "detection_score_max": float(budget.get("detection_score_max", 0.0)),
-            "mandate_id": mandate.mandate_id,
-        }
+        )
+        self._budget_requests_used = requests_settled
+        self._detection_score = detection_score_raw
+        return payload
+
+    def _sync_budget_from_durable(self) -> Optional[Dict[str, Any]]:
+        if self.mandate is None:
+            return None
+        try:
+            budget = self._get_risk_budget()
+            if budget is None:
+                return None
+            raw = self._read_budget_status(budget)
+        except Exception:
+            return None
+        if str(raw.get("state", "ok") or "ok") == "ok":
+            self._budget_requests_used = int(
+                raw.get("requests_used", raw.get("requests_settled", 0)) or 0
+            )
+            self._detection_score = float(
+                raw.get("detection_score", self._detection_score) or 0.0
+            )
+        return raw
 
     def reset_budget(self) -> None:
+        mandate = self.mandate
+        if mandate is not None:
+            budget = self._get_risk_budget()
+            if budget is not None:
+                resetter = getattr(budget, "reset", None)
+                if not callable(resetter):
+                    raise BudgetIntegrityError(
+                        "risk budget does not support reset"
+                    )
+                try:
+                    resetter(reason="gate_reset_budget")
+                except TypeError:
+                    resetter()
+            self._sync_budget_from_durable()
         self._budget_requests_used = 0
         self._detection_score = 0.0
 
@@ -1247,11 +1557,15 @@ class RiskGate:
 
     @staticmethod
     def _budget_concurrency(
-        budget_reservation: Optional[Mapping[str, Any]], concurrency: Any
+        budget_reservation: Optional[Mapping[str, Any]],
+        concurrency: Any,
+        default: Optional[int] = None,
     ) -> Optional[int]:
         value = concurrency
         if value is None and isinstance(budget_reservation, Mapping):
             value = budget_reservation.get("concurrency")
+        if value is None:
+            value = default
         if value is None:
             return None
         if isinstance(value, bool):
@@ -1262,6 +1576,36 @@ class RiskGate:
             raise ValueError("concurrency must be a positive integer") from exc
         if number < 1:
             raise ValueError("concurrency must be a positive integer")
+        return number
+
+    @staticmethod
+    def _budget_destructive(
+        budget_reservation: Optional[Mapping[str, Any]],
+        destructive_potential: Any,
+        default: float = 0.0,
+    ) -> float:
+        value = destructive_potential
+        if value is None and isinstance(budget_reservation, Mapping):
+            if "destructive_potential" in budget_reservation:
+                value = budget_reservation.get("destructive_potential")
+            elif "destructive" in budget_reservation:
+                value = budget_reservation.get("destructive")
+        if value is None:
+            value = default
+        if isinstance(value, bool):
+            raise ValueError(
+                "destructive_potential must be a non-negative number"
+            )
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "destructive_potential must be a non-negative number"
+            ) from exc
+        if not math.isfinite(number) or number < 0.0:
+            raise ValueError(
+                "destructive_potential must be a non-negative number"
+            )
         return number
 
     @staticmethod
@@ -1293,41 +1637,251 @@ class RiskGate:
                 numbers.append(max(0.0, min(1.0, number)))
         return max(numbers) if numbers else None
 
+    @staticmethod
+    def _coerce_budget_estimate(value: Any) -> Optional[BudgetEstimate]:
+        if isinstance(value, BudgetEstimate):
+            return value
+        if isinstance(value, Mapping):
+            try:
+                return BudgetEstimate.from_value(value)
+            except Exception:
+                return None
+        if all(
+            hasattr(value, name)
+            for name in ("requests", "concurrency", "destructive_potential")
+        ):
+            try:
+                return BudgetEstimate(
+                    requests=getattr(value, "requests"),
+                    concurrency=getattr(value, "concurrency"),
+                    destructive_potential=getattr(
+                        value, "destructive_potential"
+                    ),
+                )
+            except Exception:
+                return None
+        return None
+
+    def _default_budget_estimate(
+        self, action_preview: Optional[str], goal_preview: str
+    ) -> BudgetEstimate:
+        if action_preview is None:
+            return BudgetEstimate()
+        estimator = getattr(self.manager, "estimate_budget", None)
+        if callable(estimator):
+            try:
+                parsed = self._coerce_budget_estimate(
+                    estimator(action_preview, goal_preview)
+                )
+                if parsed is not None:
+                    return parsed
+            except Exception:
+                pass
+        try:
+            return estimate_action_budget(action_preview, goal_preview)
+        except Exception:
+            return BudgetEstimate()
+
+    def _budget_estimate_values(
+        self,
+        *,
+        requests_cost: int,
+        concurrency_needed: Optional[int],
+        detection_score: Optional[float],
+        destructive_potential: float = 0.0,
+    ) -> BudgetEstimate:
+        return BudgetEstimate(
+            requests=int(requests_cost),
+            concurrency=1 if concurrency_needed is None else int(concurrency_needed),
+            destructive_potential=float(destructive_potential or 0.0),
+            detection_score=detection_score,
+        )
+
     def _budget_issue(
         self,
         *,
         requests_cost: int,
         concurrency_needed: Optional[int],
         detection_score: Optional[float],
+        destructive_potential: float = 0.0,
     ) -> Optional[Tuple[str, str]]:
         mandate = self.mandate
         if mandate is None:
             return None
-        budget = mandate.budget
-        limit = int(budget.get("requests", 0))
-        used = int(self._budget_requests_used)
-        if used + int(requests_cost) > limit:
-            return (
-                "budget_exceeded",
-                f"request budget exceeded: {used}+{requests_cost} > {limit}",
+        try:
+            budget = self._get_risk_budget()
+            if budget is None:
+                return None
+            estimate = self._budget_estimate_values(
+                requests_cost=requests_cost,
+                concurrency_needed=concurrency_needed,
+                detection_score=detection_score,
+                destructive_potential=destructive_potential,
             )
-        concurrency_limit = int(budget.get("concurrency", 0))
-        if concurrency_needed is not None and int(concurrency_needed) > concurrency_limit:
-            return (
-                "budget_exceeded",
-                f"concurrency budget exceeded: {concurrency_needed} > {concurrency_limit}",
-            )
-        score_max = float(budget.get("detection_score_max", 0.0))
-        effective_score = max(
-            float(self._detection_score),
-            float(detection_score) if detection_score is not None else 0.0,
-        )
-        if effective_score > score_max + 1e-9:
-            return (
-                "budget_exceeded",
-                f"detection score budget exceeded: {effective_score:.3f} > {score_max:.3f}",
-            )
+            checker = getattr(budget, "check", None)
+            if callable(checker):
+                checker(estimate)
+            else:
+                can_reserve = getattr(budget, "can_reserve", None)
+                if callable(can_reserve):
+                    if not can_reserve(estimate):
+                        return (
+                            "budget_exceeded",
+                            "risk budget exceeded",
+                        )
+                else:
+                    return (
+                        "integrity_error",
+                        "risk budget does not support checks",
+                    )
+        except BudgetExceeded as exc:
+            return ("budget_exceeded", str(exc))
+        except BudgetError as exc:
+            return ("integrity_error", str(exc))
+        except Exception as exc:
+            return ("integrity_error", f"risk budget check failed: {exc}")
+        self._sync_budget_from_durable()
         return None
+
+    def _consume_budget(
+        self,
+        *,
+        requests_cost: int,
+        concurrency_needed: Optional[int],
+        detection_score: Optional[float],
+        destructive_potential: float = 0.0,
+        action: str = "",
+        reservation_id: Optional[str] = None,
+    ) -> Optional[Tuple[str, str]]:
+        mandate = self.mandate
+        if mandate is None:
+            return None
+        try:
+            budget = self._get_risk_budget()
+            if budget is None:
+                return None
+            estimate = self._budget_estimate_values(
+                requests_cost=requests_cost,
+                concurrency_needed=concurrency_needed,
+                detection_score=detection_score,
+                destructive_potential=destructive_potential,
+            )
+            consumer = getattr(budget, "consume", None)
+            if callable(consumer):
+                try:
+                    consumer(
+                        estimate,
+                        reservation_id=reservation_id,
+                        action=action,
+                        metadata={},
+                    )
+                except TypeError:
+                    consumer(estimate)
+            else:
+                reserver = getattr(budget, "reserve", None)
+                if not callable(reserver):
+                    return (
+                        "integrity_error",
+                        "risk budget does not support reservations",
+                    )
+                try:
+                    reservation = reserver(
+                        estimate,
+                        reservation_id=reservation_id,
+                        action=action,
+                        metadata={},
+                    )
+                except TypeError:
+                    reservation = reserver(estimate)
+                rid = reservation
+                if not isinstance(rid, str):
+                    if isinstance(rid, Mapping):
+                        rid = rid.get("reservation_id")
+                    else:
+                        rid = getattr(rid, "reservation_id", None)
+                settler = getattr(budget, "settle", None)
+                if not callable(settler) or not rid:
+                    return (
+                        "integrity_error",
+                        "risk budget does not support settlement",
+                    )
+                settler(str(rid))
+        except BudgetExceeded as exc:
+            return ("budget_exceeded", str(exc))
+        except BudgetError as exc:
+            return ("integrity_error", str(exc))
+        except Exception as exc:
+            return ("integrity_error", f"risk budget consumption failed: {exc}")
+        self._sync_budget_from_durable()
+        return None
+
+    def _budget_issue_decision(
+        self,
+        issue: Tuple[str, str],
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int],
+    ) -> GateDecision:
+        code, message = issue
+        if code == "integrity_error":
+            self._evaluation_reason_code = "integrity_error"
+            return self._integrity_denied(
+                BudgetIntegrityError(message),
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            "budget_exceeded",
+            reasons + [message],
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=message,
+            reason_code="budget_exceeded",
+        )
+
+    def _consume_for_decision(
+        self,
+        action_name: str,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        phase: Optional[int],
+    ) -> Optional[GateDecision]:
+        if action_name == "PLAN":
+            return None
+        issue = self._consume_budget(
+            requests_cost=int(self._evaluation_budget_cost),
+            concurrency_needed=self._evaluation_budget_concurrency,
+            detection_score=self._evaluation_budget_detection,
+            destructive_potential=self._evaluation_budget_destructive,
+            action=action_name,
+        )
+        if issue is None:
+            return None
+        return self._budget_issue_decision(
+            issue,
+            verdict=verdict,
+            profile=profile,
+            level=level,
+            reasons=reasons,
+            impact=impact,
+            phase=phase,
+        )
 
     def _scope_resolver_callable(self) -> Optional[Callable[[str], Any]]:
         for candidate in (self.scope_resolver, self.scope_context):
@@ -2792,6 +3346,17 @@ class RiskGate:
                         impact=impact,
                         phase=phase,
                     )
+                budget_denial = self._consume_for_decision(
+                    action,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons + [request_reason, "approved interactively"],
+                    impact=impact,
+                    phase=phase,
+                )
+                if budget_denial is not None:
+                    return budget_denial
                 return self._human_allow(
                     verdict=verdict,
                     profile=profile,
@@ -2854,6 +3419,17 @@ class RiskGate:
                     impact=impact,
                     phase=phase,
                 )
+            budget_denial = self._consume_for_decision(
+                action,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons + [request_reason, "human approval recorded"],
+                impact=impact,
+                phase=phase,
+            )
+            if budget_denial is not None:
+                return budget_denial
             return self._human_allow(
                 verdict=verdict,
                 profile=profile,
@@ -3169,6 +3745,7 @@ class RiskGate:
         requests: Any = None,
         concurrency: Any = None,
         detection_score: Any = None,
+        destructive_potential: Any = None,
         attestation: Any = None,
         attestation_evidence: Optional[Mapping[str, Any]] = None,
         machine: Any = None,
@@ -3181,6 +3758,9 @@ class RiskGate:
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision = None
         self._evaluation_budget_cost = 1
+        self._evaluation_budget_concurrency = 1
+        self._evaluation_budget_destructive = 0.0
+        self._evaluation_budget_detection = None
         try:
             decision = self._evaluate_impl(
                 action,
@@ -3196,6 +3776,7 @@ class RiskGate:
                 requests=requests,
                 concurrency=concurrency,
                 detection_score=detection_score,
+                destructive_potential=destructive_potential,
                 attestation=attestation,
                 attestation_evidence=attestation_evidence,
                 machine=machine,
@@ -3208,18 +3789,6 @@ class RiskGate:
             self._evaluation_policy_version = ""
             self._evaluation_reason_code = ""
             self._evaluation_scope_decision = None
-        if (
-            decision.allowed
-            and str(getattr(decision.verdict, "action", "")).upper() != "PLAN"
-            and self.mandate is not None
-        ):
-            self._budget_requests_used += int(
-                getattr(self, "_evaluation_budget_cost", 1) or 0
-            )
-            decision.budget = self.budget_status()
-            decision.budget_remaining = int(
-                decision.budget.get("requests_remaining", 0)
-            )
         return decision
 
     def _assess_verdict(
@@ -3308,6 +3877,7 @@ class RiskGate:
         requests: Any = None,
         concurrency: Any = None,
         detection_score: Any = None,
+        destructive_potential: Any = None,
         attestation: Any = None,
         attestation_evidence: Optional[Mapping[str, Any]] = None,
         machine: Any = None,
@@ -3316,21 +3886,6 @@ class RiskGate:
     ) -> GateDecision:
         target_host = _host(target) or str(target or "")
         now = self.clock()
-        try:
-            budget_cost = self._budget_request_cost(budget_reservation, requests)
-            budget_concurrency = self._budget_concurrency(
-                budget_reservation, concurrency
-            )
-            budget_detection = self._budget_detection(
-                budget_reservation, detection_score, stealth
-            )
-            budget_parse_issue: Optional[Tuple[str, str]] = None
-        except ValueError as exc:
-            budget_cost = 1
-            budget_concurrency = None
-            budget_detection = None
-            budget_parse_issue = ("budget_exceeded", f"invalid budget reservation: {exc}")
-        self._evaluation_budget_cost = budget_cost
         action_preview: Optional[str]
         try:
             normalizer = getattr(self.manager, "_normalize_action", None)
@@ -3350,6 +3905,54 @@ class RiskGate:
             )
         except Exception:
             goal_preview = str(goal or "").strip().upper()
+        try:
+            reservation_data = budget_reservation
+            if reservation_data is not None and not isinstance(
+                reservation_data, Mapping
+            ):
+                coerced_reservation = self._coerce_budget_estimate(
+                    reservation_data
+                )
+                if coerced_reservation is None:
+                    raise ValueError("budget reservation must be an object")
+                reservation_data = coerced_reservation.to_dict()
+            default_estimate = self._default_budget_estimate(
+                action_preview, goal_preview
+            )
+            budget_cost = self._budget_request_cost(
+                reservation_data,
+                requests,
+                default=default_estimate.requests,
+            )
+            budget_concurrency = int(
+                self._budget_concurrency(
+                    reservation_data,
+                    concurrency,
+                    default=default_estimate.concurrency,
+                )
+                or default_estimate.concurrency
+            )
+            budget_destructive = self._budget_destructive(
+                reservation_data,
+                destructive_potential,
+                default=default_estimate.destructive_potential,
+            )
+            budget_detection = self._budget_detection(
+                reservation_data, detection_score, stealth
+            )
+            if budget_detection is None:
+                budget_detection = default_estimate.detection_score
+            budget_parse_issue: Optional[Tuple[str, str]] = None
+        except ValueError as exc:
+            budget_cost = 1
+            budget_concurrency = 1
+            budget_destructive = 0.0
+            budget_detection = None
+            budget_parse_issue = ("budget_exceeded", f"invalid budget reservation: {exc}")
+        self._evaluation_budget_cost = budget_cost
+        self._evaluation_budget_concurrency = budget_concurrency
+        self._evaluation_budget_destructive = budget_destructive
+        self._evaluation_budget_detection = budget_detection
 
         policy_fingerprint = self._policy_fingerprint()
         epoch, policy_fingerprint = self._sync_cache_epoch(policy_fingerprint)
@@ -3381,11 +3984,17 @@ class RiskGate:
         action_fingerprint = ""
         scope_decision: Optional[ScopeDecision] = None
         budget_issue: Optional[Tuple[str, str]] = budget_parse_issue
-        if budget_issue is None and self.mandate is not None:
+        skip_budget = action_preview == "PLAN"
+        if (
+            budget_issue is None
+            and self.mandate is not None
+            and not skip_budget
+        ):
             budget_issue = self._budget_issue(
                 requests_cost=budget_cost,
                 concurrency_needed=budget_concurrency,
                 detection_score=budget_detection,
+                destructive_potential=budget_destructive,
             )
         pre_tier = action_tier_for(action_preview) if action_preview is not None else 0
         pre_max_tier = self._mandate_max_tier()
@@ -3463,12 +4072,28 @@ class RiskGate:
                         self._cache_invalidate("approval_integrity")
                         cached = None
                     if cached is not None:
-                        return self._cache_hit_decision(
-                            cached,
-                            key=cache_key,
-                            policy_version=policy_version,
-                            epoch=epoch,
+                        if action_preview == "PLAN":
+                            return self._cache_hit_decision(
+                                cached,
+                                key=cache_key,
+                                policy_version=policy_version,
+                                epoch=epoch,
+                            )
+                        consume_issue = self._consume_budget(
+                            requests_cost=int(self._evaluation_budget_cost),
+                            concurrency_needed=self._evaluation_budget_concurrency,
+                            detection_score=self._evaluation_budget_detection,
+                            destructive_potential=self._evaluation_budget_destructive,
+                            action=action_preview,
                         )
+                        if consume_issue is None:
+                            return self._cache_hit_decision(
+                                cached,
+                                key=cache_key,
+                                policy_version=policy_version,
+                                epoch=epoch,
+                            )
+                        budget_issue = consume_issue
 
         verdict, reasons, level, profile, impact = self._assess_verdict(
             action,
@@ -3598,21 +4223,28 @@ class RiskGate:
                     )
 
         if budget_issue is not None:
-            _, message = budget_issue
-            return self._finalize(
-                GateStatus.DENY,
-                verdict,
-                profile,
-                level,
-                "budget_exceeded",
-                reasons + [message],
-                mode=ExecutionMode.DENY,
-                impact_class=impact,
-                operator_notice=message,
-                reason_code="budget_exceeded",
+            return self._budget_issue_decision(
+                budget_issue,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
             )
 
         if tier3_auto_allowed:
+            budget_denial = self._consume_for_decision(
+                action_name,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+            if budget_denial is not None:
+                return budget_denial
             labels = list(scope_decision.labels)
             if AUTO_APPROVED_LABEL not in labels:
                 labels.append(AUTO_APPROVED_LABEL)
@@ -3689,6 +4321,17 @@ class RiskGate:
                 phase=phase,
             )
         if authorization is not None:
+            budget_denial = self._consume_for_decision(
+                action_name,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+            if budget_denial is not None:
+                return budget_denial
             brief = self._brief(
                 action_name,
                 target_host,
@@ -3772,6 +4415,17 @@ class RiskGate:
             )
 
         if verdict.applied_tier == Tier.HIGH:
+            budget_denial = self._consume_for_decision(
+                action_name,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+            if budget_denial is not None:
+                return budget_denial
             decision = self._finalize(
                 GateStatus.ALLOW_LOG,
                 verdict,
@@ -3799,6 +4453,17 @@ class RiskGate:
                 )
             return decision
 
+        budget_denial = self._consume_for_decision(
+            action_name,
+            verdict=verdict,
+            profile=profile,
+            level=level,
+            reasons=reasons,
+            impact=impact,
+            phase=phase,
+        )
+        if budget_denial is not None:
+            return budget_denial
         decision = self._finalize(
             GateStatus.ALLOW,
             verdict,
@@ -3838,6 +4503,19 @@ class RiskGate:
     def record_feedback(self, decision: GateDecision, feedback: ExecutionFeedback) -> Dict[str, Any]:
         config = self.policy.autonomous
         action = decision.verdict.action
+        integrity_error = ""
+        if self.mandate is not None:
+            try:
+                status = self.budget_status()
+            except Exception as exc:
+                status = {"state": "integrity_error", "integrity_error": str(exc)}
+            if str(status.get("state", "ok") or "ok") == "integrity_error":
+                integrity_error = str(
+                    status.get("integrity_error")
+                    or "risk budget integrity error"
+                )
+                if "Integrity-Error" not in integrity_error:
+                    integrity_error = f"Integrity-Error: {integrity_error}"
         factor = self._adaptive_factors.get(action, 1.0)
         success_count = self._successes.get(action, 0)
         reduction_codes = set(int(code) for code in config.get("reduction_status_codes", []))
@@ -3870,6 +4548,39 @@ class RiskGate:
             if success_count >= int(config.get("successes_before_up", 5)):
                 factor = min(1.0, factor + float(config.get("step_up", 0.25)))
                 self._successes[action] = 0
+        if self.mandate is not None and not integrity_error:
+            try:
+                budget = self._get_risk_budget()
+                if budget is None:
+                    raise BudgetIntegrityError(
+                        "risk budget is unavailable for feedback persistence"
+                    )
+                updater = getattr(budget, "update_detection_score", None)
+                if not callable(updater):
+                    raise BudgetIntegrityError(
+                        "risk budget does not support detection score updates"
+                    )
+                score = float(self._detection_score)
+                try:
+                    persisted = updater(score, reason="feedback")
+                except TypeError:
+                    persisted = updater(score)
+                if isinstance(persisted, Mapping):
+                    self._budget_requests_used = int(
+                        persisted.get(
+                            "requests_used", self._budget_requests_used
+                        )
+                        or 0
+                    )
+                    persisted_score = persisted.get("detection_score")
+                    self._detection_score = float(
+                        score if persisted_score is None else persisted_score
+                    )
+            except Exception as exc:
+                message = str(exc)
+                if "Integrity-Error" not in message:
+                    message = f"Integrity-Error: {message}"
+                integrity_error = message
         self._adaptive_factors[action] = round(factor, 4)
         self._epoch += 1
         self._cache_invalidate("feedback_changed")
@@ -3883,6 +4594,7 @@ class RiskGate:
             "action": action,
             "detection_score": round(float(self._detection_score), 4),
             "feedback": feedback.to_dict(),
+            "integrity_error": integrity_error,
         }
         self.audit.append({"type": "feedback", **result})
         return result

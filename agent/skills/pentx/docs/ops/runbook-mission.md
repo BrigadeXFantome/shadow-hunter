@@ -39,6 +39,10 @@ Expected states:
 - Co-Pilot suspends on scope extension, tier increase, 80% budget, destructive
   batch, or policy/mandate change.
 - Only the affected branch suspends.
+- Circuit breaker states are visible in mission state/report: `open` waits for
+  cooldown and re-plans (no blind retry), `half_open` permits one recovery
+  probe, `suspended` requires operator review/resume, and `stopped` requires a
+  new mandate or explicit budget reset.
 - Do not approve a destructive batch without reading the blast radius and
   compensation plan.
 - Review mandate amendment proposals before approving:
@@ -60,7 +64,10 @@ Expected states:
 ## Pause/resume/abort
 
 - Pause: operator command (mission state `paused`).
-- Resume: re-verify mandate/scope/policy, then resume.
+- Resume: re-verify mandate/scope/policy, then resume. For a suspended branch,
+  review remaining budget and detection score, then use the gate/controller
+  branch resume API (`RiskGate.resume_branch` / `MissionController.resume_branch`).
+  An open cooldown or a stopped/100% branch cannot be bypassed by resume.
 - Abort: stop branches, flush journal, write a final status, preserve evidence.
 - Never delete the journal/ledger to "fix" a state.
 
@@ -86,6 +93,10 @@ Expected states:
 | `awaiting_mandate` | Run `pentx mandate init && pentx mandate create --interactive`, or pass `--mandate PATH` |
 | `scope_denied` | Check root mode, CNAME/CDN, exclusions, DNS pinning; propose an extension with operator approval |
 | `budget_exceeded` | Wait for cooldown or re-plan; propose a bounded adjustment, do not raise limits silently |
+| `branch_suspended` (80%) | Review remaining budget/detection score, then resume the affected branch explicitly |
+| `circuit_open` | Wait for the cooldown and re-plan; do not retry blindly |
+| `half_open` | One recovery probe is allowed; wait for its result before another request |
+| `stopped` (100%) | Branch is stopped; use a new mandate or explicit budget reset, not resume |
 | `integrity_error` | Stop; inspect the first bad journal/ledger entry; restore |
 | 401 from API | Run `pentx auth init`; check `~/.pentx/token` permissions |
 | `compensation_failed` | Notify operator; do not continue destructive actions |

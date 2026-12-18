@@ -151,5 +151,13 @@
     "decay_per_success": 0.05,
     "stability_successes": 5,
     "recovery_score_threshold": 0.2
+  },
+  "circuit_breaker": {
+    "version": "1.0",
+    "cooldown_seconds": 60.0,
+    "sustained_status_codes": [429, 503],
+    "sustained_threshold": 2,
+    "suspension_ratio": 0.8,
+    "stop_ratio": 1.0
   }
 }

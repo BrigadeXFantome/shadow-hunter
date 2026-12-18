@@ -1058,6 +1058,9 @@ class RiskBudget:
                 "reservation policy version does not match configuration"
             )
         requested_score = details.get("detection_score")
+        recovery_probe = details.get("detection_recovery", False)
+        if not isinstance(recovery_probe, bool):
+            raise BudgetConfigError("detection_recovery must be a boolean")
         projected_score = state.detection_score
         if requested_score is not None:
             projected_score = max(
@@ -1089,7 +1092,10 @@ class RiskBudget:
             raise BudgetIntegrityError(
                 f"budget record {index} exceeds destructive budget"
             )
-        if projected_score > limits.detection_score_max + 1e-9:
+        if (
+            not recovery_probe
+            and projected_score > limits.detection_score_max + 1e-9
+        ):
             raise BudgetIntegrityError(
                 f"budget record {index} exceeds detection score budget"
             )
@@ -1492,7 +1498,10 @@ class RiskBudget:
         now: datetime,
         *,
         active: Optional[Mapping[str, BudgetReservation]] = None,
+        allow_detection_recovery: bool = False,
     ) -> None:
+        if not isinstance(allow_detection_recovery, bool):
+            raise BudgetConfigError("allow_detection_recovery must be a boolean")
         if state.config is None:
             raise BudgetIntegrityError("budget branch is not configured")
         limits = state.config.limits
@@ -1550,7 +1559,10 @@ class RiskBudget:
         score = float(state.detection_score)
         if estimate.detection_score is not None:
             score = max(score, float(estimate.detection_score))
-        if score > limits.detection_score_max + 1e-9:
+        if (
+            not allow_detection_recovery
+            and score > limits.detection_score_max + 1e-9
+        ):
             raise BudgetExceeded(
                 "detection score budget exceeded: "
                 f"{score:.3f} > {limits.detection_score_max:.3f}",
@@ -1579,6 +1591,7 @@ class RiskBudget:
         concurrency: Optional[Any] = None,
         destructive_potential: Optional[Any] = None,
         detection_score: Optional[Any] = None,
+        allow_detection_recovery: bool = False,
     ) -> None:
         normalized = self._coerce_estimate(
             estimate,
@@ -1594,7 +1607,13 @@ class RiskBudget:
             state = self._replay_catching_integrity(loaded.events)
             now = self._now()
             active = self._active_unexpired(state, now)
-            self._check_limits(state, normalized, now, active=active)
+            self._check_limits(
+                state,
+                normalized,
+                now,
+                active=active,
+                allow_detection_recovery=allow_detection_recovery,
+            )
 
     def can_reserve(self, estimate: Any = None, **kwargs: Any) -> bool:
         try:
@@ -1615,7 +1634,10 @@ class RiskBudget:
         reservation_id: Optional[str] = None,
         action: str = "",
         metadata: Optional[Mapping[str, Any]] = None,
+        allow_detection_recovery: bool = False,
     ) -> BudgetReservation:
+        if not isinstance(allow_detection_recovery, bool):
+            raise BudgetConfigError("allow_detection_recovery must be a boolean")
         normalized = self._coerce_estimate(
             estimate,
             requests=requests,
@@ -1660,7 +1682,12 @@ class RiskBudget:
                             f"reservation id conflict: {rid_given}"
                         )
                     return existing.clone()
-            self._check_limits(state, normalized, now)
+            self._check_limits(
+                state,
+                normalized,
+                now,
+                allow_detection_recovery=allow_detection_recovery,
+            )
             rid = rid_given or uuid.uuid4().hex
             expires_at = now + timedelta(seconds=ttl)
             reservation = BudgetReservation(
@@ -1692,6 +1719,8 @@ class RiskBudget:
             }
             if normalized.detection_score is not None:
                 details["detection_score"] = float(normalized.detection_score)
+            if allow_detection_recovery:
+                details["detection_recovery"] = True
             self._append_event(
                 state,
                 new_events,
@@ -1966,7 +1995,10 @@ class RiskBudget:
         action: str = "",
         metadata: Optional[Mapping[str, Any]] = None,
         ttl_seconds: Optional[Any] = None,
+        allow_detection_recovery: bool = False,
     ) -> BudgetReservation:
+        if not isinstance(allow_detection_recovery, bool):
+            raise BudgetConfigError("allow_detection_recovery must be a boolean")
         normalized = self._coerce_estimate(
             estimate,
             requests=requests,
@@ -2024,7 +2056,12 @@ class RiskBudget:
                         )
             new_reservation = False
             if existing is None:
-                self._check_limits(state, normalized, now)
+                self._check_limits(
+                    state,
+                    normalized,
+                    now,
+                    allow_detection_recovery=allow_detection_recovery,
+                )
                 rid = rid_given or uuid.uuid4().hex
                 expires_at = now + timedelta(seconds=ttl)
                 reservation = BudgetReservation(
@@ -2076,6 +2113,8 @@ class RiskBudget:
                     reservation_details["detection_score"] = float(
                         normalized.detection_score
                     )
+                if allow_detection_recovery:
+                    reservation_details["detection_recovery"] = True
                 self._append_event(
                     state,
                     new_events,

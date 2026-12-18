@@ -106,6 +106,10 @@ class MissionState:
     adaptive_profile: Dict[str, Any] = field(default_factory=dict)
     pending_approval_id: str = ""
     pending_action: str = ""
+    branch_id: str = "main"
+    branch_state: str = "active"
+    circuit_breaker: Dict[str, Any] = field(default_factory=dict)
+    suspension: Optional[Dict[str, Any]] = None
     no_new_rounds: int = 0
     stop_reason: str = ""
     error: Optional[str] = None
@@ -149,6 +153,12 @@ class MissionState:
             "adaptive_profile": dict(self.adaptive_profile),
             "pending_approval_id": self.pending_approval_id,
             "pending_action": self.pending_action,
+            "branch_id": self.branch_id,
+            "branch_state": self.branch_state,
+            "circuit_breaker": dict(self.circuit_breaker),
+            "suspension": (
+                dict(self.suspension) if self.suspension is not None else None
+            ),
             "no_new_rounds": self.no_new_rounds,
             "stop_reason": self.stop_reason,
             "error": self.error,
@@ -169,6 +179,8 @@ class MissionState:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "MissionState":
+        raw_suspension = raw.get("suspension")
+        suspension = dict(raw_suspension) if isinstance(raw_suspension, dict) else None
         return cls(
             mission_id=str(raw["mission_id"]),
             target=str(raw["target"]),
@@ -194,6 +206,10 @@ class MissionState:
             adaptive_profile=dict(raw.get("adaptive_profile", {})),
             pending_approval_id=str(raw.get("pending_approval_id", "")),
             pending_action=str(raw.get("pending_action", "")),
+            branch_id=str(raw.get("branch_id", "main") or "main"),
+            branch_state=str(raw.get("branch_state", "active") or "active"),
+            circuit_breaker=dict(raw.get("circuit_breaker", {}) or {}),
+            suspension=suspension,
             no_new_rounds=int(raw.get("no_new_rounds", 0)),
             stop_reason=str(raw.get("stop_reason", "")),
             error=raw.get("error"),
@@ -430,6 +446,9 @@ class MissionController:
         self.approval_timeout = max(1, int(approval_timeout))
         self.approval_poll_interval = max(0.01, float(approval_poll_interval))
         self.resume_approval_id = str(approval_id or "").strip()
+        self.branch_id = str(
+            getattr(self.gate, "branch_id", "") or "main"
+        ).strip() or "main"
         self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
         self.state_path = self.mission_dir / "state.json"
@@ -563,6 +582,7 @@ class MissionController:
             goal=self.goal,
             out_dir=str(self.out_dir),
             session_id=self.session.session_id,
+            branch_id=self.branch_id,
             max_iterations=self.max_iterations,
             stop_after_no_new=self.stop_after_no_new,
             budget_seconds=self.budget_seconds,
@@ -602,6 +622,9 @@ class MissionController:
             self.gate.mission_id = state.mission_id
             self.gate.mandate_id = state.mandate_id
             self.gate.session_id = self.session.session_id
+            if state.branch_id:
+                self.gate.branch_id = state.branch_id
+            self.branch_id = str(self.gate.branch_id or self.branch_id or "main")
             self.gate.refresh_mandate()
             self._sync_mandate_state(state)
             self.gate.set_human_authorization(state.human_authorization)
@@ -645,6 +668,12 @@ class MissionController:
             "skill_packs": list(state.skill_packs),
             "pending_approval_id": state.pending_approval_id,
             "pending_action": state.pending_action,
+            "branch_id": state.branch_id,
+            "branch_state": state.branch_state,
+            "circuit_breaker": dict(state.circuit_breaker),
+            "suspension": (
+                dict(state.suspension) if state.suspension is not None else None
+            ),
         }
         self.mission_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.execution_path.with_name(self.execution_path.name + ".tmp")
@@ -1332,12 +1361,191 @@ class MissionController:
                     "notice": notice,
                 }
             )
+        self._sync_circuit_state(state)
         self._save_state(state)
         self._trace_result(state, result, state.iteration)
         print(
             f"  [OODA {state.iteration}] {result.action_id}: {result.status} "
             f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
         )
+
+    def _sync_circuit_state(self, state: MissionState) -> bool:
+        if self.gate is None:
+            state.branch_id = state.branch_id or self.branch_id
+            return True
+        snapshot = self.gate.circuit_breaker_status()
+        state.circuit_breaker = dict(snapshot)
+        if snapshot.get("branch_id"):
+            state.branch_id = str(snapshot.get("branch_id"))
+        breaker_state = str(snapshot.get("state", "closed") or "closed")
+        if breaker_state == "integrity_error":
+            state.branch_state = "integrity_error"
+            message = str(
+                snapshot.get("integrity_error")
+                or "circuit breaker integrity error"
+            )
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            if not state.operator_notices or state.operator_notices[-1].get(
+                "notice"
+            ) != message:
+                state.operator_notices.append(
+                    {
+                        "action_id": state.branch_id,
+                        "mode": "safe",
+                        "impact_class": "integrity",
+                        "notice": message,
+                        "reason_code": "circuit_integrity_error",
+                    }
+                )
+            return False
+        if breaker_state not in (
+            "closed",
+            "open",
+            "half_open",
+            "suspended",
+            "stopped",
+        ):
+            state.branch_state = "halted"
+            message = f"Integrity-Error: unknown circuit breaker state {breaker_state}"
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            return False
+        state.branch_state = (
+            "active" if breaker_state == "closed" else breaker_state
+        )
+        if breaker_state == "closed":
+            state.suspension = None
+            return True
+        sequence = snapshot.get("transition_seq")
+        existing = state.suspension if isinstance(state.suspension, dict) else {}
+        changed = (
+            existing.get("transition_seq") != sequence
+            or existing.get("state") != breaker_state
+        )
+        suspension: Dict[str, Any] = {
+            "state": breaker_state,
+            "branch_id": state.branch_id,
+            "reason_code": str(snapshot.get("reason_code", "") or ""),
+            "reason": str(snapshot.get("reason", "") or ""),
+            "budget_remaining": int(snapshot.get("budget_remaining", 0) or 0),
+            "budget_ratio": float(snapshot.get("budget_ratio", 0.0) or 0.0),
+            "budget_committed": int(snapshot.get("budget_committed", 0) or 0),
+            "budget_limit": int(snapshot.get("budget_limit", 0) or 0),
+            "cooldown_remaining_seconds": float(
+                snapshot.get("cooldown_remaining_seconds", 0.0) or 0.0
+            ),
+            "cooldown_until": snapshot.get("cooldown_until"),
+            "detection_score": float(snapshot.get("detection_score", 0.0) or 0.0),
+            "detection_ceiling": float(
+                snapshot.get("detection_ceiling", 0.0) or 0.0
+            ),
+            "probe_in_flight": bool(snapshot.get("probe_in_flight", False)),
+            "operator_action_required": breaker_state in ("suspended", "stopped"),
+            "replan_required": breaker_state in ("open", "half_open"),
+            "transition_seq": sequence,
+        }
+        state.suspension = suspension
+        if changed:
+            reason = suspension["reason"] or breaker_state
+            if breaker_state == "stopped":
+                notice = f"branch stopped: {reason}"
+                reason_code = "budget_exhausted"
+            elif breaker_state == "suspended":
+                notice = f"branch suspended: {reason}"
+                reason_code = "branch_suspended"
+            elif breaker_state == "half_open":
+                notice = f"branch cooldown elapsed: {reason}"
+                reason_code = "half_open"
+            else:
+                notice = f"branch circuit open: {reason}"
+                reason_code = "circuit_open"
+            state.operator_notices.append(
+                {
+                    "action_id": state.branch_id,
+                    "mode": "co_pilot",
+                    "impact_class": "budget",
+                    "notice": notice,
+                    "reason_code": reason_code,
+                    "state": breaker_state,
+                    "budget_remaining": suspension["budget_remaining"],
+                }
+            )
+        if breaker_state == "stopped":
+            state.status = "budget_exhausted"
+            state.stop_reason = (
+                f"branch stopped: {suspension['reason']}"
+                f" ({suspension['budget_remaining']} requests remaining)"
+            )
+            return False
+        if breaker_state == "suspended":
+            state.status = "suspended"
+            state.stop_reason = (
+                f"branch suspended: {suspension['reason']}"
+                f" ({suspension['budget_remaining']} requests remaining)"
+            )
+            return False
+        if breaker_state == "open":
+            remaining = suspension["cooldown_remaining_seconds"]
+            if remaining > 0.0:
+                state.status = "suspended"
+                state.stop_reason = (
+                    f"branch circuit open: {suspension['reason']} "
+                    f"({remaining:.3f}s cooldown remaining)"
+                )
+                return False
+            return True
+        return True
+
+    def resume_branch(
+        self,
+        operator_id: str = "operator",
+        reason: str = "operator_resume",
+        *,
+        state: Optional[MissionState] = None,
+    ) -> MissionState:
+        if self.gate is None:
+            raise ValueError("branch resume requires a risk gate")
+        current = state if state is not None else self._load_state()
+        if state is None:
+            self._ensure_session_scope(current)
+        status = self.gate.resume_branch(
+            operator_id=operator_id,
+            reason=reason,
+        )
+        current.circuit_breaker = dict(status)
+        current.branch_state = (
+            "active"
+            if str(status.get("state", "closed")) == "closed"
+            else str(status.get("state", ""))
+        )
+        current.suspension = None
+        current.pending_approval_id = ""
+        current.pending_action = ""
+        current.status = "running"
+        current.stop_reason = ""
+        current.error = None
+        current.finished_at = None
+        current.operator_notices.append(
+            {
+                "action_id": current.branch_id,
+                "mode": "co_pilot",
+                "impact_class": "budget",
+                "notice": (
+                    f"branch {current.branch_id} resumed by operator "
+                    f"{operator_id}: {reason}"
+                ),
+                "reason_code": "operator_resumed",
+            }
+        )
+        self._save_state(current)
+        return current
 
     def _budget_exceeded(self) -> bool:
         if self._started_monotonic is None:
@@ -1370,12 +1578,14 @@ class MissionController:
         if result.blocked:
             state.action_history.append(result.to_dict())
             self._trace_result(state, result, state.iteration + 1)
+            self._sync_circuit_state(state)
             decision = getattr(result.decision, "status", None)
-            state.status = (
-                "awaiting_approval"
-                if decision == GateStatus.APPROVAL_REQUIRED
-                else "halted"
-            )
+            if state.status not in ("suspended", "budget_exhausted", "halted"):
+                state.status = (
+                    "awaiting_approval"
+                    if decision == GateStatus.APPROVAL_REQUIRED
+                    else "halted"
+                )
             state.pending_approval_id = str(
                 getattr(result.decision, "approval_id", "") or ""
             )
@@ -1384,7 +1594,8 @@ class MissionController:
                 if state.pending_approval_id
                 else ""
             )
-            state.stop_reason = result.reason or result.status
+            if state.status not in ("suspended", "budget_exhausted"):
+                state.stop_reason = result.reason or result.status
             if getattr(result, "journal_error", False):
                 state.safe_mode = True
                 state.error = result.error or result.reason
@@ -1570,6 +1781,20 @@ class MissionController:
         if not self._ensure_mandate(state):
             self._write_summary(state)
             return state
+        branch_available = self._sync_circuit_state(state)
+        if (
+            not self.fresh
+            and not branch_available
+            and state.status in ("suspended", "budget_exhausted", "halted")
+        ):
+            state.stop_reason = state.stop_reason or state.status
+            self._save_state(state)
+            self._write_summary(state)
+            print(
+                f"  [MISSION] {state.status}: {state.stop_reason}; "
+                "operator action required"
+            )
+            return state
         self._save_state(state)
         if not self._ensure_plan_approval(state):
             self._write_summary(state)
@@ -1584,6 +1809,11 @@ class MissionController:
         self._started_monotonic = time.monotonic()
 
         while state.iteration < self.max_iterations:
+            if not self._sync_circuit_state(state):
+                self._save_state(state)
+                break
+            if state.status not in ("running",):
+                state.status = "running"
             if self._budget_exceeded():
                 state.status = "budget_exhausted"
                 state.stop_reason = f"mission budget of {self.budget_seconds}s exceeded"
@@ -1610,12 +1840,14 @@ class MissionController:
             if result.blocked:
                 state.action_history.append(result.to_dict())
                 self._trace_result(state, result, iteration)
+                branch_available = self._sync_circuit_state(state)
                 decision = getattr(result.decision, "status", None)
-                state.status = (
-                    "awaiting_approval"
-                    if decision == GateStatus.APPROVAL_REQUIRED
-                    else "halted"
-                )
+                if branch_available:
+                    state.status = (
+                        "awaiting_approval"
+                        if decision == GateStatus.APPROVAL_REQUIRED
+                        else "halted"
+                    )
                 state.pending_approval_id = str(
                     getattr(result.decision, "approval_id", "") or ""
                 )
@@ -1624,7 +1856,8 @@ class MissionController:
                     if state.pending_approval_id
                     else ""
                 )
-                state.stop_reason = result.reason or result.status
+                if branch_available or not state.stop_reason:
+                    state.stop_reason = result.reason or result.status
                 if getattr(result, "journal_error", False):
                     state.safe_mode = True
                     state.error = result.error or result.reason
@@ -1658,6 +1891,8 @@ class MissionController:
 
             self._feedback(state, result)
 
+            if state.status in ("suspended", "budget_exhausted", "halted"):
+                break
             if result.status == "error":
                 state.status = "error"
                 state.stop_reason = result.error or "action failed"
@@ -1680,8 +1915,9 @@ class MissionController:
             state.stop_reason = "maximum iterations reached"
             self._generate_report(state)
 
-        if not state.finished_at:
-            state.finished_at = _utc_now()
+        if state.status not in ("suspended", "awaiting_approval"):
+            if not state.finished_at:
+                state.finished_at = _utc_now()
         self._save_state(state)
         self._write_summary(state)
         print(

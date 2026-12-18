@@ -25,6 +25,12 @@ All notable changes to the Pentx skill are documented here. The format follows
   normalized `[0, 1]` scoring, immediate adaptive rate reduction, progressive
   recovery only after a stable success window, and AssetGraph-ready
   `budget_signal` draft payloads.
+- S2-4 circuit breaker and branch suspension (`scripts/lib/circuit_breaker.py`):
+  versioned policy, closed/open/half-open/suspended/stopped states, cooldown
+  and re-planification, single half-open recovery probes, sustained 429/503
+  trips, Co-Pilot suspension at 80%, Auto-Pilot/stop at 100%, strict per-branch
+  `0600` persistence, operator resume/reset, audit transitions, mission/report
+  integration, and cache-bypassing gate enforcement.
 
 ### Changed
 
@@ -43,7 +49,12 @@ All notable changes to the Pentx skill are documented here. The format follows
   and policy metadata in audit/result payloads, recognizes reset observations
   in executor resistance, and exposes mission resistance metadata with a draft
   AssetGraph `budget_signal`; `config/gate_policy.json` configures the
-  `detection_score` policy.
+  `detection_score` policy. S2-4 adds the `circuit_breaker` policy section,
+  bypasses cached decisions outside `closed`, permits recovery probes to skip
+  only the detection-score ceiling while retaining all other budget limits,
+  blocks resumed missions whose breaker is still unavailable, and exposes
+  breaker/suspension status in mission state and the escaped
+  `Circuit Breaker & Suspension` report section.
 
 ### Security
 
@@ -55,6 +66,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   non-HTTP(S) URLs; output samples and error reasons redact sensitive data.
   Missing, malformed, failed, or cancelled calibration forces one
   request/second and concurrency one, including missions without a calibrator.
+- Circuit breaker state is branch-scoped, atomically persisted `0600`, strictly
+  validated on restore, and fails closed on corruption, cross-branch data, or
+  invalid policy; recovery probes bypass only the detection-score ceiling.
 
 ### Notes
 

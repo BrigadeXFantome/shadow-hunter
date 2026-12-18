@@ -161,6 +161,47 @@ def _coverage_rows(state: Any) -> List[str]:
     return rows
 
 
+def _circuit_breaker_rows(state: Any) -> List[str]:
+    snapshot = getattr(state, "circuit_breaker", {}) or {}
+    suspension = getattr(state, "suspension", None) or {}
+    rows = ["| Field | Value |", "|---|---|"]
+    if not snapshot and not suspension:
+        rows.append("| Circuit breaker | pending |")
+        return rows
+
+    def cell(value: Any) -> str:
+        return " ".join(str(value).split()).replace("|", "\\|")
+
+    breaker_state = cell(
+        snapshot.get("state") or suspension.get("state") or "unknown"
+    )
+    reason = cell(snapshot.get("reason") or suspension.get("reason") or "(none)")
+    reason_code = cell(
+        snapshot.get("reason_code") or suspension.get("reason_code") or "(none)"
+    )
+    rows.extend(
+        [
+            f"| Branch | `{cell(getattr(state, 'branch_id', 'main'))}` |",
+            f"| Branch state | `{cell(getattr(state, 'branch_state', 'active'))}` |",
+            f"| Breaker state | `{breaker_state}` |",
+            f"| Reason code | `{reason_code}` |",
+            f"| Reason | {reason} |",
+            f"| Budget remaining | {cell(snapshot.get('budget_remaining', suspension.get('budget_remaining', 0)))} |",
+            "| Budget consumed | "
+            f"{cell(snapshot.get('budget_committed', suspension.get('budget_committed', 0)))}/"
+            f"{cell(snapshot.get('budget_limit', suspension.get('budget_limit', 0)))} |",
+            f"| Budget ratio | {cell(snapshot.get('budget_ratio', suspension.get('budget_ratio', 0.0)))} |",
+            f"| Detection score | {cell(snapshot.get('detection_score', 0.0))} / "
+            f"{cell(snapshot.get('detection_ceiling', 0.0))} |",
+            "| Cooldown remaining (s) | "
+            f"{cell(snapshot.get('cooldown_remaining_seconds', suspension.get('cooldown_remaining_seconds', 0.0)))} |",
+            f"| Probe in flight | `{bool(snapshot.get('probe_in_flight', suspension.get('probe_in_flight', False)))}` |",
+            f"| Co-pilot suspension | `{bool(suspension)}` |",
+        ]
+    )
+    return rows
+
+
 def _authorization_rows(state: Any) -> List[str]:
     authorization = getattr(state, "human_authorization", None) or {}
     rows = ["| Field | Value |", "|---|---|"]
@@ -217,6 +258,8 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
     lines.extend(_calibration_rows(state))
     lines.extend(["", "## Coverage Matrix", ""])
     lines.extend(_coverage_rows(state))
+    lines.extend(["", "## Circuit Breaker & Suspension", ""])
+    lines.extend(_circuit_breaker_rows(state))
     lines.extend(["", "## Human Authorization", ""])
     lines.extend(_authorization_rows(state))
     lines.extend(

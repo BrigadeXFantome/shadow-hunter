@@ -35,8 +35,8 @@ un ID et l'ADR associé.
 | S1-1 | Module de mandat HMAC | ADR-0001 | done |
 | S1-2 | Ledger v2 + migration | ADR-0001 | done |
 | S1-3 | ScopeResolver complet | ADR-0002 | done |
-| S1-4 | Attestation ephemeral deux signaux | ADR-0002 | review |
-| S1-5 | Intégration gate/CLI | ADR-0001 | todo |
+| S1-4 | Attestation ephemeral deux signaux | ADR-0002 | done |
+| S1-5 | Intégration gate/CLI, wizard et amendements dynamiques | ADR-0001 | review |
 
 ## Sprint 2 — Budget et bruit adaptatif
 

@@ -18,6 +18,16 @@ Auth Options:
 
 Mandate Options:
   mandate init [--rotate] Create or rotate the local mandate signing key (~/.pentx/mandate.key, 0600)
+  mandate create [--interactive] Create and sign a bounded mandate (~/.pentx/mandate.json)
+  mandate status           Verify and print mandate status
+  mandate amendments       List proposed/decided mandate amendments
+  mandate approve ID       Approve and apply an amendment (re-signs the mandate)
+  mandate reject ID --reason TEXT  Reject a proposed amendment
+  mandate history          Show applied amendments from the signed mandate
+  mandate propose-extension HOST --justification TEXT  Propose a scope extension
+  --mandate PATH           Signed mandate JSON (default: ~/.pentx/mandate.json)
+  --mandate-key PATH       Mandate signing key (default: ~/.pentx/mandate.key)
+  --gate-absent            Explicitly declare the mandate gate absent for this run
 
 Gate Options:
   --goal GOAL          Operational goal (default: RECON)
@@ -125,13 +135,60 @@ def build_gate(args, out):
 
     audit_path = Path(args.gate_log) if args.gate_log else Path(out) / "gate-audit.jsonl"
     policy = load_gate_policy(args.gate_policy) if args.gate_policy else None
-    return RiskGate(
+    mandate_path = getattr(args, "mandate", None)
+    mandate_key_path = getattr(args, "mandate_key", None)
+    gate_absent = bool(getattr(args, "gate_absent", False))
+    if gate_absent and mandate_path:
+        raise ValueError("--gate-absent cannot be combined with --mandate")
+    gate = RiskGate(
         gate_policy=policy,
         operator_grant=_build_operator_grant(args),
         safe_mode=args.safe_mode,
         audit=GateAudit(audit_path),
         approval_ledger_path=str(Path(out) / "mission" / "approvals.jsonl"),
+        mandate_path=mandate_path,
+        mandate_key_path=mandate_key_path,
+        gate_absent=gate_absent,
     )
+    gate.validate_mandate()
+    return gate
+
+
+def _maybe_interactive_mandate(args):
+    """Run the mandate questionnaire on a TTY when no mandate exists yet."""
+
+    if getattr(args, "gate_absent", False):
+        return
+    from mandate import MandateError, init_key, resolve_key_path, resolve_mandate_path
+    from mandate_wizard import MandateWizardCancelled, create_mandate_interactive
+
+    mandate_path = resolve_mandate_path(getattr(args, "mandate", None))
+    if mandate_path.exists():
+        return
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    print(f"  [MANDATE] aucun mandat trouvé à {mandate_path}")
+    try:
+        answer = input("Créer le mandat maintenant avec le questionnaire ? [Y/n]: ")
+    except EOFError:
+        return
+    if answer.strip().lower() in ("n", "no", "non"):
+        return
+    key_path = resolve_key_path(getattr(args, "mandate_key", None))
+    try:
+        if not key_path.exists():
+            init_key(getattr(args, "mandate_key", None))
+        create_mandate_interactive(
+            key_path=getattr(args, "mandate_key", None),
+            mandate_path=mandate_path,
+            gate_policy_path=getattr(args, "gate_policy", None),
+            defaults={
+                "goal": getattr(args, "goal", "RECON"),
+                "operator": getattr(args, "operator_id", "operator"),
+            },
+        )
+    except (MandateError, MandateWizardCancelled, OSError, ValueError) as exc:
+        print(f"  [MANDATE] création interactive impossible: {exc}", file=sys.stderr)
 
 
 def _phase_gate(context, action, label, *, phase=None):
@@ -507,13 +564,57 @@ def run_auth_cli(argv):
     return 0
 
 
+def _parse_ttl_seconds(value):
+    text = str(value or "").strip().lower()
+    if not text:
+        raise ValueError("--ttl must not be empty")
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    unit = text[-1]
+    try:
+        amount = float(text[:-1])
+    except ValueError as exc:
+        raise ValueError(f"invalid --ttl duration: {value}") from exc
+    factors = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    if unit not in factors or amount <= 0:
+        raise ValueError(f"invalid --ttl duration: {value}")
+    return amount * factors[unit]
+
+
 def run_mandate_cli(argv):
-    """Manage the local mandate signing key without ever printing it."""
-    from mandate import MandateError, init_key
+    """Manage the local mandate signing key, mandates, and amendments."""
+    import json
+    import os
+
+    from mandate import (
+        DEFAULT_TTL_SECONDS,
+        MandateError,
+        MandateMalformed,
+        MandateMissing,
+        create_mandate,
+        init_key,
+        load_mandate,
+        resolve_key_path,
+        resolve_mandate_path,
+        save_mandate,
+        verify_mandate,
+    )
+    from mandate_evolution import (
+        AmendmentStore,
+        apply_amendment,
+        authorize_amendment,
+        propose_budget_adjustment,
+        propose_scope_exclusion,
+        propose_scope_extension,
+        propose_tier_escalation,
+        reject_amendment,
+    )
 
     parser = argparse.ArgumentParser(
         prog="pentx mandate",
-        description="Manage the local pentx mandate signing key",
+        description="Manage local pentx mandates",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     init_cmd = commands.add_parser(
@@ -526,15 +627,566 @@ def run_mandate_cli(argv):
         help="replace an existing key (invalidates mandates signed with it)",
     )
     init_cmd.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
-    try:
-        path = init_key(args.key_file, rotate=args.rotate)
-    except (MandateError, OSError) as exc:
-        print(f"pentx mandate: {exc}", file=sys.stderr)
-        return 1
-    print(f"Mandate signing key ready at {path} (mode 0600)")
-    return 0
 
+    create_cmd = commands.add_parser(
+        "create",
+        help="create and sign a bounded mandate JSON file",
+    )
+    create_cmd.add_argument(
+        "--mandate-file",
+        "--output",
+        "-o",
+        dest="mandate_file",
+        default=None,
+        help="mandate JSON path (default: ~/.pentx/mandate.json)",
+    )
+    create_cmd.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
+    create_cmd.add_argument(
+        "--interactive",
+        action="store_true",
+        help="run the operator mandate questionnaire and sign the sheet",
+    )
+    create_cmd.add_argument(
+        "--answers-file",
+        default=None,
+        help="JSON file of questionnaire answers (non-interactive form)",
+    )
+    create_cmd.add_argument(
+        "--operator",
+        default=os.environ.get("USER", "operator") or "operator",
+        help="operator identity recorded in the mandate",
+    )
+    create_cmd.add_argument("--goal", default="RECON", help="authorized objective")
+    create_cmd.add_argument(
+        "--scope",
+        "--scope-root",
+        dest="scope_roots",
+        action="append",
+        default=[],
+        help="authorized scope root (repeatable)",
+    )
+    create_cmd.add_argument(
+        "--passive-scope",
+        dest="passive_scope_roots",
+        action="append",
+        default=[],
+        help="scope root restricted to passive mode (repeatable)",
+    )
+    create_cmd.add_argument(
+        "--ephemeral-scope",
+        dest="ephemeral_scope_roots",
+        action="append",
+        default=[],
+        help="ephemeral Tier 3 scope root (repeatable)",
+    )
+    create_cmd.add_argument("--max-tier", type=int, default=2)
+    create_cmd.add_argument("--requests", type=int, default=200)
+    create_cmd.add_argument("--concurrency", type=int, default=2)
+    create_cmd.add_argument("--detection-score-max", type=float, default=0.8)
+    create_cmd.add_argument(
+        "--ttl",
+        default=None,
+        help="lifetime duration (e.g. 8h, 30m, 3600); default 8h",
+    )
+    create_cmd.add_argument("--expires-at", default=None, help="UTC ISO expiry")
+    create_cmd.add_argument("--mission-id", default=None)
+    create_cmd.add_argument("--mandate-id", default=None)
+    create_cmd.add_argument("--plan-hash", default=None)
+    create_cmd.add_argument("--policy-version", default="gate-policy-1.0")
+    create_cmd.add_argument("--policy-hash", default=None)
+    create_cmd.add_argument("--gate-policy", default=None)
+    create_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    status_cmd = commands.add_parser(
+        "status",
+        help="verify and print mandate status",
+    )
+    status_cmd.add_argument(
+        "--mandate-file",
+        "--file",
+        "-f",
+        dest="mandate_file",
+        default=None,
+        help="mandate JSON path (default: ~/.pentx/mandate.json)",
+    )
+    status_cmd.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
+    status_cmd.add_argument("--gate-policy", default=None)
+    status_cmd.add_argument("--policy-hash", default=None)
+    status_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    amendments_cmd = commands.add_parser(
+        "amendments",
+        help="list proposed and decided mandate amendments",
+    )
+    amendments_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    amendments_cmd.add_argument(
+        "--status",
+        choices=["proposed", "approved", "rejected", "applied"],
+        default=None,
+    )
+    amendments_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    amendments_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    history_cmd = commands.add_parser(
+        "history",
+        help="show applied amendments embedded in the signed mandate",
+    )
+    history_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    history_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    approve_cmd = commands.add_parser(
+        "approve",
+        help="approve an amendment, re-sign the mandate, and persist it",
+    )
+    approve_cmd.add_argument("amendment_id")
+    approve_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    approve_cmd.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
+    approve_cmd.add_argument("--reason", default="")
+    approve_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    approve_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    reject_cmd = commands.add_parser(
+        "reject",
+        help="reject a proposed amendment",
+    )
+    reject_cmd.add_argument("amendment_id")
+    reject_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    reject_cmd.add_argument("--reason", required=True)
+    reject_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    reject_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    extension_cmd = commands.add_parser(
+        "propose-extension",
+        help="propose adding a scope root or ephemeral root",
+    )
+    extension_cmd.add_argument("value")
+    extension_cmd.add_argument(
+        "--mode",
+        choices=["active", "passive", "contextual"],
+        default="active",
+    )
+    extension_cmd.add_argument("--ephemeral", action="store_true")
+    extension_cmd.add_argument("--justification", required=True)
+    extension_cmd.add_argument("--notes", default="")
+    extension_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    extension_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    extension_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    tier_cmd = commands.add_parser(
+        "propose-tier",
+        help="propose raising the mandate maximum tier",
+    )
+    tier_cmd.add_argument("max_tier", type=int)
+    tier_cmd.add_argument("--justification", required=True)
+    tier_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    tier_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    tier_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    budget_cmd = commands.add_parser(
+        "propose-budget",
+        help="propose adjusting mandate budget limits",
+    )
+    budget_cmd.add_argument("--requests", type=int, default=None)
+    budget_cmd.add_argument("--concurrency", type=int, default=None)
+    budget_cmd.add_argument("--detection-score-max", type=float, default=None)
+    budget_cmd.add_argument("--justification", required=True)
+    budget_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    budget_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    budget_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    exclude_cmd = commands.add_parser(
+        "propose-exclude",
+        help="propose excluding a host or network from scope",
+    )
+    exclude_cmd.add_argument("value")
+    exclude_cmd.add_argument("--reason", default="")
+    exclude_cmd.add_argument("--justification", default=None)
+    exclude_cmd.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    exclude_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
+    exclude_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    args = parser.parse_args(argv)
+    if args.command == "init":
+        try:
+            path = init_key(args.key_file, rotate=args.rotate)
+        except (MandateError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        print(f"Mandate signing key ready at {path} (mode 0600)")
+        return 0
+
+    if args.command == "create":
+        interactive = bool(args.interactive) or (
+            args.answers_file is None
+            and not args.scope_roots
+            and not args.passive_scope_roots
+            and not args.ephemeral_scope_roots
+            and sys.stdin.isatty()
+        )
+        try:
+            if interactive:
+                from mandate_wizard import create_mandate_interactive
+
+                if not resolve_key_path(args.key_file).exists():
+                    init_key(args.key_file)
+                payload, target = create_mandate_interactive(
+                    key_path=args.key_file,
+                    mandate_path=args.mandate_file,
+                    gate_policy_path=args.gate_policy,
+                    policy_hash=args.policy_hash,
+                    defaults={
+                        "goal": args.goal,
+                        "operator": args.operator,
+                    },
+                )
+            elif args.answers_file:
+                from mandate_wizard import build_mandate_from_answers
+
+                answers = json.loads(
+                    Path(args.answers_file).read_text(encoding="utf-8")
+                )
+                if not isinstance(answers, dict):
+                    raise ValueError("answers file must contain a JSON object")
+                payload = build_mandate_from_answers(
+                    answers,
+                    key_path=args.key_file,
+                    policy_hash=args.policy_hash,
+                    gate_policy_path=args.gate_policy,
+                )
+                target = save_mandate(payload, resolve_mandate_path(args.mandate_file))
+            else:
+                roots = []
+                for raw in args.scope_roots:
+                    roots.append({"value": raw, "mode": "active", "ephemeral": False})
+                for raw in args.passive_scope_roots:
+                    roots.append({"value": raw, "mode": "passive", "ephemeral": False})
+                for raw in args.ephemeral_scope_roots:
+                    roots.append({"value": raw, "mode": "active", "ephemeral": True})
+                if not roots:
+                    raise ValueError("at least one --scope root is required")
+                policy_hash = args.policy_hash
+                if not policy_hash:
+                    from risk_engine import RiskManager
+                    from risk_gate import compute_policy_hash, load_gate_policy
+
+                    policy = (
+                        load_gate_policy(args.gate_policy)
+                        if args.gate_policy
+                        else None
+                    )
+                    policy_hash = compute_policy_hash(policy, RiskManager())
+                ttl_seconds = None
+                if args.expires_at is None:
+                    ttl_seconds = (
+                        _parse_ttl_seconds(args.ttl)
+                        if args.ttl is not None
+                        else float(DEFAULT_TTL_SECONDS)
+                    )
+                payload = create_mandate(
+                    key_path=args.key_file,
+                    operator=args.operator,
+                    goal=args.goal,
+                    scope_roots=roots,
+                    tier_limits={"max_tier": args.max_tier},
+                    budget={
+                        "requests": args.requests,
+                        "concurrency": args.concurrency,
+                        "detection_score_max": args.detection_score_max,
+                    },
+                    policy_hash=policy_hash,
+                    policy_version=args.policy_version,
+                    plan_hash=args.plan_hash,
+                    mission_id=args.mission_id,
+                    mandate_id=args.mandate_id,
+                    expires_at=args.expires_at,
+                    ttl_seconds=ttl_seconds,
+                )
+                target = save_mandate(
+                    payload, resolve_mandate_path(args.mandate_file)
+                )
+        except (MandateError, ValueError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        summary = {
+            "status": "created",
+            "mandate_file": str(target),
+            "mandate_id": payload["mandate_id"],
+            "mission_id": payload["mission_id"],
+            "operator": payload["operator"],
+            "goal": payload["goal"],
+            "expires_at": payload["expires_at"],
+            "policy_version": payload["policy_version"],
+            "policy_hash": payload["policy_hash"],
+            "scope_roots": [
+                item.get("value") for item in payload.get("scope_roots", [])
+            ],
+            "scope_exclusions": payload.get("scope_exclusions", []),
+            "autonomy": payload.get("autonomy", {}),
+        }
+        if args.json:
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print(f"Mandate created at {target}")
+            print(f"mandate_id: {payload['mandate_id']}")
+            print(f"mission_id: {payload['mission_id']}")
+            print(f"expires_at: {payload['expires_at']}")
+            print(f"policy_hash: {payload['policy_hash']}")
+        return 0
+
+    if args.command == "status":
+        mandate_path = resolve_mandate_path(args.mandate_file)
+        try:
+            raw = load_mandate(mandate_path)
+            policy_hash = args.policy_hash
+            if not policy_hash:
+                from risk_engine import RiskManager
+                from risk_gate import compute_policy_hash, load_gate_policy
+
+                policy = (
+                    load_gate_policy(args.gate_policy)
+                    if args.gate_policy
+                    else None
+                )
+                policy_hash = compute_policy_hash(policy, RiskManager())
+            verified = verify_mandate(
+                raw,
+                key_path=args.key_file,
+                policy_hash=policy_hash,
+            )
+        except (MandateError, ValueError, OSError) as exc:
+            status = (
+                "awaiting_mandate"
+                if isinstance(exc, MandateMissing)
+                else "mandate_invalid"
+            )
+            detail = str(exc)
+            if args.json:
+                print(
+                    json.dumps(
+                        {"status": status, "mandate_file": str(mandate_path), "error": detail},
+                        sort_keys=True,
+                    )
+                )
+            else:
+                print(f"Mandate status: {status}", file=sys.stderr)
+                print(f"  {detail}", file=sys.stderr)
+            return 1
+        summary = {
+            "status": "active",
+            "mandate_file": str(mandate_path),
+            "mandate_id": verified.mandate_id,
+            "mission_id": verified.mission_id,
+            "operator": verified.operator,
+            "goal": verified.goal,
+            "expires_at": verified.expires_at,
+            "policy_version": verified.policy_version,
+            "policy_hash": verified.policy_hash,
+            "max_tier": verified.tier_limits.get("max_tier"),
+            "budget": dict(verified.budget),
+            "scope_exclusions": list(verified.scope_exclusions),
+            "autonomy": dict(verified.autonomy),
+            "amendments_count": len(verified.amendments),
+        }
+        if args.json:
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print("Mandate status: active")
+            print(f"mandate_file: {mandate_path}")
+            print(f"mandate_id: {verified.mandate_id}")
+            print(f"mission_id: {verified.mission_id}")
+            print(f"operator: {verified.operator}")
+            print(f"goal: {verified.goal}")
+            print(f"expires_at: {verified.expires_at}")
+            print(f"policy_version: {verified.policy_version}")
+            print(f"policy_hash: {verified.policy_hash}")
+            print(f"max_tier: {verified.tier_limits.get('max_tier')}")
+            print(f"budget: {json.dumps(verified.budget, sort_keys=True)}")
+            print(f"amendments: {len(verified.amendments)}")
+        return 0
+
+    if args.command == "amendments":
+        try:
+            store = AmendmentStore(args.store, mandate_path=args.mandate_file)
+            items = store.list(args.status)
+        except (MandateError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(items, sort_keys=True))
+        elif not items:
+            print("No amendments.")
+        else:
+            for item in items:
+                print(
+                    f"{item.get('amendment_id')} [{item.get('status')}] "
+                    f"{item.get('type')} target={item.get('target', '')} "
+                    f"justification={item.get('justification', '')}"
+                )
+        return 0
+
+    if args.command == "history":
+        mandate_path = resolve_mandate_path(args.mandate_file)
+        try:
+            raw = load_mandate(mandate_path)
+        except (MandateError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        items = list(raw.get("amendments", []) or [])
+        if args.json:
+            print(json.dumps(items, sort_keys=True))
+        elif not items:
+            print("No applied amendments.")
+        else:
+            for item in items:
+                print(
+                    f"{item.get('amendment_id')} [{item.get('status')}] "
+                    f"{item.get('type')} target={item.get('target', '')} "
+                    f"decided_by={item.get('decided_by', '')}"
+                )
+        return 0
+
+    if args.command == "approve":
+        mandate_path = resolve_mandate_path(args.mandate_file)
+        try:
+            store = AmendmentStore(args.store, mandate_path=args.mandate_file)
+            amendment = store.get(args.amendment_id)
+            if amendment is None:
+                raise MandateMalformed(
+                    f"amendment not found: {args.amendment_id}"
+                )
+            raw = load_mandate(mandate_path)
+            verify_mandate(
+                raw,
+                key_path=args.key_file,
+                policy_hash=raw["policy_hash"],
+            )
+            approved = authorize_amendment(
+                raw,
+                amendment,
+                decided_by="operator",
+                reason=args.reason,
+            )
+            signed = apply_amendment(
+                raw,
+                approved,
+                key_path=args.key_file,
+                persist_path=mandate_path,
+            )
+            applied_record = signed["amendments"][-1]
+            store.update(applied_record)
+        except (MandateError, ValueError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        summary = {
+            "status": "applied",
+            "amendment_id": applied_record["amendment_id"],
+            "type": applied_record.get("type", ""),
+            "target": applied_record.get("target", ""),
+            "mandate_file": str(mandate_path),
+            "mandate_id": signed["mandate_id"],
+            "nonce": signed["nonce"],
+        }
+        if args.json:
+            print(json.dumps(summary, sort_keys=True))
+        else:
+            print(
+                f"Amendment {summary['amendment_id']} applied; mandate re-signed "
+                f"(nonce {summary['nonce']})"
+            )
+        return 0
+
+    if args.command == "reject":
+        try:
+            store = AmendmentStore(args.store, mandate_path=args.mandate_file)
+            amendment = store.get(args.amendment_id)
+            if amendment is None:
+                raise MandateMalformed(
+                    f"amendment not found: {args.amendment_id}"
+                )
+            rejected = reject_amendment(
+                amendment,
+                reason=args.reason,
+                decided_by="operator",
+            )
+            store.update(rejected)
+        except (MandateError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(rejected, sort_keys=True))
+        else:
+            print(f"Amendment {rejected['amendment_id']} rejected")
+        return 0
+
+    if args.command in (
+        "propose-extension",
+        "propose-tier",
+        "propose-budget",
+        "propose-exclude",
+    ):
+        try:
+            raw = load_mandate(resolve_mandate_path(args.mandate_file))
+            if args.command == "propose-extension":
+                proposal = propose_scope_extension(
+                    raw,
+                    args.value,
+                    mode=args.mode,
+                    ephemeral=args.ephemeral,
+                    justification=args.justification,
+                    notes=args.notes,
+                )
+            elif args.command == "propose-tier":
+                proposal = propose_tier_escalation(
+                    raw,
+                    args.max_tier,
+                    justification=args.justification,
+                )
+            elif args.command == "propose-budget":
+                proposal = propose_budget_adjustment(
+                    raw,
+                    requests=args.requests,
+                    concurrency=args.concurrency,
+                    detection_score_max=args.detection_score_max,
+                    justification=args.justification,
+                )
+            else:
+                proposal = propose_scope_exclusion(
+                    raw,
+                    args.value,
+                    reason=args.reason,
+                    justification=args.justification,
+                )
+            store = AmendmentStore(args.store, mandate_path=args.mandate_file)
+            stored = store.add(proposal)
+        except (MandateError, ValueError, OSError) as exc:
+            print(f"pentx mandate: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(stored, sort_keys=True))
+        else:
+            print(
+                f"Amendment proposed: {stored['amendment_id']} "
+                f"[{stored['type']}] target={stored.get('target', '')}"
+            )
+            print(f"Approve with: pentx mandate approve {stored['amendment_id']}")
+        return 0
+    return 1
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "auth":
@@ -552,7 +1204,7 @@ def main():
         description="Pentx VAPT orchestrator",
         epilog=(
             "Manage local credentials: python3 pentx.py auth init [--rotate] ; "
-            "python3 pentx.py mandate init [--rotate]"
+            "python3 pentx.py mandate init [--rotate] ; python3 pentx.py mandate create --scope HOST"
         ),
     )
     parser.add_argument("target", nargs='?', help="Target URL or host")
@@ -634,6 +1286,14 @@ def main():
     parser.add_argument("--override-reason", help="Required justification for --override")
     parser.add_argument("--override-expires", help="Override expiry, e.g. 30m")
     parser.add_argument("--gate-policy", help="Path to gate_policy.json")
+    mandate_group = parser.add_mutually_exclusive_group()
+    mandate_group.add_argument("--mandate", help="Path to signed mandate JSON (default: ~/.pentx/mandate.json)")
+    mandate_group.add_argument(
+        "--gate-absent",
+        action="store_true",
+        help="Explicitly declare no mandate gate for this run (audited as GateAbsent)",
+    )
+    parser.add_argument("--mandate-key", help="Path to mandate signing key (default: ~/.pentx/mandate.key)")
     parser.add_argument("--gate-log", help="Gate audit JSONL path (default: OUTPUT/gate-audit.jsonl)")
     parser.add_argument("--autonomy", choices=["assisted", "full"],
                         default="assisted",
@@ -711,6 +1371,8 @@ def main():
     if not args.target:
         parser.print_help()
         return
+
+    _maybe_interactive_mandate(args)
 
     if args.swarm and args.safe_mode:
         parser.error("--safe-mode cannot be combined with --swarm")

@@ -21,6 +21,7 @@ from action_journal import (
     SUSPENDED,
 )
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
+from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
 from mission_trace import TRACE_FILENAME, MissionTrace
@@ -90,6 +91,10 @@ class MissionState:
     action_history: List[Dict[str, Any]] = field(default_factory=list)
     session_id: str = ""
     scope_context: Dict[str, Any] = field(default_factory=dict)
+    mandate_id: str = ""
+    mandate_nonce: str = ""
+    mandate_status: str = "awaiting_mandate"
+    mandate_expires_at: str = ""
     human_authorization: Optional[Dict[str, Any]] = None
     human_authorizations: List[Dict[str, Any]] = field(default_factory=list)
     findings_hash: str = ""
@@ -128,6 +133,10 @@ class MissionState:
             "action_history": list(self.action_history),
             "session_id": self.session_id,
             "scope_context": dict(self.scope_context),
+            "mandate_id": self.mandate_id,
+            "mandate_nonce": self.mandate_nonce,
+            "mandate_status": self.mandate_status,
+            "mandate_expires_at": self.mandate_expires_at,
             "human_authorization": self.human_authorization,
             "human_authorizations": list(self.human_authorizations),
             "findings_hash": self.findings_hash,
@@ -168,6 +177,10 @@ class MissionState:
             action_history=list(raw.get("action_history", [])),
             session_id=str(raw.get("session_id", "")),
             scope_context=dict(raw.get("scope_context", {}) or {}),
+            mandate_id=str(raw.get("mandate_id", "")),
+            mandate_nonce=str(raw.get("mandate_nonce", "")),
+            mandate_status=str(raw.get("mandate_status", "awaiting_mandate")),
+            mandate_expires_at=str(raw.get("mandate_expires_at", "")),
             human_authorization=raw.get("human_authorization"),
             human_authorizations=list(raw.get("human_authorizations", [])),
             findings_hash=str(raw.get("findings_hash", "")),
@@ -292,6 +305,8 @@ class MissionController:
         if self.gate is not None:
             self.gate.session_id = self.session.session_id
             self.gate.mission_id = ""
+            self.gate.mandate_id = ""
+            self.gate.refresh_mandate()
             audit = getattr(self.gate, "audit", None)
             if audit is not None:
                 audit_path = Path(audit.path)
@@ -532,8 +547,12 @@ class MissionController:
                     return state
             except Exception:
                 pass
-        return MissionState(
-            mission_id=uuid.uuid4().hex,
+        verified = getattr(self.gate, "mandate", None) if self.gate is not None else None
+        state = MissionState(
+            mission_id=(
+                str(getattr(verified, "mission_id", "") or "")
+                or uuid.uuid4().hex
+            ),
             target=self.target,
             goal=self.goal,
             out_dir=str(self.out_dir),
@@ -545,6 +564,8 @@ class MissionController:
             no_exploit=self.no_exploit,
             skill_packs=list(self.skill_packs),
         )
+        self._sync_mandate_state(state)
+        return state
 
     def _ensure_session_scope(self, state: MissionState) -> None:
         if not state.scope_context or self.scope or self.excluded or self.ports:
@@ -573,7 +594,10 @@ class MissionController:
         if self.gate is not None:
             self.gate.scope_context = scope_ctx
             self.gate.mission_id = state.mission_id
+            self.gate.mandate_id = state.mandate_id
             self.gate.session_id = self.session.session_id
+            self.gate.refresh_mandate()
+            self._sync_mandate_state(state)
             self.gate.set_human_authorization(state.human_authorization)
             for raw in state.human_authorizations:
                 if not isinstance(raw, dict):
@@ -600,6 +624,10 @@ class MissionController:
             "updated_at": state.updated_at,
             "finished_at": state.finished_at,
             "scope": dict(state.scope_context),
+            "mandate_id": state.mandate_id,
+            "mandate_nonce": state.mandate_nonce,
+            "mandate_status": state.mandate_status,
+            "mandate_expires_at": state.mandate_expires_at,
             "human_authorization": state.human_authorization,
             "human_authorizations": list(state.human_authorizations),
             "completed_actions": list(state.completed_actions),
@@ -839,9 +867,68 @@ class MissionController:
             print(f"  [MISSION] action {action} pre-approved by operator")
         self._save_state(state)
 
+    def _sync_mandate_state(self, state: MissionState) -> None:
+        if self.gate is None:
+            state.mandate_id = ""
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+            state.mandate_status = "disabled"
+            return
+        if getattr(self.gate, "gate_absent", False):
+            state.mandate_id = ""
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+            state.mandate_status = "absent"
+            return
+        mandate = getattr(self.gate, "mandate", None)
+        if mandate is not None:
+            state.mandate_id = str(getattr(mandate, "mandate_id", "") or "")
+            state.mandate_nonce = str(getattr(mandate, "nonce", "") or "")
+            state.mandate_expires_at = str(getattr(mandate, "expires_at", "") or "")
+        else:
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+        state.mandate_status = str(
+            getattr(self.gate, "mandate_status", "awaiting_mandate")
+        )
+
+    def _ensure_mandate(self, state: MissionState) -> bool:
+        if self.gate is None:
+            self._sync_mandate_state(state)
+            return True
+        if getattr(self.gate, "gate_absent", False):
+            self._sync_mandate_state(state)
+            return True
+        self.gate.refresh_mandate()
+        self._sync_mandate_state(state)
+        if self.gate.mandate is not None:
+            if not state.mandate_id:
+                state.mandate_id = str(self.gate.mandate.mandate_id)
+            return True
+        error = getattr(self.gate, "mandate_error", None)
+        status = "awaiting_mandate"
+        if error is not None and not isinstance(error, MandateMissing):
+            status = "mandate_invalid"
+        state.status = status
+        if isinstance(error, MandateMissing):
+            state.stop_reason = (
+                "awaiting_mandate: mandate is missing; run: "
+                "pentx mandate create --interactive"
+            )
+        elif error is not None:
+            state.stop_reason = f"{status}: {error}"
+        else:
+            state.stop_reason = "awaiting_mandate: mandate is not configured"
+        state.error = state.stop_reason
+        self._save_state(state)
+        print(f"  [MISSION] {state.stop_reason}")
+        return False
+
     def _ensure_plan_approval(self, state: MissionState) -> bool:
         if self.gate is None:
             return True
+        if not self._ensure_mandate(state):
+            return False
         if self.gate.refresh_human_authorization(target=self.target, goal=self.goal):
             authorization = self.gate.human_authorization
             if authorization is not None:
@@ -950,9 +1037,149 @@ class MissionController:
         )
         state.target_profile = profile.to_dict()
         self.profile = profile
+        self._propose_mandate_amendments(state, findings)
         self._sync_coverage(state)
         self._save_state(state)
         return findings
+
+    def _propose_mandate_amendments(
+        self,
+        state: MissionState,
+        findings: List[Dict[str, Any]],
+    ) -> None:
+        """Suggest or auto-apply mandate amendments for discovered hosts."""
+
+        gate = self.gate
+        if gate is None or getattr(gate, "mandate", None) is None:
+            return
+        source = getattr(gate, "_mandate_source_path", None)
+        if source is None:
+            return
+        from mandate import load_mandate
+        from mandate_evolution import (
+            AmendmentStore,
+            apply_amendment,
+            authorize_amendment,
+            auto_approval_decision,
+            propose_from_discovery,
+        )
+
+        mandate_path = Path(source)
+        try:
+            raw = load_mandate(mandate_path)
+            observations: List[Dict[str, Any]] = []
+            for finding in findings or []:
+                host = str(finding.get("host") or "").strip()
+                if not host:
+                    continue
+                observations.append(
+                    {
+                        "host": host,
+                        "justification": (
+                            f"Discovered host {host} while pursuing the "
+                            "authorized mission objective."
+                        ),
+                        "evidence": {
+                            "source": "findings",
+                            "finding_key": str(finding.get("key", "")),
+                        },
+                    }
+                )
+            profile = state.target_profile or {}
+            for host in profile.get("live_hosts", []) or []:
+                host_text = str(host or "").strip()
+                if not host_text:
+                    continue
+                observations.append(
+                    {
+                        "host": host_text,
+                        "justification": (
+                            f"Live host {host_text} discovered during recon "
+                            "cartography."
+                        ),
+                        "evidence": {"source": "live_hosts"},
+                    }
+                )
+            if not observations:
+                return
+            proposals = propose_from_discovery(
+                raw,
+                observations,
+                max_proposals=5,
+                source="mission discovery",
+            )
+            if not proposals:
+                return
+            store = AmendmentStore(mandate_path=mandate_path)
+            existing = store.load()
+            active_targets = {
+                str(item.get("target", ""))
+                for item in existing
+                if item.get("status") in ("proposed", "approved")
+            }
+            material = getattr(gate, "_mandate_key", None)
+            key_path = getattr(gate, "_mandate_key_path", None)
+            for proposal in proposals:
+                target = str(proposal.get("target", ""))
+                if target in active_targets:
+                    continue
+                auto_ok, reason = auto_approval_decision(raw, proposal)
+                if auto_ok:
+                    approved = authorize_amendment(
+                        raw,
+                        proposal,
+                        decided_by="auto",
+                        reason=reason,
+                    )
+                    signed = apply_amendment(
+                        raw,
+                        approved,
+                        key=material,
+                        key_path=None if material is not None else key_path,
+                        persist_path=mandate_path,
+                    )
+                    applied = signed["amendments"][-1]
+                    store.add(applied)
+                    raw = signed
+                    active_targets.add(target)
+                    state.operator_notices.append(
+                        {
+                            "action_id": "mandate.amend",
+                            "mode": "auto_pilot",
+                            "impact_class": "scope",
+                            "notice": (
+                                f"Mandate amendment {applied['amendment_id']} "
+                                f"auto-applied: added {target} ({reason})"
+                            ),
+                        }
+                    )
+                    gate.refresh_mandate()
+                    if gate.mandate is not None:
+                        self._sync_mandate_state(state)
+                else:
+                    store.add(proposal)
+                    active_targets.add(target)
+                    state.operator_notices.append(
+                        {
+                            "action_id": "mandate.amend",
+                            "mode": "co_pilot",
+                            "impact_class": "scope",
+                            "notice": (
+                                f"Mandate amendment {proposal['amendment_id']} "
+                                f"proposed: add {target}. Approve with: "
+                                f"pentx mandate approve {proposal['amendment_id']}"
+                            ),
+                        }
+                    )
+        except (MandateError, OSError, ValueError) as exc:
+            state.operator_notices.append(
+                {
+                    "action_id": "mandate.amend",
+                    "mode": "error",
+                    "impact_class": "scope",
+                    "notice": f"Mandate amendment proposal failed: {exc}",
+                }
+            )
 
     def _sync_coverage(self, state: MissionState) -> None:
         coverage = (
@@ -1244,7 +1471,14 @@ class MissionController:
             print(f"  [MISSION] existing state is {state.status}: {state.stop_reason}")
             self._write_summary(state)
             return state
+        if state.status in ("awaiting_mandate", "mandate_invalid") and not self.fresh:
+            if not self._ensure_mandate(state):
+                self._write_summary(state)
+                return state
 
+        if not self._ensure_mandate(state):
+            self._write_summary(state)
+            return state
         self._save_state(state)
         if not self._ensure_plan_approval(state):
             self._write_summary(state)

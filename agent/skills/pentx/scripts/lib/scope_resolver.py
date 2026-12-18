@@ -695,6 +695,24 @@ def _policy_excluded(policy: Any) -> List[ScopeRoot]:
     return roots
 
 
+def _mandate_excluded(mandate: Any) -> List[ScopeRoot]:
+    if mandate is None:
+        return []
+    raw = _mandate_value(mandate, "scope_exclusions", [])
+    if isinstance(raw, (str, Mapping)):
+        raw = [raw]
+    roots: List[ScopeRoot] = []
+    for item in raw or []:
+        value = _root_value(item)
+        if value is None or not str(value).strip():
+            continue
+        try:
+            roots.append(ScopeRoot.parse(value, default_mode="active"))
+        except ScopeResolutionError:
+            continue
+    return roots
+
+
 def _snapshot_mandate(mandate: Any) -> Optional[Dict[str, Any]]:
     if mandate is None:
         return None
@@ -846,8 +864,13 @@ class ScopeResolver:
     ) -> "ScopeResolver":
         roots = _roots_from_mandate(mandate, mode)
         policy_excluded = _policy_excluded(policy)
+        mandate_excluded = _mandate_excluded(mandate)
         raw_excluded: List[RootSpec] = []
-        for item in list(excluded or []) + [root.value for root in policy_excluded]:
+        for item in (
+            list(excluded or [])
+            + [root.value for root in policy_excluded]
+            + [root.value for root in mandate_excluded]
+        ):
             raw_excluded.append(item)
         policy_version = (
             _policy_value(policy, "policy_version")
@@ -1006,7 +1029,7 @@ class ScopeResolver:
                 self.epoch,
             )
         roots = _roots_from_mandate(mandate, self._default_mode)
-        excluded = _policy_excluded(policy)
+        excluded = _mandate_excluded(mandate) + _policy_excluded(policy)
         if not excluded:
             excluded = list(self.excluded_roots)
         policy_version = (

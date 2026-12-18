@@ -1,14 +1,14 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-16
+Dernière mise à jour : 2026-12-17
 
 ## Phase courante
 
-**Sprint 1 — Mandat et scope (S1-1 mandat HMAC, S1-2 ledger v2, S1-3 ScopeResolver et S1-4 attestation ephemeral implémentés).**
+**Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés ; S1-1 à S1-4 fusionnés, S1-5 en revue).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
-- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`).
-- Branche tâche en cours : `feat/s1-ephemeral-attestation` (S1-4).
+- Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`).
+- Branche tâche en cours : `feat/s1-gate-cli-integration` (S1-5).
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
   avec DNS pinning, ledger d'approbations fail-closed (TTL, usage unique,
@@ -43,14 +43,21 @@ Dernière mise à jour : 2026-12-16
   résultat `Auto-Approved-Ephemeral` journalisé dans la décision de scope),
   façade `scope_context.py` compatible, intégration `run_context.py` et
   `risk_gate.py` (dont autorisation contextuelle et propagation des labels) ;
-  aucune intégration
-  complète du mandat au gate ou à la CLI de mission et aucune fonction
-  d'autonomie activée.
+  S1-5 : mandat vérifié à chaque décision du gate et propagé à la mission et à
+  la CLI, absence explicite `--gate-absent`/`GateAbsent` auditée, suppression
+  des contournements legacy, CLI `mandate create --interactive|--answers-file`,
+  `status`, `amendments`, `history`, `approve`/`reject` et propositions
+  d'extension/tier/budget/exclusion, questionnaire interactif 4 phases avec
+  fiche récapitulative, amendements dynamiques re-signés avec nouveau nonce et
+  historique signé (Co-Pilot avec approbation opérateur ; Auto-Pilot limité aux
+  extensions in-root, tiers 0–3 et budgets +20 %), propositions automatiques
+  depuis les découvertes de mission et notices opérateur.
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
-  désormais `lib/mandate.py`, `lib/scope_resolver.py` et
-  `lib/ephemeral_attestation.py`.
+  `lib/mandate.py`, `lib/scope_resolver.py`,
+  `lib/ephemeral_attestation.py`, `lib/mandate_evolution.py` et
+  `lib/mandate_wizard.py`.
 
 ## Décisions prises
 
@@ -73,12 +80,18 @@ Dernière mise à jour : 2026-12-16
 
 ## Blocages
 
-- Aucun blocage technique.
+- Aucun blocage technique. Limite locale Termux : `ruff` absent de
+  l'environnement ; `mypy` fonctionne avec `--no-native-parser` (l'extension
+  native plante sous Python 3.14). La CI reste la référence pour ruff/mypy
+  standard.
 
 ## Prochaines actions
 
-1. Finaliser la revue et la CI de S1-4 (attestation ephemeral deux signaux) puis fusionner dans `feat/s1-scope-mandate`.
-2. Intégrer mandat, scope, ledger et budget au gate et à la CLI de mission en S1-5, puis revue de sécurité de fin de sprint.
+1. Ouvrir la PR S1-5, vérifier la CI multi-Python (`unittest`, lint, mypy,
+   bandit, coverage) puis fusionner dans `feat/s1-scope-mandate`.
+2. Revue de sécurité de fin de Sprint 1 et fusion de S1 dans
+   `feat/pentx-autonomy` avant de démarrer S2 (budget de risque et bruit
+   adaptatif).
 
 ## Journal
 
@@ -135,3 +148,6 @@ Dernière mise à jour : 2026-12-16
 | 2026-12-16 | S1-3 : PR #23 fusionnée dans `feat/s1-scope-mandate` (`1c520ca`) ; branche `feat/s1-scope-resolver` supprimée ; création de `feat/s1-ephemeral-attestation` |
 | 2026-12-16 | S1-4 : `ephemeral_attestation.py` (deux signaux Tier 3 : racine `ephemeral: true` + label machine/TXT DNS/header HTTP lié au nonce et au TTL, expiration mandat/TTL, anti-rejeu de preuve, `Auto-Approved-Ephemeral`), intégration `scope_resolver.py`/`scope_context.py`/`risk_gate.py` |
 | 2026-12-16 | S1-4 : 436 tests verts, ephemeral_attestation 97,7 %, scope_resolver 92,5 %, scope_context 98,8 %, safety 92,2 %, coverage 86,9 %, mypy 37 fichiers, bandit HIGH OK, compileall/benchmark planner/CLI skill-packs OK, revue en cours |
+| 2026-12-17 | S1-4 : PR #24 fusionnée dans `feat/s1-scope-mandate` (`4c49daf`) ; branche `feat/s1-gate-cli-integration` créée pour S1-5 |
+| 2026-12-17 | S1-5 : `mandate_evolution.py` (5 types d'amendements, auto-approbation bornée, re-signature nonce, historique signé, store `0600`), `mandate_wizard.py` (questionnaire 4 phases, fiche, `--answers-file`), gate/CLI/mission branchés, `--gate-absent` explicite, `pentx mandate create/status/amendments/history/approve/reject/propose-*` |
+| 2026-12-17 | S1-5 : 473 tests verts, coverage 86,3 %, modules S1-5 evolution 92,4 %/wizard 95,0 %, safety 90,9 % avec ces modules, compileall/benchmark planner/CLI skill-packs/bandit HIGH/mypy `--no-native-parser` (39 fichiers) OK ; `ruff` non installé localement, à valider en CI |

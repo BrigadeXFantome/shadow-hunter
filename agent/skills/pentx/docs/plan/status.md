@@ -10,7 +10,7 @@ Dernière mise à jour : 2026-12-18
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
-- Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, revue en cours.
+- Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) ouverte.
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -175,4 +175,4 @@ Dernière mise à jour : 2026-12-18
 | 2026-12-18 | S2-1 : 526 tests verts, coverage 86,7 %, safety modules 91,3 % (risk_budget 93,1 %), mypy 40 fichiers, bandit HIGH, coverage ciblée 90 % ; `ruff` à valider en CI |
 | 2026-12-18 | S2-1 : PR #27 fusionnée dans `feat/pentx-autonomy` (`1213284`) ; branche `feat/s2-baseline-calibration` créée pour S2-2 |
 | 2026-12-18 | S2-2 : `baseline_calibration.py` (sondes `GET`/`HEAD`, plafond 300 s configurable, bas débit, timeout borné, annulation, fallback 1 req/s concurrence 1), politique `gate_policy.json`, `RiskGate.apply_calibration` fail-closed avec cache/epoch/audit, exécution mission avant actions actives, persistance et rapport, fallback par défaut sans calibrateur |
-| 2026-12-18 | S2-2 : 559 tests verts, coverage 87,1 %, safety modules 91,4 % (baseline_calibration 92,7 %), mypy 41 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK ; `ruff` à valider en CI |
+| 2026-12-18 | S2-2 : 559 tests verts, coverage 87,1 %, safety modules 91,4 % (baseline_calibration 92,7 %), mypy 41 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK ; `ruff` à valider en CI | ; PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) ouverte vers `feat/pentx-autonomy` |

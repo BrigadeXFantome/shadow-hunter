@@ -128,3 +128,23 @@ progressive and require a stable window.
   expose the calibration outcome. Because no calibrator is supplied by default,
   active missions fail closed to one request/second and concurrency one rather
   than running uncalibrated.
+
+## Implementation (S2-3)
+
+- Module: `scripts/lib/detection_score.py` — `DetectionPolicy`,
+  `DetectionSignal`, `DetectionScore`, `DetectionUpdate`, and typed errors.
+  Policy version `1.0` defines bounded weights for `rate_limit_429`,
+  `forbidden_403`, `unavailable_503`, `waf_challenge`, `latency_shift`,
+  `connection_reset`, latency threshold `5000 ms`, decay `0.05` per success,
+  five stable successes, and recovery threshold `0.2`.
+- Scoring: active resistance signals add their weights and clip the score to
+  `[0, 1]`; resistance reduces the adaptive factor immediately, while success
+  decays the score and only a stable window at or below the recovery threshold
+  allows progressive step-up. Invalid policies/signals fail closed.
+- Gate/executor: `RiskGate.record_feedback()` persists the score, records
+  policy version/signals/detection payloads, and keeps the legacy reduction
+  codes compatible. `ResistanceSignal` and `ActionExecutor` recognize transport
+  resets, WAF/challenge, latency, and status signals, including the observed
+  resistance when a retry eventually succeeds. Mission observations expose the
+  detection metadata and an AssetGraph-ready draft `budget_signal`; S4a remains
+  responsible for durable graph-event hashing and envelope publication.

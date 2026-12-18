@@ -52,6 +52,7 @@ class ActionResult:
     impact_class: str = ""
     resistance: Optional[Dict[str, Any]] = None
     directive: Optional[Dict[str, Any]] = None
+    detection: Optional[Dict[str, Any]] = None
     journal_error: bool = False
 
     @property
@@ -73,6 +74,7 @@ class ActionResult:
             "impact_class": self.impact_class,
             "resistance": self.resistance,
             "directive": self.directive,
+            "detection": self.detection,
             "journal_error": self.journal_error,
         }
         decision = getattr(self.decision, "to_dict", None)
@@ -586,15 +588,22 @@ class ActionExecutor:
         if status == "adapted":
             reason = "resistance handled with a reduced profile"
 
+        detection = None
         if self.gate is not None and auth.decision is not None:
+            observed = last_detected or signal
             feedback = ExecutionFeedback(
                 success=error is None,
                 latency_ms=duration_ms,
-                status_code=signal.status_codes[-1] if signal.status_codes else None,
-                waf_detected=signal.waf_detected,
-                error=error,
+                status_code=(
+                    observed.status_codes[-1]
+                    if observed.status_codes
+                    else None
+                ),
+                waf_detected=observed.waf_detected,
+                connection_reset=observed.connection_reset,
+                error=error or observed.error,
             )
-            self.gate.record_feedback(auth.decision, feedback)
+            detection = self.gate.record_feedback(auth.decision, feedback)
 
         result = ActionResult(
             action_id=spec.action_id,
@@ -619,6 +628,7 @@ class ActionExecutor:
                 if current is not None and hasattr(current, "to_dict")
                 else None
             ),
+            detection=detection,
         )
         failure = self._journal_finish(
             spec,

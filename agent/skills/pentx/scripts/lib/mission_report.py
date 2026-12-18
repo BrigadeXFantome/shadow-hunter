@@ -269,9 +269,20 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
         for item in resistance:
             signal = item.get("signal", {}) or {}
             notes = "; ".join(signal.get("notes", []) or [])
+            detection = item.get("detection", {}) or {}
+            suffix = ""
+            if detection:
+                suffix = (
+                    f" score={detection.get('detection_score', 0)}"
+                    f" policy={detection.get('detection_policy_version', '')}"
+                )
+                signals = detection.get("detection_signals", []) or []
+                if signals:
+                    suffix += " signals=" + ",".join(str(x) for x in signals)
             lines.append(
                 f"- `{item.get('action_id', '')}` status=`{item.get('status', '')}` "
                 f"attempts={item.get('attempts', 1)}: {notes or 'signal detected'}"
+                f"{suffix}"
             )
     else:
         lines.append("- none")

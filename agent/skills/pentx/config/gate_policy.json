@@ -136,5 +136,20 @@
     "phase4.sqlmap_dump": "DATA_ACCESS",
     "phase4.default_creds": "CRED_BRUTE",
     "phase4.banner": "PROBE"
+  },
+  "detection_score": {
+    "version": "1.0",
+    "weights": {
+      "rate_limit_429": 0.5,
+      "forbidden_403": 0.3,
+      "unavailable_503": 0.45,
+      "waf_challenge": 0.5,
+      "latency_shift": 0.25,
+      "connection_reset": 0.2
+    },
+    "latency_threshold_ms": 5000,
+    "decay_per_success": 0.05,
+    "stability_successes": 5,
+    "recovery_score_threshold": 0.2
   }
 }

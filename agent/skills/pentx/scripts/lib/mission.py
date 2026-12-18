@@ -1293,14 +1293,33 @@ class MissionController:
         if result.status == "error":
             state.error = result.error
         if result.resistance:
-            state.resistance_observations.append(
-                {
-                    "action_id": result.action_id,
-                    "status": result.status,
-                    "attempts": result.attempts,
-                    "signal": result.resistance,
+            observation = {
+                "action_id": result.action_id,
+                "status": result.status,
+                "attempts": result.attempts,
+                "signal": result.resistance,
+            }
+            detection = getattr(result, "detection", None)
+            if detection:
+                observation["detection"] = detection
+                observation["graph_signal"] = {
+                    "type": "budget_signal",
+                    "payload": {
+                        "action": detection.get("action", ""),
+                        "target": state.target,
+                        "mission_id": state.mission_id,
+                        "schema_version": (detection.get("detection") or {}).get(
+                            "schema_version", 1
+                        ),
+                        "policy_version": detection.get(
+                            "detection_policy_version", ""
+                        ),
+                        "detection_score": detection.get("detection_score"),
+                        "signals": detection.get("detection_signals", []),
+                        "resistance": bool(detection.get("applied")),
+                    },
                 }
-            )
+            state.resistance_observations.append(observation)
         if result.directive:
             state.adaptive_profile[result.action_id] = result.directive
         notice = getattr(result.decision, "operator_notice", None)

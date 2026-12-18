@@ -31,6 +31,11 @@ from baseline_calibration import (
     FALLBACK_RATE_LIMIT,
     calibration_result_from_value,
 )
+from detection_score import (
+    DetectionPolicy,
+    DetectionScore,
+    DetectionSignal,
+)
 from approvals import (
     ApprovalBindingError,
     ApprovalChannel,
@@ -234,6 +239,7 @@ class GatePolicy:
     autonomous: Mapping[str, Any]
     version: str = "0.1.0"
     calibration: CalibrationPolicy = field(default_factory=CalibrationPolicy)
+    detection_score: DetectionPolicy = field(default_factory=DetectionPolicy)
 
     def ceiling_for(self, action: str) -> float:
         return float(self.ceilings.get(str(action).upper(), self.default_ceiling))
@@ -274,6 +280,8 @@ def _validate_gate_policy(raw: Dict[str, Any]) -> None:
         raise ValueError("profiles must be a non-empty list")
     if "calibration" in raw:
         CalibrationPolicy.from_mapping(raw["calibration"])
+    if "detection_score" in raw:
+        DetectionPolicy.from_mapping(raw["detection_score"])
 
 
 def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
@@ -293,6 +301,15 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
         for key, value in (raw.get("policy_ceiling", {}).get("per_action", {}) or {}).items()
     }
     default_ceiling = float(raw.get("policy_ceiling", {}).get("default", 10.0))
+    detection_raw = raw.get("detection_score")
+    if detection_raw is None:
+        autonomous = raw.get("autonomous", {}) or {}
+        detection_raw = {
+            "latency_threshold_ms": autonomous.get(
+                "latency_threshold_ms", 5000
+            ),
+            "stability_successes": autonomous.get("successes_before_up", 5),
+        }
     return GatePolicy(
         hard_deny_actions=frozenset(str(item).upper() for item in raw["hard_deny_actions"]),
         safe_mode_allowlist=frozenset(str(item).upper() for item in raw["safe_mode_allowlist"]),
@@ -304,6 +321,7 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
         autonomous=dict(raw.get("autonomous", {})),
         version=str(raw.get("version", "0.1.0") or "0.1.0"),
         calibration=CalibrationPolicy.from_mapping(raw.get("calibration")),
+        detection_score=DetectionPolicy.from_mapping(detection_raw),
     )
 
 
@@ -381,6 +399,7 @@ class ExecutionFeedback:
     latency_ms: Optional[float] = None
     status_code: Optional[int] = None
     waf_detected: bool = False
+    connection_reset: bool = False
     error: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -389,6 +408,7 @@ class ExecutionFeedback:
             "latency_ms": self.latency_ms,
             "status_code": self.status_code,
             "waf_detected": bool(self.waf_detected),
+            "connection_reset": bool(self.connection_reset),
             "error": self.error,
         }
 
@@ -1992,6 +2012,21 @@ class RiskGate:
             authorization_id=explicit.authorization_id or mandate.authorization_id,
         )
 
+    def detection_status(self) -> Dict[str, Any]:
+        policy = self.policy.detection_score
+        return {
+            "schema_version": 1,
+            "score": round(float(self._detection_score), 4),
+            "policy_version": policy.version,
+            "weights": {
+                key: float(value) for key, value in policy.weights.items()
+            },
+            "latency_threshold_ms": policy.latency_threshold_ms,
+            "decay_per_success": policy.decay_per_success,
+            "stability_successes": policy.stability_successes,
+            "recovery_score_threshold": policy.recovery_score_threshold,
+        }
+
     def _context_fingerprint(self) -> str:
         provided = getattr(self, "scope_context", None)
         to_dict = getattr(provided, "to_dict", None)
@@ -2014,6 +2049,16 @@ class RiskGate:
                 "scope_context": provided,
                 "adaptive_factors": getattr(self, "_adaptive_factors", {}),
                 "successes": getattr(self, "_successes", {}),
+                "detection_score": round(
+                    float(getattr(self, "_detection_score", 0.0)), 4
+                ),
+                "detection_policy_version": str(
+                    getattr(
+                        getattr(self, "policy", None),
+                        "detection_score",
+                        DetectionPolicy(),
+                    ).version
+                ),
                 "mandate": self._mandate_fingerprint(),
                 "calibration": self.calibration_status(),
             }
@@ -4597,11 +4642,26 @@ class RiskGate:
                 if "Integrity-Error" not in integrity_error:
                     integrity_error = f"Integrity-Error: {integrity_error}"
         factor = self._adaptive_factors.get(action, 1.0)
-        success_count = self._successes.get(action, 0)
         reduction_codes = set(int(code) for code in config.get("reduction_status_codes", []))
         latency_threshold = float(config.get("latency_threshold_ms", 5000))
+        detector = DetectionScore(
+            self.policy.detection_score,
+            score=float(self._detection_score),
+            stable_successes=int(self._successes.get(action, 0) or 0),
+        )
+        update = detector.observe(
+            DetectionSignal(
+                success=bool(feedback.success),
+                status_code=feedback.status_code,
+                waf_challenge=bool(feedback.waf_detected),
+                latency_ms=feedback.latency_ms,
+                connection_reset=bool(getattr(feedback, "connection_reset", False)),
+                error=feedback.error,
+            )
+        )
         reduction = (
-            (feedback.status_code is not None and int(feedback.status_code) in reduction_codes)
+            update.resistance
+            or (feedback.status_code is not None and int(feedback.status_code) in reduction_codes)
             or feedback.waf_detected
             or (
                 feedback.latency_ms is not None
@@ -4609,25 +4669,30 @@ class RiskGate:
             )
             or (feedback.success is False and feedback.error is not None)
         )
+        rate_increased = False
+        if update.resistance:
+            self._detection_score = float(update.score)
+        elif reduction:
+            self._detection_score = min(1.0, float(update.score) + 0.1)
+        else:
+            self._detection_score = float(update.score)
         if reduction:
             step_down = float(config.get("step_down", 0.5))
             factor = max(float(config.get("min_factor", 0.25)), factor * step_down)
             self._successes[action] = 0
-            if feedback.status_code in (403, 429, 503) or feedback.waf_detected:
-                self._detection_score = max(float(self._detection_score), 0.8)
-            else:
-                self._detection_score = min(
-                    1.0, float(self._detection_score) + 0.1
-                )
         elif feedback.success:
-            success_count += 1
-            self._successes[action] = success_count
-            self._detection_score = max(
-                0.0, float(self._detection_score) - 0.05
-            )
-            if success_count >= int(config.get("successes_before_up", 5)):
-                factor = min(1.0, factor + float(config.get("step_up", 0.25)))
+            if update.can_increase_rate:
+                new_factor = min(
+                    1.0, factor + float(config.get("step_up", 0.25))
+                )
+                rate_increased = new_factor > factor
+                factor = new_factor
+                detector.acknowledge_increase()
                 self._successes[action] = 0
+            else:
+                self._successes[action] = detector.stable_successes
+        else:
+            self._successes[action] = 0
         if self.mandate is not None and not integrity_error:
             try:
                 budget = self._get_risk_budget()
@@ -4668,11 +4733,22 @@ class RiskGate:
         self._last_scope_decision = None
         self._last_policy_fingerprint = self._policy_fingerprint()
         self._last_context_fingerprint = self._context_fingerprint()
+        detection = update.to_dict()
+        detection["score"] = round(float(self._detection_score), 4)
+        detection["stable_successes"] = int(detector.stable_successes)
+        detection["rate_increased"] = rate_increased
         result = {
             "applied": reduction,
             "factor": self._adaptive_factors[action],
             "action": action,
             "detection_score": round(float(self._detection_score), 4),
+            "previous_detection_score": round(
+                float(update.previous_score), 4
+            ),
+            "detection_signals": list(update.signals),
+            "detection_policy_version": detector.policy.version,
+            "detection": detection,
+            "rate_increased": rate_increased,
             "feedback": feedback.to_dict(),
             "integrity_error": integrity_error,
         }

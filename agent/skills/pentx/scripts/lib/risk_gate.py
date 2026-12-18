@@ -25,6 +25,12 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from baseline_calibration import (
+    CalibrationPolicy,
+    FALLBACK_CONCURRENCY,
+    FALLBACK_RATE_LIMIT,
+    calibration_result_from_value,
+)
 from approvals import (
     ApprovalBindingError,
     ApprovalChannel,
@@ -227,6 +233,7 @@ class GatePolicy:
     approval: Mapping[str, Any]
     autonomous: Mapping[str, Any]
     version: str = "0.1.0"
+    calibration: CalibrationPolicy = field(default_factory=CalibrationPolicy)
 
     def ceiling_for(self, action: str) -> float:
         return float(self.ceilings.get(str(action).upper(), self.default_ceiling))
@@ -265,6 +272,8 @@ def _validate_gate_policy(raw: Dict[str, Any]) -> None:
             raise ValueError(f"{key} must be a list")
     if not isinstance(raw["profiles"], list) or not raw["profiles"]:
         raise ValueError("profiles must be a non-empty list")
+    if "calibration" in raw:
+        CalibrationPolicy.from_mapping(raw["calibration"])
 
 
 def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
@@ -294,6 +303,7 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
         approval=dict(raw.get("approval", {})),
         autonomous=dict(raw.get("autonomous", {})),
         version=str(raw.get("version", "0.1.0") or "0.1.0"),
+        calibration=CalibrationPolicy.from_mapping(raw.get("calibration")),
     )
 
 
@@ -949,6 +959,11 @@ class RiskGate:
         self._evaluation_budget_detection: Optional[float] = None
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision: Optional[ScopeDecision] = None
+        self._calibration_state = "uncalibrated"
+        self._calibration_fallback = False
+        self._calibration_reason = ""
+        self._calibration_rate_limit: Optional[float] = None
+        self._calibration_concurrency: Optional[int] = None
         self._validate_policy_consistency()
         self._init_mandate(
             mandate=mandate,
@@ -2000,8 +2015,59 @@ class RiskGate:
                 "adaptive_factors": getattr(self, "_adaptive_factors", {}),
                 "successes": getattr(self, "_successes", {}),
                 "mandate": self._mandate_fingerprint(),
+                "calibration": self.calibration_status(),
             }
         )
+
+    def calibration_status(self) -> Dict[str, Any]:
+        return {
+            "state": str(getattr(self, "_calibration_state", "uncalibrated")),
+            "fallback": bool(getattr(self, "_calibration_fallback", False)),
+            "reason": str(getattr(self, "_calibration_reason", "")),
+            "rate_limit": getattr(self, "_calibration_rate_limit", None),
+            "concurrency": getattr(self, "_calibration_concurrency", None),
+            "fallback_rate_limit": FALLBACK_RATE_LIMIT,
+            "fallback_concurrency": FALLBACK_CONCURRENCY,
+        }
+
+    def apply_calibration(self, result: Any) -> Dict[str, Any]:
+        """Apply calibration outcome; missing or failed data forces 1 req/s, concurrency 1."""
+
+        parsed = None
+        try:
+            parsed = calibration_result_from_value(result)
+        except Exception:
+            parsed = None
+        if parsed is not None and parsed.completed:
+            state = "completed"
+            fallback = False
+            reason = ""
+            rate_limit: Optional[float] = None
+            concurrency: Optional[int] = None
+        else:
+            fallback = True
+            if parsed is not None:
+                state = parsed.state
+                reason = parsed.reason or (
+                    "cancelled" if parsed.cancelled else "calibration_failed"
+                )
+            else:
+                state = "failed"
+                reason = "invalid_calibration_result"
+            rate_limit = FALLBACK_RATE_LIMIT
+            concurrency = FALLBACK_CONCURRENCY
+        self._calibration_state = state
+        self._calibration_fallback = fallback
+        self._calibration_reason = reason
+        self._calibration_rate_limit = rate_limit
+        self._calibration_concurrency = concurrency
+        self.invalidate_cache("calibration_changed", bump_epoch=True)
+        self._last_policy_fingerprint = self._policy_fingerprint()
+        self._last_context_fingerprint = self._context_fingerprint()
+        self._evaluation_cache_key = ""
+        status = self.calibration_status()
+        self.audit.append({"type": "calibration", **status})
+        return status
 
     def _sync_cache_epoch(
         self,
@@ -2520,18 +2586,32 @@ class RiskGate:
             concurrency_limit = int(self.mandate.budget.get("concurrency", 0))
             if concurrency_limit > 0:
                 concurrency = min(concurrency, concurrency_limit)
+        rate_limit = max(0.1, round(float(raw["rate_limit"]) * factor, 2))
+        notes: List[str] = []
+        if self._calibration_fallback:
+            concurrency = min(
+                concurrency,
+                int(self._calibration_concurrency or FALLBACK_CONCURRENCY),
+            )
+            rate_limit = min(
+                rate_limit,
+                float(self._calibration_rate_limit or FALLBACK_RATE_LIMIT),
+            )
+            notes.append(
+                "calibration fallback: 1 request/second, concurrency 1"
+            )
         return ExecutionProfile(
             level=level,
             tier=str(raw["tier"]),
             concurrency=concurrency,
-            rate_limit=max(0.1, round(float(raw["rate_limit"]) * factor, 2)),
+            rate_limit=rate_limit,
             timeout=int(raw["timeout"]),
             payload_depth=str(raw["payload_depth"]),
             validation_level=str(raw["validation_level"]),
             reporting_level=str(raw["reporting_level"]),
             dry_run=bool(raw.get("dry_run", False)),
             autonomous_factor=factor,
-            notes=[],
+            notes=notes,
         )
 
     def _directive_for(

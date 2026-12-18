@@ -87,3 +87,44 @@ progressive and require a stable window.
 - Mandate budget fields remain `requests`, `concurrency`, and
   `detection_score_max`; destructive potential defaults from
   `BudgetLimits.from_mandate` unless explicitly overridden.
+
+## Implementation (S2-2)
+
+- Module: `scripts/lib/baseline_calibration.py` — `CalibrationPolicy`,
+  `CalibrationProbe`, `CalibrationSample`, `CalibrationResult`, `BaselineCalibrator`,
+  and typed `CalibrationError` subclasses.
+- Policy: `gate_policy.json` carries `calibration.max_duration_seconds` (default
+  `300.0`), `calibration.rate_limit` (`0 < rate <= 1.0`, default `1.0`), and
+  `calibration.request_timeout_seconds` (default `10.0`). The mandate budget
+  schema stays limited to its three existing fields; the calibration policy is
+  deliberately configured through the gate policy.
+- Probes: only `GET` and `HEAD` are accepted; forbidden methods fail before any
+  transport call. HTTP/HTTPS URLs require a host, reject credentials, control
+  characters, and invalid ports. Targets without a scheme default to `http://`.
+- Execution: `BaselineCalibrator` runs probes serially at a maximum of one
+  request per second, enforces the duration cap by default at five minutes,
+  clamps each request timeout to the remaining cap, supports cancellation
+  before, during waits, and after transport calls, and fails fast on transport,
+  clock, or sleep errors. The transport is injected (`transport(probe, *,
+  timeout=...)`); no network client is embedded in the module.
+- Results: `CalibrationResult` is versioned (`schema_version: 1`) and strict on
+  deserialization. Completed results carry no active caps and no fallback flags;
+  failure/cancellation results always carry `fallback=True`, `rate_limit=1.0`,
+  and `concurrency=1`. Samples and error reasons redact URL credentials, query
+  strings, fragments, and sensitive exception details.
+- Gate: `RiskGate.apply_calibration()` accepts a `CalibrationResult` or strict
+  mapping; absent, malformed, failed, or cancelled data forces the deterministic
+  fallback. Success clears fallback caps. Every application invalidates the
+  evaluation cache, bumps the epoch, fingerprints the calibration state, and
+  writes a `calibration` audit event. `_profile_for()` caps concurrency and rate
+  at the fallback and records `calibration fallback: 1 request/second,
+  concurrency 1`.
+- Mission: `MissionController._run_calibration()` runs after plan/action
+  approvals and before the `running` state. Stored calibration is validated and
+  reused across resumes; an optional `calibrator` is injected by callers. A
+  missing calibrator, invalid stored result, exception, or fallback result is
+  persisted as a deterministic fallback with an operator-visible notice.
+  `mission/state.json`, `mission/execution.json`, and `mission/summary.md`
+  expose the calibration outcome. Because no calibrator is supplied by default,
+  active missions fail closed to one request/second and concurrency one rather
+  than running uncalibrated.

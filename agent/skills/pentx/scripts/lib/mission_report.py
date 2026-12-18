@@ -95,6 +95,31 @@ def _profile_rows(state: Any) -> List[str]:
     return rows
 
 
+def _calibration_rows(state: Any) -> List[str]:
+    calibration = getattr(state, "calibration", {}) or {}
+    if not calibration:
+        return ["Baseline calibration was not run for this mission."]
+    rate_limit = calibration.get("rate_limit")
+    concurrency = calibration.get("concurrency")
+    samples = calibration.get("sample_count", len(calibration.get("samples", []) or []))
+    reason = " ".join(str(calibration.get("reason", "") or "").split())
+    reason = reason.replace("|", "\\|") or "(none)"
+    rows = [
+        "| Field | Value |",
+        "|---|---|",
+        f"| State | `{calibration.get('state', '')}` |",
+        f"| Fallback | `{bool(calibration.get('fallback', False))}` |",
+        f"| Reason | {reason} |",
+        f"| Samples | {samples} |",
+        f"| Elapsed | {calibration.get('elapsed_seconds', 0)} / "
+        f"{calibration.get('max_duration_seconds', '')} s |",
+        f"| Enforced rate limit | {rate_limit if rate_limit is not None else '(policy profile)'} |",
+        "| Enforced concurrency | "
+        f"{concurrency if concurrency is not None else '(policy profile)'} |",
+    ]
+    return rows
+
+
 def _coverage_rows(state: Any) -> List[str]:
     coverage = getattr(state, "coverage", {}) or {}
     entries = coverage.get("entries", []) or []
@@ -188,6 +213,8 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
     lines.extend(_session_rows(state))
     lines.extend(["", "## Target Profile", ""])
     lines.extend(_profile_rows(state))
+    lines.extend(["", "## Baseline Calibration", ""])
+    lines.extend(_calibration_rows(state))
     lines.extend(["", "## Coverage Matrix", ""])
     lines.extend(_coverage_rows(state))
     lines.extend(["", "## Human Authorization", ""])

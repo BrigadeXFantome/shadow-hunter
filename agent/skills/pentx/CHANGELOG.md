@@ -20,6 +20,11 @@ All notable changes to the Pentx skill are documented here. The format follows
   `GET`/`HEAD`-only probes, configurable five-minute default cap, serial
   low-rate scheduling, timeout clamping, cancellation, strict versioned result
   validation, and deterministic one-request-per-second/concurrency-one fallback.
+- S2-3 `DetectionScore` (`scripts/lib/detection_score.py`): versioned signal
+  weights for 429/403/503, WAF/challenge, latency, and connection resets,
+  normalized `[0, 1]` scoring, immediate adaptive rate reduction, progressive
+  recovery only after a stable success window, and AssetGraph-ready
+  `budget_signal` draft payloads.
 
 ### Changed
 
@@ -34,7 +39,11 @@ All notable changes to the Pentx skill are documented here. The format follows
   `config/gate_policy.json`; `RiskGate.apply_calibration()` caps profiles
   fail-closed and invalidates cache/epoch with audit, while missions run and
   persist calibration before active actions and include it in the mission
-  summary.
+  summary. Detection feedback persists the versioned score, records signals
+  and policy metadata in audit/result payloads, recognizes reset observations
+  in executor resistance, and exposes mission resistance metadata with a draft
+  AssetGraph `budget_signal`; `config/gate_policy.json` configures the
+  `detection_score` policy.
 
 ### Security
 

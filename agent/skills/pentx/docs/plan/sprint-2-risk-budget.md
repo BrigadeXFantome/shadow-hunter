@@ -1,6 +1,6 @@
 # Sprint 2 — Budget de risque et bruit adaptatif
 
-**Branche :** `feat/s2-risk-budget` depuis `feat/pentx-autonomy`
+**Branche :** `feat/s2-detection-score` depuis `feat/pentx-autonomy`
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 

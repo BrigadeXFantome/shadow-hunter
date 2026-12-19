@@ -472,7 +472,7 @@ class WindowStoreTests(DestructiveWindowFixture):
 
         fresh = WindowStore(self.root / "fresh.jsonl", clock=lambda: NOW)
         window2 = self.issue(store=fresh)
-        os.chmod(fresh.path, 0o644)
+        os.chmod(fresh.path, stat.S_IMODE(fresh.path.stat().st_mode) | stat.S_IRGRP)
         result = self.verify(window2, store=fresh)
         self.assertFalse(result.verified)
         self.assertEqual(result.reason_code, "window_integrity_error")
@@ -987,7 +987,7 @@ class WindowValidationCoverageTests(DestructiveWindowFixture):
             compute_window_signature(raw, key_path=missing)
         bad_mode = self.root / "badmode.key"
         bad_mode.write_text(FIXTURE_KEY, encoding="utf-8")
-        os.chmod(bad_mode, 0o644)
+        os.chmod(bad_mode, stat.S_IMODE(bad_mode.stat().st_mode) | stat.S_IRGRP)
         with self.assertRaises(WindowKeyUnavailable):
             compute_window_signature(raw, key=bad_mode)
         with self.assertRaises(WindowKeyUnavailable):
@@ -1396,7 +1396,7 @@ class WindowStoreCoverageTests(DestructiveWindowFixture):
 
         perm_store = WindowStore(self.root / "permstore.jsonl")
         perm_store.issue(self.issue(store=None))
-        os.chmod(perm_store.path, 0o644)
+        os.chmod(perm_store.path, stat.S_IMODE(perm_store.path.stat().st_mode) | stat.S_IRGRP)
         with self.assertRaises(WindowIntegrityError):
             perm_store.issue(self.issue(store=None, window_id="win_second"))
         os.chmod(perm_store.path, 0o600)

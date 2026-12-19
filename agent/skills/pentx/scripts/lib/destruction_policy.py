@@ -381,7 +381,13 @@ def _strict_object_pairs(pairs: Any) -> Dict[str, Any]:
 
 
 def _load_path(path: Path) -> DestructionPolicy:
-    if not path.exists():
+    try:
+        exists = path.exists()
+    except OSError as exc:
+        raise DestructionPolicyLoadError(
+            f"cannot inspect destruction policy {path}: {exc}"
+        ) from exc
+    if not exists:
         raise FileNotFoundError(f"destruction policy not found: {path}")
     try:
         text = path.read_text(encoding="utf-8")
@@ -424,13 +430,15 @@ def load_destruction_policy(
 
     explicit = path is not None
     resolved = _resolve_policy_path(path)
-    if not resolved.exists():
-        raise FileNotFoundError(f"destruction policy not found: {resolved}")
     if explicit or os.environ.get("PENTX_DESTRUCTION_POLICY"):
         policy = _load_path(resolved)
     else:
         try:
             stat = resolved.stat()
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(
+                f"destruction policy not found: {resolved}"
+            ) from exc
         except OSError as exc:
             raise DestructionPolicyLoadError(
                 f"cannot stat destruction policy {resolved}: {exc}"

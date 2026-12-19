@@ -7,8 +7,8 @@ Dernière mise à jour : 2026-12-19
 **Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés et fusionnés).**
 **Sprint 2 — Budget et bruit adaptatif (S2-1 à S2-5 fusionnés ; clôturé le
 2026-12-19).**
-**Sprint 3 — Destruction et suspension (S3-1 en PR, S3-2 implémenté en
-validation, S3-3 à S3-5 à venir).**
+**Sprint 3 — Destruction et suspension (S3-1 et S3-2 fusionnés ; S3-3 en
+validation ; S3-4 à S3-5 à venir).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
@@ -17,8 +17,9 @@ validation, S3-3 à S3-5 à venir).**
 - Branche S2-3 : `feat/s2-detection-score` depuis `feat/pentx-autonomy`, fusionnée via PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) (`91a5a0f`).
 - Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), fusionnée via PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) (`c902422`).
 - Branche S2-5 : `feat/s2-cost-planner` depuis `feat/pentx-autonomy` (`c902422`), fusionnée via PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) (`105a67c`) ; branche de tâche supprimée.
-- Branche S3 : `feat/s3-destruction` prévue depuis `feat/pentx-autonomy` (`105a67c`) ; plan détaillé dans [`sprint-3-destruction.md`](sprint-3-destruction.md).
-- Branches S3-1/S3-2 : `feat/s3-1-destruction-policy` (S3-1) et `feat/s3-2-signed-windows` (S3-2, issue de S3-1) ; validation et PR en cours.
+- Branche S3 : `feat/s3-destruction` créée depuis `feat/pentx-autonomy` (`105a67c`) ; plan détaillé dans [`sprint-3-destruction.md`](sprint-3-destruction.md).
+- Branches S3-1/S3-2 : `feat/s3-1-destruction-policy` fusionnée via PR [#33](https://github.com/BrigadeXFantome/shadow-hunter/pull/33) (`2753167`) et `feat/s3-2-signed-windows` via PR [#34](https://github.com/BrigadeXFantome/shadow-hunter/pull/34) (`50da719`) dans `feat/s3-destruction` ; correctif CodeQL S3-2 intégré (`765d09a`).
+- Branche S3-3 : `feat/s3-3-destructive-batch` en validation (`destructive_gate.py`, tests dédiés, suspension de branche).
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -109,7 +110,17 @@ validation, S3-3 à S3-5 à venir).**
   sans symlink, consommation atomique unique, refus rejeu/dépassement/
   révocation/corruption, métadonnées d'audit sans signature), intégration
   `RiskGate` avant hard-deny et budget (source `signed_window`, label
-  `Signed-Window`) et CLI `pentx mandate window issue|status|revoke`.
+  `Signed-Window`) et CLI `pentx mandate window issue|status|revoke` ; S3-3 :
+  `scripts/lib/destructive_gate.py` (demande canonique `pentx.destructive-batch.v1`
+  liée au mandat, nonce, politique, thème, cibles et actions, limites
+  d'actions/cibles, refus wildcard/doublon/cible non résolue ou hors scope,
+  thème mixte, compensation manquante et hash altéré, approbation unique
+  `bth_<batch_id>` liée au hash canonique et à l'audit, décisions
+  opérateur, suspension de la seule branche affectée via
+  `BranchCircuitBreaker.suspend()`, vérification individuelle de chaque action
+  par fenêtre signée ou attestation ephemeral à deux signaux, consommation
+  atomique unique, simulation sans consommation ni reprise, et reprise
+  uniquement après autorisation complète).
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 et S2 ne sont pas encore fusionnés dans `main` ; la prochaine porte est S3.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
@@ -117,8 +128,8 @@ validation, S3-3 à S3-5 à venir).**
   `lib/ephemeral_attestation.py`, `lib/mandate_evolution.py`,
   `lib/mandate_wizard.py`, `lib/risk_budget.py`,
   `lib/destruction_policy.py`, `lib/baseline_calibration.py`,
-  `lib/detection_score.py`, `lib/circuit_breaker.py` et
-  `lib/destructive_window.py`.
+  `lib/detection_score.py`, `lib/circuit_breaker.py`,
+  `lib/destructive_window.py` et `lib/destructive_gate.py`.
 
 ## Décisions prises
 
@@ -148,17 +159,13 @@ validation, S3-3 à S3-5 à venir).**
 
 ## Prochaines actions
 
-1. Finaliser la PR S3-1 (`feat/s3-1-destruction-policy` →
-   `feat/s3-destruction`) : profil de destruction autoritaire, migration des
-   actions existantes, refus default-deny, intégration du tier d'autorisation
-   au gate et CI verte.
-2. Finaliser la validation et la PR S3-2 (`feat/s3-2-signed-windows`) :
-   fenêtres signées, stockage atomique, CLI, intégration gate, tests et
-   couverture de sûreté.
-3. Enchaîner S3-3 (batch destructif), S3-4 (compensation vérifiée) et S3-5
-   (suspension/reprise de branche) selon l'ordre détaillé et les critères de
-   la porte S3.
-4. Effectuer la revue sécurité S3, la démo de destruction contrôlée et la PR
+1. Finaliser la validation et la PR S3-3
+   (`feat/s3-3-destructive-batch` → `feat/s3-destruction`) : batch destructif,
+   approbation liée, suspension locale, chemins fenêtre signée et ephemeral,
+   tests et couverture de sûreté.
+2. Enchaîner S3-4 (compensation vérifiée) puis S3-5 (suspension/reprise de
+   branche étendue) selon l'ordre détaillé et les critères de la porte S3.
+3. Effectuer la revue sécurité S3, la démo de destruction contrôlée et la PR
    programme → `main` avec le tag `pentx-autonomy-s3`.
 
 ## Journal
@@ -236,3 +243,5 @@ validation, S3-3 à S3-5 à venir).**
 | 2026-12-19 | S2-5 : PR #31 fusionnée par squash dans `feat/pentx-autonomy` (`105a67c`) ; branche `feat/s2-cost-planner` supprimée ; Sprint 2 clôturé |
 | 2026-12-19 | Sprint 2 : statut, backlog, plan de sprint et documentation opérateur mis à jour ; 619 tests, couverture 87,3 %, safety 91,5 %, planner 89,0 % |
 | 2026-12-19 | Sprint 3 : plan détaillé proposé (`sprint-3-destruction.md`) avec profils de destruction, fenêtres signées, batch, compensation, suspension de branche, ordre des PR, matrice ADR-0004 et porte S3 |
+| 2026-12-19 | S3-1 : PR #33 fusionnée dans `feat/s3-destruction` (`2753167`) ; S3-2 : PR #34 fusionnée (`50da719`), correctif CodeQL intégré (`765d09a`) |
+| 2026-12-19 | S3-3 : `destructive_gate.py`, `BranchCircuitBreaker.suspend()`, tests batch/fenêtre/ephemeral/suspension et couverture de sûreté ajoutée à la CI ; validation en cours |

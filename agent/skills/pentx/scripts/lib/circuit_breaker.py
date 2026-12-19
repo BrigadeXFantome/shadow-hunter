@@ -1170,6 +1170,57 @@ class BranchCircuitBreaker:
             self.last_notice = str(reason or "decision_denied")
             self._persist()
 
+    def suspend(
+        self,
+        reason_code: str = "operator_suspended",
+        reason: str = "",
+        *,
+        action: str = "",
+        now: Any = None,
+        epoch: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Suspend only this branch until an operator decision and re-check."""
+
+        observed = self._now(now)
+        if epoch is not None:
+            self.epoch = int(epoch)
+        code = str(reason_code or "").strip()
+        if not code:
+            raise CircuitBreakerStateError("suspension reason_code must be non-empty")
+        if len(code) > 128:
+            raise CircuitBreakerStateError(
+                "suspension reason_code must be at most 128 characters"
+            )
+        if self.state == CircuitState.STOPPED:
+            raise CircuitBreakerStateError(
+                "branch is stopped; a new mandate or budget reset is required"
+            )
+        previous_state = self.state
+        message = str(reason or "").strip() or (
+            f"branch suspended: {code}; operator decision and a fresh gate "
+            "evaluation are required"
+        )
+        self.state = CircuitState.SUSPENDED
+        self.reason_code = code
+        self.reason = message
+        self.trip_reason_code = code
+        self.opened_at = self.opened_at or _format_time(observed)
+        self.cooldown_until = None
+        self.probe_in_flight = False
+        self.suspension_acknowledged = False
+        self._emit(
+            "branch_suspended",
+            observed,
+            notice=message,
+            extra={
+                "action": str(action or ""),
+                "previous_state": previous_state.value,
+                "suspension_reason": code,
+            },
+        )
+        self._persist()
+        return self.status()
+
     def resume(
         self,
         operator_id: str = "operator",

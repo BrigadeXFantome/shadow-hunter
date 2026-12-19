@@ -1,6 +1,8 @@
 # Sprint 2 — Budget de risque et bruit adaptatif
 
-**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-5 sur `feat/s2-cost-planner`)
+**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-5 sur
+`feat/s2-cost-planner`)
+**Statut :** terminé et fusionné le 2026-12-19
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 
@@ -97,3 +99,19 @@ pause de branche, puis la reprise après cooldown.
   budget, plafond de détection, fallback dégradé sous budget, objets
   `RiskBudget`/`DetectionScore` réels, alternative `halt`, intégration
   mission/trace.
+
+## Clôture (2026-12-19)
+
+- S2-1 à S2-5 sont fusionnés dans `feat/pentx-autonomy`.
+- S2-5 est fusionné via la PR
+  [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) au commit
+  `105a67c`.
+- Validation finale : 619 tests, couverture globale 87,3 %, modules de sûreté
+  91,5 %, planner 89,0 %, mypy 43 fichiers, bandit HIGH, pyflakes, compileall,
+  benchmark planner et CLI skill-packs verts.
+- Les critères d'acceptation sont satisfaits : réservations concurrentes
+  bornées, calibration déterministe, résistance visible et appliquée,
+  suspension à 80 %/arrêt à 100 %, planner explicable avec au moins une
+  alternative et fallback dégradé sans contournement du budget.
+- Aucun blocage reporté ; le Sprint 3 est planifié dans
+  [`sprint-3-destruction.md`](sprint-3-destruction.md).

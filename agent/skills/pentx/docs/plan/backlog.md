@@ -46,7 +46,11 @@ un ID et l'ADR associé.
 | S2-2 | Calibration baseline bornée | ADR-0003 | done |
 | S2-3 | DetectionScore | ADR-0003 | done |
 | S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | done |
-| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | review |
+| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | done |
+
+Sprint 2 terminé et fusionné le 2026-12-19 (S2-5 via PR
+[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31), commit
+`105a67c`).
 
 ## Sprint 3 — Destruction et suspension
 

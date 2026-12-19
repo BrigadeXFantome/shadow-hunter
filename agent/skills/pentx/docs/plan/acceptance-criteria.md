@@ -75,9 +75,22 @@
 
 ### S3
 
-- Tiers, fenêtres, compensation et suspension opérationnels.
-- Tier 3 impossible sans deux signaux/fenêtre.
-- Merge `main` + tag.
+- Profils de destruction autoritaires et versionnés : toute action inconnue est
+  refusée par défaut et le tier d'autorisation ne peut pas être abaissé.
+- Fenêtres signées bornées à cible/thème/action/période/nonce, à usage unique,
+  avec rejeu, corruption et concurrence refusés.
+- Tier 3 impossible sans deux signaux ephemeral ou fenêtre signée valide ;
+  succès ephemeral labellisé `Auto-Approved-Ephemeral`.
+- Tier 2/3 réversible sans plan de compensation refusé ; échec de compensation
+  en `Compensation-Failed`, notifié, journalisé et bloquant pour la branche.
+- `DestructiveBatchRequest` explicite, limité en taille, sans mélange de thèmes
+  ou cibles hors autorisation ; suspension locale de la branche concernée.
+- Les autres branches continuent ; la reprise exige une nouvelle évaluation du
+  gate.
+- Simulation n'invoque aucun outil destructif.
+- Tests de conformité ADR-0004, couverture des nouveaux modules de sûreté ≥ 90 %,
+  revue sécurité et CI verte.
+- Merge `main` + tag `pentx-autonomy-s3`.
 
 ### S5
 

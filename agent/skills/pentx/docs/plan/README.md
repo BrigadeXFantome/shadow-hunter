@@ -9,23 +9,27 @@ ici, en français.
 | Élément | État |
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
-| Branche programme | `feat/pentx-autonomy` ; Phase 0 et S0 intégrés ; S1 développé sur `feat/s1-scope-mandate` |
+| Branche programme | `feat/pentx-autonomy` ; Phase 0, S0, S1 et S2 intégrés ; S3 planifié |
 | Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
-| Sprint 1 — mandat et scope | S1-1 à S1-4 fusionnés dans `feat/s1-scope-mandate` (dont PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) pour l'attestation ephemeral) ; S1-5 implémenté sur `feat/s1-gate-cli-integration`, 473 tests verts, en attente de revue/PR |
-| `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 non fusionné |
-| Runtime actuel | ScopeResolver complet (modes par root `active`/`passive`/`contextual`/`out`, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux (racine `ephemeral: true` du mandat + label machine/TXT DNS/header HTTP lié au nonce et au TTL, label `Auto-Approved-Ephemeral`), mandat signé HMAC-SHA256 vérifié à chaque décision du gate et propagé à la mission/CLI, absence explicite `--gate-absent`/`GateAbsent`, CLI `pentx mandate` complète avec questionnaire interactif, amendements dynamiques re-signés (proposition, décision opérateur ou auto-approbation bornée, historique signé), ledger d'approbations v2 versionné/hash-chaîné avec migration v1 explicite, API loopback authentifiée, preuves content-addressed, refus hard-deny avant autorisation humaine et overrides legacy inopérants |
+| Sprint 1 — mandat et scope | Terminé ; S1-1 à S1-5 fusionnés dans `feat/s1-scope-mandate`, puis dans `feat/pentx-autonomy` |
+| Sprint 2 — budget et bruit adaptatif | Terminé et clôturé le 2026-12-19 ; S2-1 à S2-5 fusionnés, dont S2-5 via PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) (`105a67c`) |
+| Sprint 3 — destruction et suspension | Planifié ; plan détaillé dans [`sprint-3-destruction.md`](sprint-3-destruction.md), branche d'intégration prévue `feat/s3-destruction` |
+| `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 et S2 non fusionnés ; prochaine porte S3 |
+| Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire et amendements signés, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche et planner v1 orienté coût avec alternatives et fallback dégradé |
 
-**Important :** la documentation décrit la cible. S0 et les invariants de
-sûreté S1 sont implémentés sur les branches de sprint, mais `main` reste au
-jalon S0 et les sprints S2 à S5 (budget de risque, destruction, graphe, coût,
-business/UX) restent à livrer.
+**Important :** la documentation décrit la cible. S0, S1 et S2 sont implémentés
+et fusionnés dans `feat/pentx-autonomy`, mais `main` reste au jalon S0. Les
+sprints S3 à S5 (destruction, graphe, coût dynamique, business/UX) restent à
+livrer ; la prochaine porte de fusion vers `main` est S3.
 
 ## Prochaines décisions à prendre
 
-1. Relire et fusionner S1-5 dans `feat/s1-scope-mandate` après CI verte.
-2. Effectuer la revue de sécurité de fin de Sprint 1 puis fusionner S1 dans
-   `feat/pentx-autonomy`.
-3. Démarrer S2 (budget de risque et bruit adaptatif).
+1. Créer `feat/s3-destruction`, puis `feat/s3-1-destruction-policy` : profil de
+   destruction autoritaire et intégration du tier d'autorisation au gate.
+2. Exécuter S3-2 à S3-5 selon l'ordre et la matrice de conformité ADR-0004 du
+   plan détaillé.
+3. Effectuer la revue sécurité S3, la démo contrôlée et la PR programme →
+   `main` avec le tag `pentx-autonomy-s3`.
 
 ## Derniers ADR
 
@@ -78,7 +82,7 @@ business/UX) restent à livrer.
 | Phase 0 | Documentation, ADR, plan, règles de dev | Après revue de la PR docs |
 | S0 | WAL, scope, ledger, API, preuves, hygiène, CI | Oui, tag `pentx-autonomy-s0` |
 | S1 | Mandat signé, scope resolver complet, ledger v2 | Non |
-| S2 | Budget de risque, bruit adaptatif, planner dynamique | Non |
+| S2 | Budget de risque, bruit adaptatif, planner v1 orienté coût | Non |
 | S3 | Tiers de destruction, fenêtres, suspension | Oui, tag `pentx-autonomy-s3` |
 | S4a/S4b | AssetGraph, coût dynamique, alternatives | Non |
 | S5 | Impact business, dashboard, rapport exécutif | Oui, tag `pentx-autonomy-s5` |
@@ -86,7 +90,7 @@ business/UX) restent à livrer.
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
-doctrine cible est fail-closed. Les invariants S0/S1 sont implémentés sur les
-branches de sprint mais `main` n'intègre encore que S0 ; les contrôles de budget
-de risque, destruction et evidence-backed reporting complets (S2-S5) ne doivent
-pas être considérés comme acquis avant leurs sprints respectifs.
+doctrine cible est fail-closed. S0, S1 et S2 sont implémentés sur
+`feat/pentx-autonomy`, mais `main` n'intègre encore que S0. Les contrôles de
+destruction, graphe, coût dynamique et reporting business complets (S3-S5) ne
+doivent pas être considérés comme acquis avant leurs sprints respectifs.

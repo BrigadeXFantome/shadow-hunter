@@ -21,6 +21,11 @@ mitigation testable.
 | R-13 | Mode dégradé contourne une garantie | Critique | Faible | Tests d'invariants en mode dégradé; revue sécurité | Un contrôle de sûreté est sauté en `degraded` |
 | R-14 | Pression pour auto-approuver les batchs destructifs | Élevé | Moyenne | Blast radius explicite; batchs groupés; décisions journalisées; pas d'auto-approbation agent | Taux d'approbation anormalement élevé |
 | R-15 | Dépendance à un service externe pour l'impact business | Moyen | Faible | Local-first; opt-in explicite; aucune donnée cible par défaut | Appel réseau non demandé |
+| R-16 | Rejeu ou réutilisation d'une fenêtre signée sur une autre cible, un autre thème, un autre mandat ou après expiration | Critique | Faible | Signature canonique à séparation de domaine; binding mandat/nonce/policy/cible/thème/action; usage unique hash-chaîné et atomique; tests de rejeu/concurrence | Une même fenêtre autorise deux exécutions ou une cible hors liste |
+| R-17 | Fatigue d'approbation et batch destructif trop large | Élevé | Moyenne | Batch groupé par thème/cibles, taille maximale, blast radius et plan de compensation visibles, aucune auto-approbation agent | Batch hors limite ou approbation sans blast radius |
+| R-18 | Interblocage ou arrêt global après suspension d'une branche | Moyen | Moyenne | État par branche, autres branches indépendantes, reprise opérateur avec nouveau gate, tests multi-branches | Une branche suspendue bloque une branche sans risque |
+| R-19 | Compensation partielle laissant un état modifié | Élevé | Moyenne | Snapshot avant action, vérification post-compensation, statut `Compensation-Failed`, notification et blocage de la branche | Vérification de compensation absente ou non bloquante |
+| R-20 | Outil destructif réel invoqué pendant un test ou une simulation | Critique | Faible | Adaptateurs no-op/fakes uniquement, `dry_run` de bout en bout, aucun payload destructif ajouté en S3, tests d'invariants | Appel d'outil observé en mode simulation ou test |
 
 ## Suivi
 

@@ -82,3 +82,26 @@ no-op adapter. It must never invoke a destructive tool. The result is labeled
 - Batch blast radius and suspension.
 - Compensation success/failure.
 - Simulation never executes.
+
+## Implementation slices (Sprint 3 plan)
+
+- `scripts/lib/destruction_policy.py` owns the versioned action profile
+  (`authorization_tier`, reversibility, blast radius, compensation requirement)
+  and refuses unknown or malformed profiles. This authorization tier remains
+  distinct from the risk engine's dynamic `risk_tier`.
+- `scripts/lib/destructive_window.py` provides canonical, domain-separated
+  HMAC-SHA256 signed windows, a `0600` hash-chained consumption store, atomic
+  single-use consumption, and gate integration before the hard-deny refusal.
+  Existing two-signal ephemeral attestation from S1-4 remains the alternate
+  Tier 3 path.
+- `scripts/lib/destructive_batch.py` groups requests by theme and canonical
+  target set, binds batch/request hashes to approvals and gate decisions, and
+  triggers branch suspension.
+- `scripts/lib/compensation.py` supplies the compensation-plan contract and
+  verified snapshot/execute/verify flow. Failure records
+  `Compensation-Failed`, notifies the operator, and blocks further destructive
+  actions in the branch.
+- `circuit_breaker.py` and `mission.py` are extended with typed suspension
+  reasons and explicit resume semantics rather than a second state machine.
+  The full work breakdown, ordering, test matrix, and exit gate are in
+  [`../plan/sprint-3-destruction.md`](../plan/sprint-3-destruction.md).

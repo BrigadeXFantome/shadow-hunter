@@ -19,24 +19,20 @@
 
 </div>
 
-> **Status: alpha / Sprint 1.** Sprint 0 hardening is merged to `main` under tag
-> `pentx-autonomy-s0`. Fail-closed scope, blocking approval checks, an
-> authenticated loopback API, content-addressed evidence, the signed mandate
-> module (canonical JSON, HMAC-SHA256, local key via `pentx mandate init`),
-> the versioned hash-chained approval ledger v2 with explicit v1 migration,
-> the complete scope resolver (per-root active/passive/contextual/out modes,
-> IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, DNS pinning, and rebinding
-> checks), and the two-signal ephemeral attestation module (mandate ephemeral
-> root plus machine label, DNS TXT, or HTTP header bound to the mandate nonce
-> and TTL, recording `Auto-Approved-Ephemeral`) are implemented. Sprint 1-5 is
-> implemented on `feat/s1-gate-cli-integration`: the mandate is verified at
-> every gate/mission/CLI decision, legacy bypasses are removed, `--gate-absent`
-> is the only explicit audited absence mode, the interactive mandate wizard
-> creates bounded mandates, and signed dynamic amendments let the operator adapt
-> the mandate (with bounded Auto-Pilot auto-approval). Dynamic risk budget,
-> signed destruction windows, AssetGraph, dynamic cost, and full
-> evidence-backed reporting remain to be delivered in Sprints 2-5. The target
-> doctrine is specified in [`docs/`](docs/README.md). Start with
+> **Status: alpha / Sprint 3 planned.** Sprint 0 is merged to `main` under tag
+> `pentx-autonomy-s0`; Sprints 1 and 2 are merged into the program branch
+> `feat/pentx-autonomy`. The runtime enforces fail-closed scope, signed
+> HMAC-SHA256 mandates at every gate/mission/CLI decision, approval ledger v2,
+> two-signal ephemeral Tier 3 attestation, the authenticated loopback approval
+> API, content-addressed evidence, atomic risk budgets, bounded calibration,
+> DetectionScore adaptation, branch circuit breaking, and planner v1 with
+> deterministic cost/detection ranking, alternatives, rationale, and a
+> budget-safe degraded fallback. Sprint 2 was closed on 2026-12-19 after S2-5
+> merged via PR #31. The Sprint 3 detailed plan covers destruction profiles,
+> signed destruction windows, destructive batches, compensation, and extended
+> branch suspension; AssetGraph, dynamic cost, and full evidence-backed
+> reporting remain target work for Sprints 4a-5. The target doctrine is
+> specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---

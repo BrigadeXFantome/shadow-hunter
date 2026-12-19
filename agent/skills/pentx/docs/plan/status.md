@@ -13,7 +13,7 @@ Dernière mise à jour : 2026-12-19
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
 - Branche S2-3 : `feat/s2-detection-score` depuis `feat/pentx-autonomy`, fusionnée via PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) (`91a5a0f`).
 - Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), fusionnée via PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) (`c902422`).
-- Branche S2-5 : `feat/s2-cost-planner` depuis `feat/pentx-autonomy` (`c902422`), implémentation et documentation prêtes pour revue.
+- Branche S2-5 : `feat/s2-cost-planner` depuis `feat/pentx-autonomy` (`c902422`), PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) ouverte.
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -208,3 +208,4 @@ Dernière mise à jour : 2026-12-19
 | 2026-12-18 | S2-4 : 603 tests verts, coverage 87,2 %, safety modules 91,5 % (circuit_breaker 90,2 %), mypy `--no-native-parser` 43 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK, audit runtime sans vulnérabilité ; `ruff` non installé localement, à valider en CI ; PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) ouverte vers `feat/pentx-autonomy` |
 | 2026-12-19 | S2-5 : `planner.py` (politique versionnée, coût base/tier/requêtes/destructif/résistance, valeur et confiance par action, filtrage applicabilité/capacité/confiance/budget/intégrité, tri par phase puis valeur/risque/coût, alternatives, rationale, fallback dégradé sans contournement du budget), `MissionController` (statut budget/détection du gate) et `MissionTrace` (plan complet par décision) |
 | 2026-12-19 | S2-5 : 619 tests verts, coverage 87,3 %, safety modules 91,5 %, planner 89,0 %, mypy `--no-native-parser` 43 fichiers, bandit HIGH, pyflakes OK, compileall/benchmark planner/CLI skill-packs OK ; `ruff` non installé localement, à valider en CI |
+| 2026-12-19 | S2-5 : PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) ouverte vers `feat/pentx-autonomy` ; CI verte (tests Python 3.11–3.14, quality, CodeQL) |

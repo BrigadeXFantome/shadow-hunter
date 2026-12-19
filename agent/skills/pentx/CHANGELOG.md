@@ -55,6 +55,18 @@ All notable changes to the Pentx skill are documented here. The format follows
   issue|status|revoke` issues and manages windows, and `RiskGate` verifies and
   consumes them before hard-deny with source `signed_window`, reason
   `signed_window_verified`, and label `Signed-Window`.
+- S3-3 destructive batch gate (`scripts/lib/destructive_gate.py`):
+  canonical domain-separated `pentx.destructive-batch.v1` request hashes;
+  strict action/target limits and default-deny validation for wildcards,
+  duplicates, mixed themes, unsupported tiers, missing compensation, and
+  out-of-scope or unresolved targets; one ledger approval per batch bound to
+  its canonical hash, mandate, audit ID, targets, and actions; local branch
+  suspension through `BranchCircuitBreaker.suspend()` with explicit operator
+  approval and fresh gate evaluation; per-action signed-window or two-signal
+  ephemeral verification; atomic single-use approval/window consumption;
+  simulation that never consumes authorization or resumes branches; and safe
+  audit records without raw signatures. CI safety-module coverage now includes
+  `lib/destructive_gate.py`.
 
 ### Changed
 
@@ -100,6 +112,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   bind every security-relevant field to the verified mandate and policy, keep
   raw signatures out of gate audit output, reject replay/expiry/revocation and
   unsafe storage, and consume atomically under lock before execution.
+- Destructive batches fail closed on tampered hashes or approval metadata,
+  policy/mandate mismatches, missing or invalid authorization signals, and
+  approval/window consumption failures; simulation and missing ephemeral
+  signals never execute or resume the suspended branch.
 
 ### Notes
 

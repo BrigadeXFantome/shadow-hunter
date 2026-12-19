@@ -157,7 +157,8 @@ radius et éviter l'approbation action par action.
 
 **Fichiers proposés :**
 
-- `scripts/lib/destructive_batch.py` ;
+- `scripts/lib/destructive_gate.py` (nom retenu à la place de
+  `destructive_batch.py`) ;
 - extension `risk_gate.py`, `mission.py`, `approval_cli.py` ;
 - éventuellement `docs/schemas/destructive-batch.schema.json`.
 
@@ -186,9 +187,25 @@ DestructiveBatchRequest:
 - une demande de batch suspend la branche conformément à ADR-0004 ; la reprise
   exige une décision opérateur et une nouvelle évaluation du gate.
 
-**Tests :** batch valide, thème mixte refusé, cible hors scope, action hors
-fenêtre, deux signaux OK, un signal → simulation/suspension, dépassement de
-taille, request hash altéré, suspension locale, autres branches intactes.
+**Implémentation (2026-12-19) :** `scripts/lib/destructive_gate.py` fournit
+`DestructiveBatchGate`, `DestructiveBatchRequest`, `BatchAction`, `BatchLimits`,
+le hachage canonique `compute_batch_request_hash`, les erreurs typées et l'API
+`create_request`, `request_batch`, `decide_batch`, `approve_batch`,
+`deny_batch`, `revoke_batch`, `evaluate_batch`. Chaque demande porte une
+approbation unique du ledger (`bth_<batch_id>`), suspend uniquement sa branche
+via `BranchCircuitBreaker.suspend()` et exige une nouvelle évaluation après
+décision opérateur. `evaluate_batch` vérifie chaque action, le scope résolu,
+le thème, la politique, le mandat et l'intégrité de l'approbation, puis
+consomme l'approbation et — pour le chemin `signed_window` — la fenêtre signée
+une seule fois ; le chemin `ephemeral` exige deux signaux par action, et un
+signal manquant produit `Simulated` ou `Suspended` sans reprise. La simulation
+ne consomme rien et ne reprend jamais la branche.
+
+**Tests :** `scripts/tests/test_destructive_gate.py` couvre le batch valide, le
+thème mixte refusé, la cible hors scope, l'action hors fenêtre, les deux signaux
+OK, un signal manquant (simulation/suspension), le dépassement de taille, le
+request hash altéré, la suspension locale et les autres branches intactes, ainsi
+que les chemins d'erreur fail-closed.
 
 ### S3-4 — Compensation vérifiée
 

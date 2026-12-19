@@ -66,15 +66,30 @@ approval, human override, or gate cache entry never substitutes for it.
 
 ## Destructive batch
 
-`DestructiveBatchRequest` groups actions by theme and target set. It includes:
+`DestructiveBatchRequest` in `scripts/lib/destructive_gate.py` groups actions
+by theme and canonical target set. It includes:
 
-- action list and tiers;
-- blast radius and affected assets;
-- compensation plan;
-- requested window/attestation;
+- action list and tiers, with deterministic ordering;
+- blast radius and affected targets;
+- compensation plan reference;
+- requested window/attestation reference;
+- policy version and canonical request hash;
 - operator decision and audit ID.
 
-Batching reduces approval fatigue and makes risk visible.
+Batching reduces approval fatigue and makes risk visible. Wildcards, duplicate
+targets/actions, unresolved or out-of-scope targets, mixed themes, unsupported
+tiers, missing compensation plans, and excess action/target counts are rejected
+fail-closed. `DestructiveBatchGate.request_batch()` submits one approval bound
+by `request_hash` (`bth_<batch_id>`) and suspends only the affected branch.
+
+`evaluate_batch()` requires the operator approval to be approved and revalidates
+mandate, policy, scope, and approval metadata before authorizing. Each action is
+verified individually: Tier 2 batches use operator approval, while Tier 3
+actions require a signed window or two-signal ephemeral attestation. A signed
+window is consumed once atomically; ephemeral evidence missing either signal
+yields `Simulated` or `Suspended`. Simulation never consumes approval/window and
+never resumes the branch. Resume happens only after successful authorization,
+with unrelated branches untouched.
 
 ## Compensation
 
@@ -123,9 +138,10 @@ no-op adapter. It must never invoke a destructive tool. The result is labeled
   single-use consumption, and gate integration before the hard-deny refusal.
   Existing two-signal ephemeral attestation from S1-4 remains the alternate
   Tier 3 path.
-- `scripts/lib/destructive_batch.py` groups requests by theme and canonical
+- `scripts/lib/destructive_gate.py` groups requests by theme and canonical
   target set, binds batch/request hashes to approvals and gate decisions, and
-  triggers branch suspension.
+  triggers branch suspension. `BranchCircuitBreaker.suspend()` isolates the
+  affected branch until an operator decision and fresh gate evaluation.
 - `scripts/lib/compensation.py` supplies the compensation-plan contract and
   verified snapshot/execute/verify flow. Failure records
   `Compensation-Failed`, notifies the operator, and blocks further destructive

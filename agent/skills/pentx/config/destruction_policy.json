@@ -11,7 +11,9 @@
       "blast_radius": "none",
       "compensation_required": false,
       "compensation_available": false,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Passive observation with no target state change."
     },
     "SCAN": {
@@ -23,7 +25,9 @@
       "blast_radius": "single_target",
       "compensation_required": false,
       "compensation_available": false,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Reversible active discovery against the authorized target."
     },
     "PROBE": {
@@ -35,7 +39,9 @@
       "blast_radius": "single_target",
       "compensation_required": false,
       "compensation_available": false,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Reversible active probe against the authorized target."
     },
     "VALIDATE": {
@@ -47,7 +53,9 @@
       "blast_radius": "single_target",
       "compensation_required": false,
       "compensation_available": false,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Reversible validation with minimal proof-of-concept evidence."
     },
     "EXPLOIT_SQLI": {
@@ -59,7 +67,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "EXPLOIT_XSS": {
@@ -71,7 +81,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "EXPLOIT_SSRF": {
@@ -83,7 +95,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "EXPLOIT_LFI": {
@@ -95,7 +109,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "EXPLOIT_RCE": {
@@ -107,7 +123,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "EXPLOIT_OTHER": {
@@ -119,7 +137,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "State-changing exploit validation requiring a compensation plan."
     },
     "CRED_BRUTE": {
@@ -131,7 +151,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Credential testing can alter account lockout state; compensate."
     },
     "SESSION_HIJACK": {
@@ -143,7 +165,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Session manipulation requires cleanup and compensation."
     },
     "LATERAL": {
@@ -155,7 +179,9 @@
       "blast_radius": "target_set",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Lateral movement changes access state across the authorized set."
     },
     "CRED_HARVEST": {
@@ -167,7 +193,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Credential exposure requires revocation and compensation."
     },
     "CONFIG_CHANGE": {
@@ -179,7 +207,9 @@
       "blast_radius": "target_set",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Configuration changes require a recorded restore plan."
     },
     "DATA_ACCESS": {
@@ -191,7 +221,9 @@
       "blast_radius": "single_target",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["*"],
+      "allowed_themes": [
+        "*"
+      ],
       "notes": "Data access requires bounded collection and cleanup."
     },
     "PERSISTENCE": {
@@ -203,7 +235,9 @@
       "blast_radius": "target_set",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["authorized-lab-validation"],
+      "allowed_themes": [
+        "authorized-lab-validation"
+      ],
       "notes": "Irreversible persistence requires Tier 3 authorization."
     },
     "TAKEOVER": {
@@ -215,7 +249,9 @@
       "blast_radius": "target_set",
       "compensation_required": true,
       "compensation_available": true,
-      "allowed_themes": ["authorized-lab-validation"],
+      "allowed_themes": [
+        "authorized-lab-validation"
+      ],
       "notes": "Takeover is irreversible and requires Tier 3 authorization."
     },
     "DOS": {
@@ -227,7 +263,9 @@
       "blast_radius": "target_set",
       "compensation_required": true,
       "compensation_available": false,
-      "allowed_themes": ["authorized-lab-validation"],
+      "allowed_themes": [
+        "authorized-lab-validation"
+      ],
       "notes": "Availability disruption is destructive and hard-denied."
     },
     "DATA_DESTRUCTION": {
@@ -239,7 +277,9 @@
       "blast_radius": "global",
       "compensation_required": true,
       "compensation_available": false,
-      "allowed_themes": ["authorized-lab-validation"],
+      "allowed_themes": [
+        "authorized-lab-validation"
+      ],
       "notes": "Data destruction is catastrophic and hard-denied."
     },
     "SUPPLY_CHAIN": {
@@ -251,8 +291,19 @@
       "blast_radius": "global",
       "compensation_required": true,
       "compensation_available": false,
-      "allowed_themes": ["authorized-lab-validation"],
+      "allowed_themes": [
+        "authorized-lab-validation"
+      ],
       "notes": "Supply-chain compromise is catastrophic and hard-denied."
     }
+  },
+  "window_limits": {
+    "max_ttl_seconds": 900,
+    "max_targets": 16,
+    "max_actions": 8,
+    "max_uses": 1,
+    "allowed_themes": [
+      "authorized-lab-validation"
+    ]
   }
 }

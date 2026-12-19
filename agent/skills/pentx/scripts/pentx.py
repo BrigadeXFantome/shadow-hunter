@@ -24,6 +24,7 @@ Mandate Options:
   mandate approve ID       Approve and apply an amendment (re-signs the mandate)
   mandate reject ID --reason TEXT  Reject a proposed amendment
   mandate history          Show applied amendments from the signed mandate
+  mandate window issue|status|revoke  Manage signed Tier 3 destructive windows
   mandate propose-extension HOST --justification TEXT  Propose a scope extension
   --mandate PATH           Signed mandate JSON (default: ~/.pentx/mandate.json)
   --mandate-key PATH       Mandate signing key (default: ~/.pentx/mandate.key)
@@ -583,6 +584,204 @@ def _parse_ttl_seconds(value):
     return amount * factors[unit]
 
 
+def _split_cli_values(values):
+    items = []
+    for raw in values or []:
+        for part in str(raw).split(","):
+            text = part.strip()
+            if text:
+                items.append(text)
+    return items
+
+
+def _window_cli_store(args, mandate_id=None):
+    from destructive_window import WindowStore
+
+    store_arg = getattr(args, "store", None)
+    if store_arg:
+        candidate = Path(store_arg).expanduser()
+        if candidate.exists() and candidate.is_dir():
+            if not mandate_id:
+                raise ValueError("mandate_id is required for a store directory")
+            return WindowStore(candidate, mandate_id=str(mandate_id))
+        return WindowStore(candidate)
+    if not mandate_id:
+        raise ValueError("mandate_id is required to resolve the window store")
+    window_dir = getattr(args, "window_dir", None)
+    return WindowStore(
+        mandate_id=str(mandate_id),
+        base_dir=Path(window_dir).expanduser() if window_dir else None,
+    )
+
+
+def _run_mandate_window_cli(args):
+    import json
+
+    from destruction_policy import DestructionPolicyError, coerce_destruction_policy
+    from destructive_window import (
+        DestructiveWindowError,
+        create_destructive_window,
+    )
+    from mandate import (
+        MandateError,
+        load_mandate,
+        resolve_mandate_path,
+        verify_mandate,
+    )
+
+    action = args.window_command
+    mandate_path = resolve_mandate_path(getattr(args, "mandate_file", None))
+    try:
+        if action == "issue":
+            raw = load_mandate(mandate_path)
+            policy = coerce_destruction_policy(args.destruction_policy)
+            policy_hash = args.policy_hash
+            if not policy_hash:
+                from risk_engine import RiskManager
+                from risk_gate import compute_policy_hash, load_gate_policy
+
+                gate_policy = (
+                    load_gate_policy(args.gate_policy)
+                    if args.gate_policy
+                    else None
+                )
+                policy_hash = compute_policy_hash(gate_policy, RiskManager(), policy)
+            verified = verify_mandate(
+                raw,
+                key_path=args.key_file,
+                policy_hash=policy_hash,
+            )
+            targets = _split_cli_values(args.targets)
+            actions = _split_cli_values(args.actions)
+            if not targets:
+                raise ValueError("at least one --target is required")
+            if not actions:
+                raise ValueError("at least one --action is required")
+            theme = args.theme
+            if not theme:
+                constraints = verified.tier_limits.get("destructive_window") or {}
+                themes = constraints.get("allowed_themes") or list(
+                    policy.window_limits.allowed_themes
+                )
+                theme = themes[0] if themes else "authorized-lab-validation"
+            ttl_seconds = None
+            if args.ttl is not None and args.expires_at is None:
+                ttl_seconds = _parse_ttl_seconds(args.ttl)
+            store = _window_cli_store(args, verified.mandate_id)
+            signed = create_destructive_window(
+                verified,
+                key_path=args.key_file,
+                theme=theme,
+                targets=targets,
+                actions=actions,
+                not_before=args.not_before,
+                expires_at=args.expires_at,
+                ttl_seconds=ttl_seconds,
+                use_limit=args.use_limit,
+                window_id=args.window_id,
+                destruction_policy=policy,
+                policy_hash=policy_hash,
+                store=store,
+                actor=args.actor,
+            )
+            summary = dict(signed)
+            summary.update(
+                {
+                    "status": "issued",
+                    "window": signed,
+                    "store_path": str(store.path),
+                    "mandate_file": str(mandate_path),
+                }
+            )
+            if args.json:
+                print(json.dumps(summary, sort_keys=True))
+            else:
+                print(f"Signed window {signed['window_id']} issued at {store.path}")
+                print(f"mandate_id: {signed['mandate_id']}")
+                print(f"theme: {signed['theme']}")
+                print(f"targets: {', '.join(signed['targets'])}")
+                print(f"actions: {', '.join(signed['actions'])}")
+                print(f"valid: {signed['not_before']} .. {signed['expires_at']}")
+                print(json.dumps(signed, sort_keys=True))
+            return 0
+
+        if action == "status":
+            store_arg = getattr(args, "store", None)
+            candidate = Path(store_arg).expanduser() if store_arg else None
+            if candidate is not None and not (
+                candidate.exists() and candidate.is_dir()
+            ):
+                store = _window_cli_store(args, None)
+            else:
+                raw = load_mandate(mandate_path)
+                mandate_id = str(raw.get("mandate_id", "") or "")
+                if not mandate_id:
+                    raise ValueError("mandate file does not contain mandate_id")
+                store = _window_cli_store(args, mandate_id)
+            window_id = args.window_id_opt or args.window_id
+            result = (
+                store.window_status(window_id)
+                if window_id
+                else store.list_windows()
+            )
+            if args.json:
+                print(json.dumps(result, sort_keys=True))
+            elif isinstance(result, list):
+                if not result:
+                    print("No destructive windows.")
+                for item in result:
+                    print(
+                        f"{item.get('window_id')} [{item.get('status')}] "
+                        f"theme={item.get('theme', '')} "
+                        f"used={item.get('used_count')}/{item.get('use_limit')}"
+                    )
+            else:
+                print(
+                    f"{result.get('window_id')} [{result.get('status')}] "
+                    f"theme={result.get('theme', '')} "
+                    f"used={result.get('used_count')}/{result.get('use_limit')}"
+                )
+                print(f"store_path: {result.get('store_path', '')}")
+            return 0
+
+        if action == "revoke":
+            store_arg = getattr(args, "store", None)
+            candidate = Path(store_arg).expanduser() if store_arg else None
+            if candidate is not None and not (
+                candidate.exists() and candidate.is_dir()
+            ):
+                store = _window_cli_store(args, None)
+            else:
+                raw = load_mandate(mandate_path)
+                mandate_id = str(raw.get("mandate_id", "") or "")
+                if not mandate_id:
+                    raise ValueError("mandate file does not contain mandate_id")
+                store = _window_cli_store(args, mandate_id)
+            result = store.revoke(
+                args.window_id,
+                actor=args.actor,
+                reason=args.reason,
+            )
+            if args.json:
+                print(json.dumps(result, sort_keys=True))
+            else:
+                print(
+                    f"Window {result.get('window_id')} revoked "
+                    f"reason={result.get('revocation_reason', '')}"
+                )
+            return 0
+    except (
+        DestructiveWindowError,
+        MandateError,
+        DestructionPolicyError,
+        ValueError,
+        OSError,
+    ) as exc:
+        print(f"pentx mandate: {exc}", file=sys.stderr)
+        return 1
+    return 1
+
+
 def run_mandate_cli(argv):
     """Manage the local mandate signing key, mandates, and amendments."""
     import json
@@ -821,7 +1020,77 @@ def run_mandate_cli(argv):
     exclude_cmd.add_argument("--store", default=None, help=argparse.SUPPRESS)
     exclude_cmd.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
+    window_cmd = commands.add_parser(
+        "window",
+        help="issue, inspect, and revoke signed destructive windows",
+    )
+    window_sub = window_cmd.add_subparsers(dest="window_command", required=True)
+
+    window_issue = window_sub.add_parser(
+        "issue",
+        help="sign and store a bounded Tier 3 destructive window",
+    )
+    window_issue.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    window_issue.add_argument("--key-file", default=None, help=argparse.SUPPRESS)
+    window_issue.add_argument("--theme", default=None)
+    window_issue.add_argument(
+        "--target", "--targets", dest="targets", action="append", default=[]
+    )
+    window_issue.add_argument(
+        "--action", "--actions", dest="actions", action="append", default=[]
+    )
+    window_issue.add_argument("--window-id", default=None)
+    window_issue.add_argument(
+        "--not-before", "--start", dest="not_before", default=None
+    )
+    window_issue.add_argument(
+        "--expires-at", "--end", dest="expires_at", default=None
+    )
+    window_issue.add_argument("--ttl", default=None)
+    window_issue.add_argument("--use-limit", type=int, default=1)
+    window_issue.add_argument("--store", default=None)
+    window_issue.add_argument("--window-dir", default=None)
+    window_issue.add_argument("--policy-hash", default=None)
+    window_issue.add_argument("--gate-policy", default=None)
+    window_issue.add_argument(
+        "--destruction-policy", "--policy", dest="destruction_policy", default=None
+    )
+    window_issue.add_argument("--actor", default="operator")
+    window_issue.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    window_status = window_sub.add_parser(
+        "status",
+        help="show one or all stored destructive windows",
+    )
+    window_status.add_argument("window_id", nargs="?", default=None)
+    window_status.add_argument("--window-id", dest="window_id_opt", default=None)
+    window_status.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    window_status.add_argument("--store", default=None)
+    window_status.add_argument("--window-dir", default=None)
+    window_status.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
+    window_revoke = window_sub.add_parser(
+        "revoke",
+        help="revoke a stored destructive window",
+    )
+    window_revoke.add_argument("window_id")
+    window_revoke.add_argument("--reason", default="operator_revoked")
+    window_revoke.add_argument("--actor", default="operator")
+    window_revoke.add_argument(
+        "--mandate-file", "--file", "-f", dest="mandate_file", default=None
+    )
+    window_revoke.add_argument("--store", default=None)
+    window_revoke.add_argument("--window-dir", default=None)
+    window_revoke.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
+
     args = parser.parse_args(argv)
+    if args.command == "window":
+        return _run_mandate_window_cli(args)
+
     if args.command == "init":
         try:
             path = init_key(args.key_file, rotate=args.rotate)

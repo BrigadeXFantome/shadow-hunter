@@ -9,6 +9,7 @@ dependency on the risk engine, planner, gate or reporting layers.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -26,6 +27,13 @@ DEFAULT_POLICY_PATH = (
 BLAST_RADIUS_VALUES = ("none", "single_target", "target_set", "global")
 _ACTION_ID_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _THEME_RE = re.compile(r"^(?:\*|[a-z0-9][a-z0-9._-]*)$")
+DEFAULT_WINDOW_LIMITS_DATA: Dict[str, Any] = {
+    "max_ttl_seconds": 900,
+    "max_targets": 16,
+    "max_actions": 8,
+    "max_uses": 1,
+    "allowed_themes": ["authorized-lab-validation"],
+}
 
 
 class DestructionPolicyError(ValueError):
@@ -233,6 +241,108 @@ class ActionProfile:
         }
 
 
+@dataclass(frozen=True)
+class WindowLimits:
+    """Validated upper bounds applied to signed destructive windows."""
+
+    max_ttl_seconds: float
+    max_targets: int
+    max_actions: int
+    max_uses: int
+    allowed_themes: Tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        ttl = self.max_ttl_seconds
+        if (
+            isinstance(ttl, bool)
+            or not isinstance(ttl, (int, float))
+            or not math.isfinite(float(ttl))
+            or float(ttl) <= 0.0
+        ):
+            raise DestructionPolicyValidationError(
+                "window_limits.max_ttl_seconds must be a positive number"
+            )
+        max_targets = _require_int(
+            self.max_targets, "window_limits.max_targets", 1
+        )
+        max_actions = _require_int(
+            self.max_actions, "window_limits.max_actions", 1
+        )
+        max_uses = _require_int(self.max_uses, "window_limits.max_uses", 1)
+        raw_themes = self.allowed_themes
+        if isinstance(raw_themes, (str, bytes)) or not isinstance(
+            raw_themes, (list, tuple)
+        ):
+            raise DestructionPolicyValidationError(
+                "window_limits.allowed_themes must be a non-empty list"
+            )
+        if not raw_themes:
+            raise DestructionPolicyValidationError(
+                "window_limits.allowed_themes must not be empty"
+            )
+        themes: list[str] = []
+        for index, raw in enumerate(raw_themes):
+            if (
+                not isinstance(raw, str)
+                or raw == "*"
+                or not _THEME_RE.match(raw)
+            ):
+                raise DestructionPolicyValidationError(
+                    f"window_limits.allowed_themes[{index}] is not a valid explicit theme"
+                )
+            if raw in themes:
+                raise DestructionPolicyValidationError(
+                    "window_limits.allowed_themes contains a duplicate theme"
+                )
+            themes.append(raw)
+        object.__setattr__(
+            self, "max_ttl_seconds", float(ttl)
+        )
+        object.__setattr__(self, "max_targets", max_targets)
+        object.__setattr__(self, "max_actions", max_actions)
+        object.__setattr__(self, "max_uses", max_uses)
+        object.__setattr__(self, "allowed_themes", tuple(themes))
+
+    @classmethod
+    def from_mapping(cls, raw: Any) -> "WindowLimits":
+        if not isinstance(raw, Mapping):
+            raise DestructionPolicyValidationError(
+                "window_limits must be an object"
+            )
+        required = set(DEFAULT_WINDOW_LIMITS_DATA)
+        unknown = sorted(str(key) for key in set(raw) - required)
+        if unknown:
+            raise DestructionPolicyValidationError(
+                f"unknown window_limits field: {unknown[0]}"
+            )
+        missing = sorted(required - set(raw))
+        if missing:
+            raise DestructionPolicyValidationError(
+                f"missing window_limits field: {missing[0]}"
+            )
+        return cls(
+            max_ttl_seconds=raw["max_ttl_seconds"],
+            max_targets=raw["max_targets"],
+            max_actions=raw["max_actions"],
+            max_uses=raw["max_uses"],
+            allowed_themes=raw["allowed_themes"],
+        )
+
+    @classmethod
+    def default(cls) -> "WindowLimits":
+        return cls.from_mapping(DEFAULT_WINDOW_LIMITS_DATA)
+
+    def to_dict(self) -> Dict[str, Any]:
+        ttl = float(self.max_ttl_seconds)
+        return {
+            "max_ttl_seconds": int(ttl) if ttl.is_integer() else ttl,
+            "max_targets": int(self.max_targets),
+            "max_actions": int(self.max_actions),
+            "max_uses": int(self.max_uses),
+            "allowed_themes": list(self.allowed_themes),
+        }
+
+
 class DestructionPolicy:
     """Validated immutable collection of action destruction profiles."""
 
@@ -242,6 +352,7 @@ class DestructionPolicy:
         *,
         version: Any = DEFAULT_POLICY_VERSION,
         schema_version: Any = SCHEMA_VERSION,
+        window_limits: Any = None,
     ):
         self.schema_version = _require_int(schema_version, "schema_version", 1)
         if self.schema_version != SCHEMA_VERSION:
@@ -253,6 +364,12 @@ class DestructionPolicy:
                 "version must be a non-empty string up to 64 characters"
             )
         self.version = version
+        if window_limits is None:
+            self.window_limits = WindowLimits.default()
+        elif isinstance(window_limits, WindowLimits):
+            self.window_limits = window_limits
+        else:
+            self.window_limits = WindowLimits.from_mapping(window_limits)
         if not isinstance(profiles, Mapping) or not profiles:
             raise DestructionPolicyValidationError("profiles must be a non-empty object")
         normalized: Dict[str, ActionProfile] = {}
@@ -280,11 +397,12 @@ class DestructionPolicy:
     def from_mapping(cls, raw: Any) -> "DestructionPolicy":
         if not isinstance(raw, Mapping):
             raise DestructionPolicyValidationError("policy must be a JSON object")
-        allowed = {"schema_version", "version", "profiles"}
+        allowed = {"schema_version", "version", "profiles", "window_limits"}
+        required = {"schema_version", "version", "profiles"}
         unknown = sorted(str(key) for key in set(raw) - allowed)
         if unknown:
             raise DestructionPolicyValidationError(f"unknown policy field: {unknown[0]}")
-        missing = sorted(allowed - set(raw))
+        missing = sorted(required - set(raw))
         if missing:
             raise DestructionPolicyValidationError(f"missing policy field: {missing[0]}")
         profiles = raw.get("profiles")
@@ -294,6 +412,7 @@ class DestructionPolicy:
             profiles,
             version=raw["version"],
             schema_version=raw["schema_version"],
+            window_limits=raw.get("window_limits"),
         )
 
     @property
@@ -356,6 +475,7 @@ class DestructionPolicy:
                 action_id: self._profiles[action_id].to_dict()
                 for action_id in sorted(self._profiles)
             },
+            "window_limits": self.window_limits.to_dict(),
         }
 
 

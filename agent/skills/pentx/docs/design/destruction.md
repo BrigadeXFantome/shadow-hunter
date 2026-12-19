@@ -30,10 +30,39 @@ Missing either signal → simulate or suspend.
 
 ### Signed window
 
-- Operator signs target set, theme, start/end, mandate nonce, and use limit.
-- The window is single-use and checked for every action in the batch.
-- Outside the window → deny.
-- Replay → deny.
+A signed window is a distinct, bounded authorization for Tier 3 work; a plan
+approval, human override, or gate cache entry never substitutes for it.
+
+- `scripts/lib/destructive_window.py` signs a canonical JSON payload with
+  HMAC-SHA256 under the mandate key, using the explicit domain
+  `pentx.destructive-window.v1`.
+- The payload binds `window_id`, `mandate_id`, `mandate_nonce`,
+  `policy_version`, `policy_hash`, `theme`, canonical `targets`, `actions`,
+  `tier: 3`, `not_before`, `expires_at`, `use_limit`, and the signature.
+- Creation validates the mandate `max_tier`, mandate window constraints
+  (`enabled`/`required`, time bounds, targets, actions, uses, TTL, and allowed
+  themes), and policy `window_limits`. Duplicate or wildcard targets, actions,
+  and themes are rejected.
+- Verification checks the signature, shape, mandate/nonce/policy binding,
+  expected window id, mandate constraints, policy limits, explicit target,
+  theme, action, tier, and UTC time window.
+- Consumption is atomic and idempotent under a per-store lock. A replay, an
+  exhausted `use_limit`, a revoked window, a corrupt hash chain, or unsafe
+  permissions fail closed. The append-only JSONL store and lock file are `0600`
+  with no symlink following; the default store is
+  `~/.pentx/windows/<mandate_id>/windows.jsonl`.
+- `RiskGate` checks the signed window after scope, ledger integrity, mandate
+  tier, and circuit checks and before the hard-deny refusal and budget
+  consumption. The decision uses source `signed_window`, reason
+  `signed_window_verified`, label `Signed-Window`, and records only safe window
+  metadata in audit output. The raw signature is never logged.
+- Operator CLI:
+  `pentx mandate window issue|status|revoke` supports explicit targets,
+  actions, theme, time bounds/TTL, use limit, window id, policy selection,
+  store override, actor, and JSON output.
+- Outside the declared target/theme/action/time window, missing or invalid
+  signatures, replay, and revocation all deny; a window never widens scope,
+  tier, or budget.
 
 ## Destructive batch
 

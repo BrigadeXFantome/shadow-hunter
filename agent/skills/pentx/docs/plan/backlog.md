@@ -45,8 +45,8 @@ un ID et l'ADR associé.
 | S2-1 | RiskBudget réservations/règlements | ADR-0003 | done |
 | S2-2 | Calibration baseline bornée | ADR-0003 | done |
 | S2-3 | DetectionScore | ADR-0003 | done |
-| S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | review |
-| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | todo |
+| S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | done |
+| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | review |
 
 ## Sprint 3 — Destruction et suspension
 

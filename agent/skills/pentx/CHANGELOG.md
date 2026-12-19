@@ -31,6 +31,14 @@ All notable changes to the Pentx skill are documented here. The format follows
   trips, Co-Pilot suspension at 80%, Auto-Pilot/stop at 100%, strict per-branch
   `0600` persistence, operator resume/reset, audit transitions, mission/report
   integration, and cache-bypassing gate enforcement.
+- S2-5 cost-aware planner v1 (`scripts/lib/planner.py`): versioned policy,
+  deterministic base/tier/request/destructive/resistance cost model consuming
+  `RiskBudget` status and `DetectionScore`, expected-value and confidence
+  thresholds per action, fail-closed budget/integrity filtering, phase-ordered
+  value/risk/cost ranking, rejected alternatives with reasons, rationale,
+  serializable `Plan`/`PlanAlternative` payloads, and a degraded fallback that
+  still enforces every budget limit. Missions now pass gate budget/detection
+  status into the planner and record the full plan in decision trace events.
 
 ### Changed
 
@@ -54,7 +62,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   only the detection-score ceiling while retaining all other budget limits,
   blocks resumed missions whose breaker is still unavailable, and exposes
   breaker/suspension status in mission state and the escaped
-  `Circuit Breaker & Suspension` report section.
+  `Circuit Breaker & Suspension` report section. S2-5 makes
+  `Planner.next_action()` delegate to `plan()` while preserving
+  `pending_core()` and phase progression for existing mission and benchmark
+  flows; decision trace events include an optional `plan` payload.
 
 ### Security
 

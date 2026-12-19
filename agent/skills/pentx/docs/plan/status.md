@@ -135,10 +135,10 @@ démarrée).**
 
 ## Prochaines actions
 
-1. Créer `feat/s3-destruction`, puis la branche de tâche
-   `feat/s3-1-destruction-policy` pour S3-1 : profil de destruction autoritaire,
-   migration des actions existantes, refus default-deny et intégration du tier
-   d'autorisation au gate.
+1. Finaliser la PR S3-1 (`feat/s3-1-destruction-policy` →
+   `feat/s3-destruction`) : profil de destruction autoritaire, migration des
+   actions existantes, refus default-deny, intégration du tier d'autorisation
+   au gate et CI verte.
 2. Enchaîner S3-2 (fenêtres signées), S3-3 (batch destructif), S3-4
    (compensation vérifiée) et S3-5 (suspension/reprise de branche) selon
    l'ordre détaillé et les critères de la porte S3.

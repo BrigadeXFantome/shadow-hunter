@@ -46,6 +46,15 @@ All notable changes to the Pentx skill are documented here. The format follows
   `Planner`, `execution_policy`, `action_registry`, and `technique_card` now
   consume profiles; unknown actions and missing/corrupt profiles fail closed,
   and `compute_policy_hash()` binds the destruction policy into the mandate.
+- S3-2 signed destructive windows (`scripts/lib/destructive_window.py`):
+  domain-separated HMAC-SHA256 windows bound to mandate, nonce, policy, theme,
+  canonical targets/actions, tier, time bounds, and use limit; strict mandate
+  and policy limit validation; append-only hash-chained `0600` window store with
+  locking, no-symlink checks, atomic single-use consumption, replay/limit/
+  revocation denial, and safe audit metadata. `pentx mandate window
+  issue|status|revoke` issues and manages windows, and `RiskGate` verifies and
+  consumes them before hard-deny with source `signed_window`, reason
+  `signed_window_verified`, and label `Signed-Window`.
 
 ### Changed
 
@@ -87,6 +96,10 @@ All notable changes to the Pentx skill are documented here. The format follows
 - Circuit breaker state is branch-scoped, atomically persisted `0600`, strictly
   validated on restore, and fails closed on corruption, cross-branch data, or
   invalid policy; recovery probes bypass only the detection-score ceiling.
+- Signed destructive windows use canonical domain-separated HMAC-SHA256,
+  bind every security-relevant field to the verified mandate and policy, keep
+  raw signatures out of gate audit output, reject replay/expiry/revocation and
+  unsafe storage, and consume atomically under lock before execution.
 
 ### Notes
 

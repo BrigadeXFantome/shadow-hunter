@@ -15,6 +15,7 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
 import stat
 import tempfile
@@ -83,6 +84,7 @@ AMENDMENT_TYPES = frozenset(
     }
 )
 AMENDMENT_STATUSES = frozenset({"proposed", "approved", "rejected", "applied"})
+_WINDOW_THEME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 KeyMaterial = Union[str, bytes]
 MandateInput = Union[bytes, bytearray, memoryview, str, Mapping[str, Any]]
@@ -575,9 +577,124 @@ def _validate_tier_limits(value: Any) -> None:
     _require_int(value["max_tier"], "tier_limits.max_tier", minimum=0, maximum=3)
     if "destructive_window" in value:
         window = value["destructive_window"]
-        if window is not None and not isinstance(window, Mapping):
+        if window is not None:
+            _validate_destructive_window_limits(window)
+
+
+def _validate_destructive_window_limits(value: Any) -> None:
+    if not isinstance(value, Mapping):
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window must be an object or null"
+        )
+    if not value:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window must not be empty"
+        )
+    allowed = frozenset(
+        {
+            "start",
+            "end",
+            "not_before",
+            "expires_at",
+            "max_uses",
+            "use_limit",
+            "max_targets",
+            "max_actions",
+            "max_ttl_seconds",
+            "allowed_themes",
+            "required",
+            "enabled",
+        }
+    )
+    unknown = sorted(set(value) - allowed)
+    if unknown:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window has unknown keys: "
+            f"{unknown}"
+        )
+    starts: List[datetime] = []
+    ends: List[datetime] = []
+    for each_name in ("start", "not_before"):
+        if each_name in value:
+            starts.append(
+                _parse_utc_timestamp(
+                    value[each_name],
+                    f"tier_limits.destructive_window.{each_name}",
+                )
+            )
+    for each_name in ("end", "expires_at"):
+        if each_name in value:
+            ends.append(
+                _parse_utc_timestamp(
+                    value[each_name],
+                    f"tier_limits.destructive_window.{each_name}",
+                )
+            )
+    if len(starts) == 2 and starts[0] != starts[1]:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window start and not_before disagree"
+        )
+    if len(ends) == 2 and ends[0] != ends[1]:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window end and expires_at disagree"
+        )
+    if starts and ends and ends[0] <= starts[0]:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window must end after it starts"
+        )
+    for each_name in ("max_uses", "use_limit", "max_targets", "max_actions"):
+        if each_name in value:
+            _require_int(
+                value[each_name],
+                f"tier_limits.destructive_window.{each_name}",
+                minimum=1,
+                maximum=100000,
+            )
+    if "max_uses" in value and "use_limit" in value and value["max_uses"] != value["use_limit"]:
+        raise MandateMalformed(
+            "mandate field tier_limits.destructive_window max_uses and use_limit disagree"
+        )
+    if "max_ttl_seconds" in value:
+        raw_ttl = value["max_ttl_seconds"]
+        if (
+            isinstance(raw_ttl, bool)
+            or not isinstance(raw_ttl, (int, float))
+            or not math.isfinite(float(raw_ttl))
+            or float(raw_ttl) <= 0.0
+        ):
             raise MandateMalformed(
-                "mandate field tier_limits.destructive_window must be an object or null"
+                "mandate field tier_limits.destructive_window.max_ttl_seconds "
+                "must be a positive number"
+            )
+    if "allowed_themes" in value:
+        themes = value["allowed_themes"]
+        if not isinstance(themes, list) or not themes:
+            raise MandateMalformed(
+                "mandate field tier_limits.destructive_window.allowed_themes "
+                "must be a non-empty list"
+            )
+        seen: List[str] = []
+        for raw_theme in themes:
+            if (
+                not isinstance(raw_theme, str)
+                or raw_theme == "*"
+                or not _WINDOW_THEME_RE.match(raw_theme)
+            ):
+                raise MandateMalformed(
+                    "mandate field tier_limits.destructive_window.allowed_themes "
+                    "must contain explicit theme names"
+                )
+            if raw_theme in seen:
+                raise MandateMalformed(
+                    "mandate field tier_limits.destructive_window.allowed_themes "
+                    "must not contain duplicates"
+                )
+            seen.append(raw_theme)
+    for each_name in ("required", "enabled"):
+        if each_name in value and not isinstance(value[each_name], bool):
+            raise MandateMalformed(
+                f"mandate field tier_limits.destructive_window.{each_name} "
+                "must be a boolean"
             )
 
 

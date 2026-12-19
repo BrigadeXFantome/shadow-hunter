@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from action_registry import ActionRegistry, ActionSpec
-from execution_policy import ImpactClass, impact_for_action
+from destruction_policy import DestructionPolicyError
+from execution_policy import authorization_tier_for_action, coerce_destruction_policy
 from risk_budget import estimate_action_budget
 from skill_router import SkillRouter
 from technique_card import TechniqueCard, catalog_for_registry
@@ -238,8 +239,10 @@ class Planner:
         registry: Optional[ActionRegistry] = None,
         cards: Optional[Iterable[TechniqueCard]] = None,
         router: Optional[SkillRouter] = None,
+        destruction_policy: Any = None,
     ):
         self.registry = registry or ActionRegistry()
+        self.destruction_policy = coerce_destruction_policy(destruction_policy)
         if router is not None:
             self.router = router
             self.cards = tuple(router.cards)
@@ -336,16 +339,11 @@ class Planner:
         return str(action.risk_action or "").strip().upper()
 
     @classmethod
-    def _tier_for_action(cls, action: ActionSpec) -> int:
+    def _tier_for_action(cls, action: ActionSpec, policy: Any = None) -> int:
         name = cls._risk_action(action)
-        if name in ("", "PLAN", "PASSIVE"):
+        if name == "PLAN":
             return 0
-        impact = impact_for_action(name)
-        if impact == ImpactClass.REVERSIBLE:
-            return 1
-        if impact == ImpactClass.DEGRADING:
-            return 2
-        return 3
+        return authorization_tier_for_action(name, policy=policy)
 
     @classmethod
     def _min_confidence_for_action(cls, action: ActionSpec) -> Tuple[float, bool]:
@@ -732,6 +730,21 @@ class Planner:
                 continue
             if action.terminal and not progress:
                 continue
+            try:
+                tier = self._tier_for_action(action, self.destruction_policy)
+            except DestructionPolicyError:
+                candidates.append(
+                    _Candidate(
+                        action=action,
+                        expected_cost=0.0,
+                        expected_value=0.0,
+                        tier=3,
+                        min_confidence=0.0,
+                        reservation={},
+                        rejection="destruction_profile_missing",
+                    )
+                )
+                continue
             if profile is not None:
                 card = self._cards_by_action.get(action.action_id)
                 if card is not None and not card.applicable(profile):
@@ -740,7 +753,7 @@ class Planner:
                             action=action,
                             expected_cost=0.0,
                             expected_value=0.0,
-                            tier=self._tier_for_action(action),
+                            tier=tier,
                             min_confidence=0.0,
                             reservation={},
                             rejection="capability_unavailable",
@@ -754,7 +767,6 @@ class Planner:
             )
             if value_degraded:
                 degraded = True
-            tier = self._tier_for_action(action)
             min_confidence, confidence_config_degraded = (
                 self._min_confidence_for_action(action)
             )

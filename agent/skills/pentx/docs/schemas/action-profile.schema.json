@@ -1,43 +1,107 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pentx.local/schemas/action-profile.schema.json",
-  "title": "Pentx Action Profile",
+  "title": "Pentx Destruction Action Profile",
+  "description": "Authoritative per-action destruction and authorization metadata.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "action_id",
-    "tier",
-    "min_confidence",
-    "cost_class",
+    "version",
+    "authorization_tier",
     "reversible",
     "destructive",
-    "required_capabilities"
+    "blast_radius",
+    "compensation_required",
+    "compensation_available",
+    "allowed_themes"
   ],
   "properties": {
-    "action_id": {"type": "string", "minLength": 1},
-    "tier": {"type": "integer", "minimum": 0, "maximum": 3},
-    "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
-    "cost_class": {
+    "action_id": {
       "type": "string",
-      "enum": ["passive", "network", "content", "exploit", "destructive"]
+      "pattern": "^[A-Z][A-Z0-9_]*$"
     },
+    "version": {"type": "integer", "minimum": 1},
+    "authorization_tier": {"type": "integer", "minimum": 0, "maximum": 3},
     "reversible": {"type": "boolean"},
     "destructive": {"type": "boolean"},
-    "compensation": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "properties": {
-        "required": {"type": "boolean"},
-        "description": {"type": "string"},
-        "verification": {"type": "string"}
+    "blast_radius": {
+      "type": "string",
+      "enum": ["none", "single_target", "target_set", "global"]
+    },
+    "compensation_required": {"type": "boolean"},
+    "compensation_available": {"type": "boolean"},
+    "allowed_themes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(?:\\*|[a-z0-9][a-z0-9._-]*)$"
       }
     },
-    "required_capabilities": {
-      "type": "array",
-      "items": {"type": "string", "minLength": 1},
-      "uniqueItems": true
-    },
-    "timeout_seconds": {"type": "integer", "minimum": 1},
     "notes": {"type": "string"}
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"authorization_tier": {"maximum": 2}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {
+          "reversible": {"const": true},
+          "destructive": {"const": false}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"authorization_tier": {"maximum": 1}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {
+          "compensation_required": {"const": false},
+          "compensation_available": {"const": false}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"authorization_tier": {"minimum": 2}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {"compensation_required": {"const": true}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"authorization_tier": {"const": 2}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {"compensation_available": {"const": true}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"authorization_tier": {"const": 0}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {"blast_radius": {"const": "none"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"authorization_tier": {"minimum": 1}},
+        "required": ["authorization_tier"]
+      },
+      "then": {
+        "properties": {"blast_radius": {"not": {"const": "none"}}}
+      }
+    }
+  ]
 }

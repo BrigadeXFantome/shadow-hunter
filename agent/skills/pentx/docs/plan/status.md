@@ -1,18 +1,19 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-18
+Dernière mise à jour : 2026-12-19
 
 ## Phase courante
 
 **Sprint 1 — Mandat et scope (S1-1 à S1-5 implémentés et fusionnés).**
-**Sprint 2 — Budget et bruit adaptatif (S2-1 à S2-3 fusionnés ; S2-4 implémenté, revue en cours).**
+**Sprint 2 — Budget et bruit adaptatif (S2-1 à S2-4 fusionnés ; S2-5 implémenté, revue en cours).**
 
 - Branche programme : `feat/pentx-autonomy` (Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0-7 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), S0-1 via PR [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11), jalon S0 via PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19)).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
 - Branche S2-3 : `feat/s2-detection-score` depuis `feat/pentx-autonomy`, fusionnée via PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) (`91a5a0f`).
-- Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) ouverte.
+- Branche S2-4 : `feat/s2-circuit-breaker` depuis `feat/pentx-autonomy` (`91a5a0f`), fusionnée via PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) (`c902422`).
+- Branche S2-5 : `feat/s2-cost-planner` depuis `feat/pentx-autonomy` (`c902422`), implémentation et documentation prêtes pour revue.
 - Branche tâche : `feat/s1-gate-cli-integration` (S1-5) fusionnée ; branche locale supprimée.
 - Documentation : S0 finalisé ; `main` contient le jalon S0 avec le tag `pentx-autonomy-s0` (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20)).
 - Runtime : journal d'actions hash-chaîné, vérification TLS, scope fail-closed
@@ -86,7 +87,13 @@ Dernière mise à jour : 2026-12-18
   `RiskBudget.allow_detection_recovery`, isolement des branches, reprise
   opérateur), `MissionController` (suspension/arrêt, notices, re-planification,
   reprise, état persistant) et section `Circuit Breaker & Suspension` du
-  rapport échappée.
+  rapport échappée ; S2-5 : `scripts/lib/planner.py` (politique versionnée
+  `1.0`, coût déterministe base/tier/requêtes/destructif/résistance, valeur
+  attendue et confiance minimale par action, filtrage confiance/capacité/
+  budget/intégrité, tri par phase puis valeur/risque/coût, alternatives
+  motivées, rationale et fallback dégradé sous budget), intégration
+  `MissionController` (statut budget/détection du gate, exceptions
+  fail-closed) et `MissionTrace` (plan complet dans les décisions).
 - `main` : jalon S0 fusionné via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`), tag `pentx-autonomy-s0` ; S1 non fusionné.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
@@ -124,11 +131,11 @@ Dernière mise à jour : 2026-12-18
 
 ## Prochaines actions
 
-1. Finaliser la revue et la PR S2-4 `feat/s2-circuit-breaker` vers
-   `feat/pentx-autonomy` (disjoncteur, sonde unique, suspension 80 %, arrêt
-   100 %, reprise opérateur, mission/rapport, tests et CI).
-2. Après fusion de S2-4, démarrer S2-5 (planner v1 orienté coût) sur une
-   branche dédiée depuis `feat/pentx-autonomy`.
+1. Finaliser la revue et la PR S2-5 `feat/s2-cost-planner` vers
+   `feat/pentx-autonomy` (planner v1 orienté coût, intégration mission/trace,
+   tests et CI).
+2. Après fusion de S2-5, démarrer le Sprint 3 (destruction et suspension) sur
+   une branche dédiée depuis `feat/pentx-autonomy`.
 
 ## Journal
 
@@ -199,3 +206,5 @@ Dernière mise à jour : 2026-12-18
 | 2026-12-18 | S2-3 : 577 tests verts, coverage 87,2 %, safety modules 91,6 % (detection_score 95,7 %), mypy 42 fichiers, bandit HIGH, compileall OK ; `ruff` à valider en CI ; PR [#29](https://github.com/BrigadeXFantome/shadow-hunter/pull/29) ouverte vers `feat/pentx-autonomy` |
 | 2026-12-18 | S2-4 : `circuit_breaker.py` (états, cooldown, résistance soutenue, sonde unique, 80 %/100 %, persistance `0600` stricte par branche), intégration `RiskGate` (cache, récupération budgétaire, reprise), mission/rapport et tests dédiés |
 | 2026-12-18 | S2-4 : 603 tests verts, coverage 87,2 %, safety modules 91,5 % (circuit_breaker 90,2 %), mypy `--no-native-parser` 43 fichiers, bandit HIGH, compileall/benchmark planner/CLI skill-packs OK, audit runtime sans vulnérabilité ; `ruff` non installé localement, à valider en CI ; PR [#30](https://github.com/BrigadeXFantome/shadow-hunter/pull/30) ouverte vers `feat/pentx-autonomy` |
+| 2026-12-19 | S2-5 : `planner.py` (politique versionnée, coût base/tier/requêtes/destructif/résistance, valeur et confiance par action, filtrage applicabilité/capacité/confiance/budget/intégrité, tri par phase puis valeur/risque/coût, alternatives, rationale, fallback dégradé sans contournement du budget), `MissionController` (statut budget/détection du gate) et `MissionTrace` (plan complet par décision) |
+| 2026-12-19 | S2-5 : 619 tests verts, coverage 87,3 %, safety modules 91,5 %, planner 89,0 %, mypy `--no-native-parser` 43 fichiers, bandit HIGH, pyflakes OK, compileall/benchmark planner/CLI skill-packs OK ; `ruff` non installé localement, à valider en CI |

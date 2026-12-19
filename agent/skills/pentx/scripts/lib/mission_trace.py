@@ -106,6 +106,7 @@ class MissionTrace:
         state: Any,
         findings: Iterable[Any],
         action: Any,
+        plan: Any = None,
     ) -> None:
         payload = {
             "version": TRACE_VERSION,
@@ -141,6 +142,14 @@ class MissionTrace:
             "profile": dict(getattr(state, "target_profile", {}) or {}),
             "coverage": dict(getattr(state, "coverage", {}) or {}),
         }
+        if plan is not None:
+            plan_payload = (
+                plan.to_dict()
+                if hasattr(plan, "to_dict")
+                else dict(plan) if isinstance(plan, dict) else None
+            )
+            if plan_payload is not None:
+                payload["plan"] = plan_payload
         self._append(payload)
 
     def result(self, *, iteration: int, result: Any, state: Any = None) -> None:

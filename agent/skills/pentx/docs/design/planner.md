@@ -80,3 +80,18 @@ On timeout, missing costs, or graph size beyond the limit:
 - Capability filtering.
 - Degraded fallback safety.
 - Alternatives/rationale presence.
+
+## Current implementation (S2-5 baseline)
+
+`scripts/lib/planner.py` provides the deterministic greedy baseline consumed
+by `MissionController`. It validates a versioned policy, estimates cost from
+base/tier/requests/destructive/resistance weights, derives expected value and
+minimum confidence from action metadata or technique cards, and filters by
+applicability, capability, confidence, budget/integrity status, and detection
+ceiling. Feasible candidates are ordered by phase, then expected value
+descending, risk tier ascending, expected cost ascending, and action ID.
+The result includes rejected alternatives, rationale, reservation, policy
+version, and `degraded`; invalid policy/detection/value metadata triggers a
+safe fallback that remains subject to budget and gate checks. Dynamic graph
+search, cost caching, goal selectors, and Dijkstra/A*/k-shortest remain in
+S4b.

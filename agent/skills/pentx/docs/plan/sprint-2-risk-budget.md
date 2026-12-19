@@ -1,6 +1,6 @@
 # Sprint 2 — Budget de risque et bruit adaptatif
 
-**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-4 sur `feat/s2-circuit-breaker`)
+**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-5 sur `feat/s2-cost-planner`)
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 
@@ -74,3 +74,26 @@ pause de branche, puis la reprise après cooldown.
 - Tests : ouverture/cooldown/sonde unique/reprise, résistance soutenue, 80 %/100 %
   Co-Pilot et Auto-Pilot, corruption et persistance, cache, isolation des
   branches, replay budgétaire et intégration mission/rapport.
+
+## Implémentation (S2-5)
+
+- `scripts/lib/planner.py` : politique versionnée `1.0`, estimation de coût
+  déterministe (base, tier, requêtes, potentiel destructif et résistance
+  `DetectionScore`), valeur attendue et seuil de confiance par action,
+  filtrage applicabilité/capacité/confiance/budget/intégrité, tri par phase
+  puis valeur décroissante, risque croissant et coût croissant, alternatives
+  motivées et fallback `halt`.
+- `Plan` expose action, cible, coût et valeur attendus, tier, confiance
+  minimale, réservation, alternatives, rationale, `degraded`, version de
+  politique et score de détection. Un budget absent/invalide ou un état
+  d'intégrité non `ok` échoue fermé ; le mode dégradé (politique, détection ou
+  valeur invalide) reste soumis à toutes les limites du budget.
+- `MissionController` transmet l'état du budget et de la détection issus du
+  `RiskGate` (hors `gate_absent`, exceptions converties en états fail-closed)
+  et `MissionTrace` journalise le plan complet dans chaque événement
+  `decision`. `Planner.next_action()` et `pending_core()` restent compatibles.
+- Tests : déterminisme/sérialisation, valeur égale → risque moindre, résistance
+  → coût supérieur, seuil de confiance, capacité, limites et intégrité du
+  budget, plafond de détection, fallback dégradé sous budget, objets
+  `RiskBudget`/`DetectionScore` réels, alternative `halt`, intégration
+  mission/trace.

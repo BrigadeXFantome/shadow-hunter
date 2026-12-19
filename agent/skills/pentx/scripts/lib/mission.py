@@ -808,6 +808,7 @@ class MissionController:
         findings: List[Dict[str, Any]],
         action: ActionSpec,
         iteration: int,
+        plan: Any = None,
     ) -> None:
         trace = self._ensure_trace(state)
         if trace is None:
@@ -818,6 +819,7 @@ class MissionController:
                 state=state,
                 findings=findings,
                 action=action,
+                plan=plan,
             )
         except Exception as exc:
             print(f"  [TRACE] decision write failed: {type(exc).__name__}: {exc}")
@@ -1822,19 +1824,46 @@ class MissionController:
 
             findings = self._observe(state)
             self._refresh_technique_actions()
-            spec = self.planner.next_action(
-                state,
-                findings,
-                self.profile,
-                self.coverage,
-            )
+            budget_status = None
+            detection_status = None
+            if self.gate is not None and not getattr(self.gate, "gate_absent", False):
+                budget_method = getattr(self.gate, "budget_status", None)
+                if callable(budget_method):
+                    try:
+                        budget_status = budget_method()
+                    except Exception:
+                        budget_status = {"state": "unavailable"}
+                detection_method = getattr(self.gate, "detection_status", None)
+                if callable(detection_method):
+                    try:
+                        detection_status = detection_method()
+                    except Exception:
+                        detection_status = {"score": 1.0}
+            plan = None
+            if hasattr(self.planner, "plan"):
+                plan = self.planner.plan(
+                    state,
+                    findings,
+                    self.profile,
+                    self.coverage,
+                    budget=budget_status,
+                    detection_score=detection_status,
+                )
+                spec = plan.action if plan is not None else None
+            else:
+                spec = self.planner.next_action(
+                    state,
+                    findings,
+                    self.profile,
+                    self.coverage,
+                )
             if spec is None:
                 state.status = "done"
                 state.stop_reason = "no remaining actions"
                 break
 
             iteration = state.iteration + 1
-            self._trace_decision(state, findings, spec, iteration)
+            self._trace_decision(state, findings, spec, iteration, plan=plan)
             result = self.executor.execute(spec)
 
             if result.blocked:

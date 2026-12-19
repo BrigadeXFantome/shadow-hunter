@@ -39,6 +39,13 @@ All notable changes to the Pentx skill are documented here. The format follows
   serializable `Plan`/`PlanAlternative` payloads, and a degraded fallback that
   still enforces every budget limit. Missions now pass gate budget/detection
   status into the planner and record the full plan in decision trace events.
+- S3-1 authoritative destruction policy (`scripts/lib/destruction_policy.py`
+  and `config/destruction_policy.json`): schema-versioned profiles for all 21
+  risk actions with strict validation, `authorization_tier` 0–3, reversibility,
+  blast radius, compensation requirements, and allowed themes. `RiskGate`,
+  `Planner`, `execution_policy`, `action_registry`, and `technique_card` now
+  consume profiles; unknown actions and missing/corrupt profiles fail closed,
+  and `compute_policy_hash()` binds the destruction policy into the mandate.
 
 ### Changed
 

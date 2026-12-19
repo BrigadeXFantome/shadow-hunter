@@ -2,7 +2,7 @@
 
 **Branche d'intégration :** `feat/s3-destruction` depuis `feat/pentx-autonomy`
 (`105a67c`)
-**Statut :** planifié — plan détaillé proposé le 2026-12-19
+**Statut :** en cours — S3-1 implémenté, validation et PR en cours
 **Effort :** 7–9 j-h (6–8 j-h nominal + 1 j-h de revue sécurité)
 **Objectif :** rendre les actions destructives exceptionnelles, bornées,
 explicites et compensées, et suspendre uniquement la branche concernée.
@@ -64,7 +64,7 @@ radius et l'exigence de compensation.
 **Fichiers proposés :**
 
 - `scripts/lib/destruction_policy.py` ;
-- `scripts/config/destruction_policy.json` (versionné) ;
+- `config/destruction_policy.json` (versionné) ;
 - extension de `action_registry.py`/`technique_card.py` pour exposer le profil
   sans casser les cartes existantes ;
 - intégration `risk_gate.py`, `execution_policy.py`, `planner.py`.
@@ -100,7 +100,7 @@ sans transformer une approbation de plan en autorisation générale.
 **Fichiers proposés :**
 
 - `scripts/lib/destructive_window.py` ;
-- `scripts/config/destruction_policy.json` pour les limites de fenêtre ;
+- `config/destruction_policy.json` pour les limites de fenêtre ;
 - `scripts/lib/mandate.py` pour le schéma `tier_limits.destructive_window` ;
 - `scripts/pentx.py` et `scripts/lib/approval_cli.py` pour les commandes
   opérateur ;

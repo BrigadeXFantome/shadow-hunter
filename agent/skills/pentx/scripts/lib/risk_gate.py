@@ -56,6 +56,12 @@ from approvals import (
     ApprovalStatus,
     LocalApprovalChannel,
 )
+from destruction_policy import (
+    ActionProfile,
+    DestructionPolicy,
+    DestructionPolicyError,
+    coerce_destruction_policy,
+)
 from execution_policy import (
     AdaptiveDirective,
     DecisionSource,
@@ -63,10 +69,11 @@ from execution_policy import (
     ExecutionMode,
     HumanAuthorization,
     ImpactClass,
+    authorization_tier_for_action,
     impact_for_action,
     is_irreversible,
 )
-from risk_engine import RiskManager, RiskVerdict
+from risk_engine import RiskManager, RiskVector, RiskVerdict
 from risk_budget import (
     BudgetError,
     BudgetEstimate,
@@ -90,7 +97,7 @@ from mandate import (
     load_mandate,
     verify_mandate,
 )
-from risk_policy import Tier
+from risk_policy import GateMode, Tier
 from scope_context import (
     ScopeContext,
     ScopeDecision,
@@ -344,15 +351,18 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
 def compute_policy_hash(
     gate_policy: Optional[GatePolicy] = None,
     manager: Optional[RiskManager] = None,
+    destruction_policy: Optional[Any] = None,
 ) -> str:
     """Return the stable policy digest bound into every signed mandate."""
 
     policy = gate_policy if gate_policy is not None else load_gate_policy()
     risk_manager = manager if manager is not None else RiskManager()
+    profiles = coerce_destruction_policy(destruction_policy)
     return _digest(
         {
             "gate_policy": policy,
             "risk_policy": getattr(risk_manager, "policy", None),
+            "destruction_policy": profiles,
             "strict_spec": getattr(risk_manager, "strict_spec", None),
             "require_attestation": getattr(
                 risk_manager, "require_attestation", None
@@ -365,18 +375,17 @@ active_policy_hash = compute_policy_hash
 policy_hash_for = compute_policy_hash
 
 
-def action_tier_for(action: Any) -> int:
-    """Map an action to the S1 tier scale (0..3)."""
+def action_tier_for(action: Any, policy: Any = None) -> int:
+    """Map an action to the authoritative destruction tier (0..3).
+
+    ``PLAN`` is a gate workflow pseudo-action and is always evaluated at tier
+    0.  Every real action without a valid destruction profile is refused.
+    """
 
     name = str(action or "").strip().upper()
-    if name in ("", "PLAN", "PASSIVE"):
+    if name == "PLAN":
         return 0
-    impact = impact_for_action(name)
-    if impact == ImpactClass.REVERSIBLE:
-        return 1
-    if impact == ImpactClass.DEGRADING:
-        return 2
-    return 3
+    return int(authorization_tier_for_action(name, policy=policy))
 
 
 @dataclass
@@ -568,6 +577,8 @@ class GateDecision:
     budget: Dict[str, Any] = field(default_factory=dict)
     budget_remaining: int = 0
     circuit_breaker: Dict[str, Any] = field(default_factory=dict)
+    authorization_tier: Optional[int] = None
+    destruction_profile: Optional[ActionProfile] = None
 
     @property
     def allowed(self) -> bool:
@@ -619,6 +630,12 @@ class GateDecision:
             "budget": dict(self.budget),
             "budget_remaining": int(self.budget_remaining),
             "circuit_breaker": dict(self.circuit_breaker),
+            "authorization_tier": self.authorization_tier,
+            "destruction_profile": (
+                self.destruction_profile.to_dict()
+                if self.destruction_profile is not None
+                else None
+            ),
         }
 
 
@@ -856,6 +873,7 @@ class RiskGate:
         operator_grant: Optional[OperatorGrant] = None,
         *,
         safe_mode: bool = False,
+        destruction_policy: Optional[Any] = None,
         audit: Optional[GateAudit] = None,
         quick_approval_prompt: Optional[Callable[[Any], bool]] = None,
         approval_channel: Optional[ApprovalChannel] = None,
@@ -905,6 +923,7 @@ class RiskGate:
         )
         self.manager = manager or RiskManager()
         self.policy = gate_policy or load_gate_policy()
+        self.destruction_policy = coerce_destruction_policy(destruction_policy)
         self.grant = operator_grant or OperatorGrant()
         self.grant.cap = self.policy.resolve_level(self.grant.cap, "cap")
         self.grant.floor = self.policy.resolve_level(self.grant.floor, "floor")
@@ -1067,7 +1086,9 @@ class RiskGate:
             self._cache_invalidate("epoch_set")
 
     def _policy_fingerprint(self) -> str:
-        return compute_policy_hash(self.policy, self.manager)
+        return compute_policy_hash(
+            self.policy, self.manager, self.destruction_policy
+        )
 
     @property
     def policy_hash(self) -> str:
@@ -2609,7 +2630,7 @@ class RiskGate:
                 "mission_id": self.mission_id,
                 "mandate_id": self.mandate_id,
                 "mandate": self._mandate_fingerprint(),
-                "action_tier": action_tier_for(action),
+                "action_tier": self._authorization_tier(action),
                 "graph_version": self.graph_version,
                 "asset_graph_version": self.asset_graph_version,
                 "adaptive_factors": dict(self._adaptive_factors),
@@ -2728,6 +2749,98 @@ class RiskGate:
         decision.circuit_breaker = self.circuit_breaker_status()
         self.audit.append(decision.to_dict())
         return decision
+
+    def _authorization_profile(self, action: Any) -> ActionProfile:
+        return self.destruction_policy.profile_for(action)
+
+    def _authorization_tier(self, action: Any) -> int:
+        name = str(action or "").strip().upper()
+        if name == "PLAN":
+            return 0
+        return int(self._authorization_profile(name).authorization_tier)
+
+    def _minimum_level_for_authorization_tier(self, tier: int) -> float:
+        if int(tier) >= 3:
+            tier_name = "High"
+        elif int(tier) == 2:
+            tier_name = "Medium"
+        else:
+            return 0.0
+        profiles = list(getattr(self.policy, "profiles", []) or [])
+        for index, candidate in enumerate(profiles):
+            if str(candidate.get("tier", "")) != tier_name:
+                continue
+            if index == 0:
+                return 0.0
+            previous = profiles[index - 1]
+            try:
+                return float(previous.get("max_level", 0.0)) + 0.0001
+            except (TypeError, ValueError):
+                break
+        raw = self.policy.tier_levels.get(tier_name) or {}
+        try:
+            return float(raw.get("floor", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _impact_for(self, action: Any) -> ImpactClass:
+        try:
+            return impact_for_action(action, self.destruction_policy)
+        except DestructionPolicyError:
+            return impact_for_action(action)
+
+    def _destruction_policy_denied(
+        self,
+        action: Any,
+        goal: Any,
+        *,
+        reason: str,
+        reason_code: str,
+        source: str = "destruction_policy_denied",
+    ) -> GateDecision:
+        try:
+            goal_normalizer = getattr(self.manager, "_normalize_goal", None)
+            goal_name = (
+                goal_normalizer(goal)
+                if callable(goal_normalizer)
+                else str(goal or "").strip().upper()
+            )
+        except Exception:
+            goal_name = str(goal or "").strip().upper() or "RECON"
+        action_name = str(action or "").strip().upper() or "UNKNOWN"
+        message = (
+            f"destruction policy denied {action_name} ({reason_code}): {reason}"
+        )
+        verdict = RiskVerdict(
+            action=action_name,
+            goal=goal_name or "RECON",
+            vector=RiskVector(0.0, 10.0, 0.0),
+            intensity=10.0,
+            composite=10.0,
+            computed_tier=Tier.CATASTROPHIC,
+            applied_tier=Tier.CATASTROPHIC,
+            gate_mode=GateMode.HALT_REVIEW,
+            denied=True,
+            requires_approval=True,
+            reasons=[message],
+            policy_version=str(
+                getattr(getattr(self.manager, "policy", None), "version", "") or ""
+            ),
+        )
+        level = max(0.0, min(10.0, float(self.grant.cap)))
+        profile = self._profile_for(level, action_name)
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            source,
+            [message],
+            mode=ExecutionMode.DENY,
+            impact_class=ImpactClass.CATASTROPHIC,
+            operator_notice=message,
+            reason_code=reason_code,
+        )
 
     def _validate_policy_consistency(self) -> None:
         gate_deny = set(self.policy.hard_deny_actions)
@@ -3072,7 +3185,7 @@ class RiskGate:
             sub_actions=[action] if kind != "plan" else [],
             tier=getattr(verdict.applied_tier, "value", str(verdict.applied_tier)),
             composite=float(getattr(verdict, "composite", 0.0) or 0.0),
-            impact=getattr(impact_for_action(action), "value", ""),
+            impact=getattr(self._impact_for(action), "value", ""),
             profile=profile.tier,
             reasons=list(reasons)[-6:],
             approval_id=approval_id,
@@ -3531,7 +3644,14 @@ class RiskGate:
             if cache_key is not None
             else str(self._evaluation_cache_key)
         )
-        impact = impact_class or impact_for_action(verdict.action)
+        destruction_profile: Optional[ActionProfile] = None
+        authorization_tier: Optional[int] = None
+        try:
+            destruction_profile = self.destruction_policy.profile_for(verdict.action)
+            authorization_tier = int(destruction_profile.authorization_tier)
+        except DestructionPolicyError:
+            destruction_profile = None
+        impact = impact_class or self._impact_for(verdict.action)
         if mode is None:
             if status in (GateStatus.DENY, GateStatus.SAFE_BLOCKED, GateStatus.SCOPE_BLOCKED):
                 mode = ExecutionMode.DENY
@@ -3618,6 +3738,8 @@ class RiskGate:
             budget=budget_payload,
             budget_remaining=int(budget_payload.get("requests_remaining", 0)),
             circuit_breaker=self.circuit_breaker_status(),
+            authorization_tier=authorization_tier,
+            destruction_profile=destruction_profile,
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -4311,15 +4433,31 @@ class RiskGate:
         )
         action_name = verdict.action
         reasons = list(verdict.reasons)
+        profile_record: Optional[ActionProfile] = None
+        try:
+            profile_record = self.destruction_policy.profile_for(action_name)
+        except DestructionPolicyError:
+            profile_record = None
+        minimum_level = (
+            self._minimum_level_for_authorization_tier(
+                profile_record.authorization_tier
+            )
+            if profile_record is not None
+            else 0.0
+        )
         ceiling = self.policy.ceiling_for(action_name)
         level = min(
             ceiling,
             float(self.grant.cap),
-            max(float(verdict.intensity), float(self.grant.floor)),
+            max(
+                float(verdict.intensity),
+                float(self.grant.floor),
+                minimum_level,
+            ),
         )
         level = max(0.0, min(10.0, level))
         profile = self._profile_for(level, action_name)
-        impact = impact_for_action(action_name)
+        impact = self._impact_for(action_name)
         return verdict, reasons, level, profile, impact
 
     def _mandate_max_tier(self) -> int:
@@ -4403,6 +4541,24 @@ class RiskGate:
             )
         except Exception:
             goal_preview = str(goal or "").strip().upper()
+        if action_preview is None:
+            return self._destruction_policy_denied(
+                str(action or ""),
+                goal,
+                reason="action is not recognized by the risk policy",
+                reason_code="unknown_action",
+            )
+        action_profile: Optional[ActionProfile] = None
+        if action_preview != "PLAN":
+            try:
+                action_profile = self.destruction_policy.profile_for(action_preview)
+            except DestructionPolicyError as exc:
+                return self._destruction_policy_denied(
+                    action_preview,
+                    goal,
+                    reason=str(exc),
+                    reason_code="destruction_profile_missing",
+                )
         try:
             reservation_data = budget_reservation
             if reservation_data is not None and not isinstance(
@@ -4483,7 +4639,11 @@ class RiskGate:
         scope_decision: Optional[ScopeDecision] = None
         budget_issue: Optional[Tuple[str, str]] = budget_parse_issue
         skip_budget = action_preview == "PLAN"
-        pre_tier = action_tier_for(action_preview) if action_preview is not None else 0
+        pre_tier = (
+            int(action_profile.authorization_tier)
+            if action_profile is not None
+            else 0
+        )
         pre_max_tier = self._mandate_max_tier()
         tier_exceeded = self.mandate is not None and pre_tier > pre_max_tier
 
@@ -4624,7 +4784,15 @@ class RiskGate:
             identity=identity,
         )
         action_name = verdict.action
-        action_tier = action_tier_for(action_name)
+        try:
+            action_tier = self._authorization_tier(action_name)
+        except DestructionPolicyError as exc:
+            return self._destruction_policy_denied(
+                action_name,
+                goal,
+                reason=str(exc),
+                reason_code="destruction_profile_missing",
+            )
 
         if scope_decision is None:
             scope_decision = self._evaluate_scope(

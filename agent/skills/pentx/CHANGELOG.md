@@ -67,6 +67,20 @@ All notable changes to the Pentx skill are documented here. The format follows
   simulation that never consumes authorization or resumes branches; and safe
   audit records without raw signatures. CI safety-module coverage now includes
   `lib/destructive_gate.py`.
+- S3-4 verified compensation (`scripts/lib/compensation.py`): strict
+  `CompensationPlan`/profile validation and authorization-tier elevation for
+  non-restorable Tier 3 plans; timeout-bounded capture, restore, and
+  verification adapters; idempotent result cache and concurrency guards;
+  hash-chained before/after compensation journal events; operator notification
+  and branch suspension on `Compensation-Failed`; and no-op simulation.
+  `ActionExecutor` refuses Tier 2/3 actions with missing or invalid plans
+  before execution, records plan hashes in gate and batch decisions, runs the
+  capture → action → restore/verify sequence, skips destructive tools during
+  simulation, and surfaces compensation status/reason codes on
+  `ActionResult`. `RiskGate` and `DestructiveBatchGate` expose and bind
+  compensation metadata; `MissionController` accepts an optional controller and
+  plan mapping; coverage matrices treat compensation failures as blocked; and
+  CI safety-module coverage now includes `lib/compensation.py`.
 
 ### Changed
 

@@ -18,7 +18,7 @@ import math
 import re
 import secrets
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -849,6 +849,7 @@ class BatchActionDecision:
     window_verified: bool = False
     window: Optional[Dict[str, Any]] = None
     attestation: Optional[Dict[str, Any]] = None
+    compensation_plan_hash: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -867,6 +868,7 @@ class BatchActionDecision:
             "attestation": (
                 copy.deepcopy(self.attestation) if self.attestation is not None else None
             ),
+            "compensation_plan_hash": self.compensation_plan_hash,
         }
 
 
@@ -896,6 +898,7 @@ class DestructiveBatchDecision:
     branch_resumed: bool = False
     blast_radius: Dict[str, Any] = field(default_factory=dict)
     evaluated_at: str = ""
+    compensation_plan_hashes: Dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -933,6 +936,7 @@ class DestructiveBatchDecision:
             "branch_resumed": bool(self.branch_resumed),
             "blast_radius": copy.deepcopy(dict(self.blast_radius)),
             "evaluated_at": self.evaluated_at,
+            "compensation_plan_hashes": dict(self.compensation_plan_hashes),
         }
 
 
@@ -964,6 +968,7 @@ class DestructiveBatchGate:
         ttl_seconds: float = DEFAULT_BATCH_TTL_SECONDS,
         clock: Optional[Callable[[], Any]] = None,
         policy_hash: Optional[str] = None,
+        compensation_plans: Optional[Any] = None,
     ) -> None:
         if mandate is None:
             raise ValueError("a verified mandate is required")
@@ -1024,6 +1029,7 @@ class DestructiveBatchGate:
             else _field(mandate, "policy_hash", "")
         )
         self.policy_hash = str(selected_hash or "")
+        self.compensation_plans = compensation_plans
         self.audit = audit if audit is not None else []
         self._batches: Dict[str, DestructiveBatchRequest] = {}
         self._lock = threading.RLock()
@@ -1318,6 +1324,41 @@ class DestructiveBatchGate:
             return self.load_batch(batch)
         raise BatchMalformed("batch must be a request, object, or batch id")
 
+    def _compensation_plan_map(
+        self, request: DestructiveBatchRequest
+    ) -> Dict[str, Any]:
+        configured = self.compensation_plans
+        if configured is None:
+            return {}
+        from compensation import CompensationPlanInvalid, require_compensation_plan
+
+        if not callable(configured) and not isinstance(configured, Mapping):
+            raise CompensationPlanInvalid(
+                "compensation_plans must be a mapping or resolver"
+            )
+        resolved: Dict[str, Any] = {}
+        for action in request.actions:
+            if callable(configured):
+                try:
+                    raw = configured(action.action_id)
+                except KeyError:
+                    raw = None
+            else:
+                raw = configured.get(action.action_id)
+            plan = require_compensation_plan(
+                raw,
+                action_id=action.action_id,
+                policy=self.policy,
+            )
+            if plan is not None:
+                resolved[action.action_id] = plan
+        return resolved
+
+    def _validate_compensation_plans(
+        self, request: DestructiveBatchRequest
+    ) -> Dict[str, Any]:
+        return self._compensation_plan_map(request)
+
     @staticmethod
     def _status_from_approval(approval: ApprovalRequest, now: datetime) -> str:
         effective = approval.effective_status(now)
@@ -1349,6 +1390,7 @@ class DestructiveBatchGate:
         )
         self._validate_runtime_binding(request, now_dt)
         self._validate_scope(request, now_dt)
+        self._validate_compensation_plans(request)
         return request
 
     def request_batch(
@@ -1370,6 +1412,7 @@ class DestructiveBatchGate:
             self._validate_scope(resolved, now_dt)
         else:
             raise BatchMalformed("request must be a DestructiveBatchRequest or object")
+        self._validate_compensation_plans(resolved)
         approval = self._submit_approval(resolved, now_dt)
         self._sync_request_from_approval(resolved, approval, now_dt)
         try:
@@ -1548,6 +1591,20 @@ class DestructiveBatchGate:
             branch_snapshot
             and branch_snapshot.get("state") == CircuitState.SUSPENDED.value
         )
+        plan_map = self._compensation_plan_map(request)
+        plan_hashes = {
+            action_id: plan.plan_hash for action_id, plan in plan_map.items()
+        }
+        if plan_hashes:
+            actions = tuple(
+                replace(
+                    action,
+                    compensation_plan_hash=plan_hashes.get(
+                        action.action_id, action.compensation_plan_hash
+                    ),
+                )
+                for action in actions
+            )
         decision = DestructiveBatchDecision(
             batch_id=request.batch_id,
             audit_id=request.audit_id,
@@ -1573,6 +1630,7 @@ class DestructiveBatchGate:
             branch_resumed=branch_resumed,
             blast_radius=copy.deepcopy(dict(request.blast_radius)),
             evaluated_at=_format_utc(now),
+            compensation_plan_hashes=plan_hashes,
         )
         self._record(
             "decision", {"batch_id": request.batch_id, "decision": decision.to_dict()}, now
@@ -1973,6 +2031,12 @@ class DestructiveBatchGate:
             raise
         except DestructiveBatchError as exc:
             return self._denied(request, now_dt, exc.error_code, str(exc))
+        from compensation import CompensationError
+
+        try:
+            self._validate_compensation_plans(request)
+        except CompensationError as exc:
+            return self._denied(request, now_dt, exc.reason_code, str(exc))
         try:
             approval = self.approval_channel.get(request.approval_id)
         except ApprovalError as exc:

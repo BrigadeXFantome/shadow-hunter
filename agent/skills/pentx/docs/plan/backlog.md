@@ -59,7 +59,7 @@ Sprint 2 terminé et fusionné le 2026-12-19 (S2-5 via PR
 | S3-1 | Modèle de tiers | ADR-0004 | done |
 | S3-2 | Fenêtres signées | ADR-0004 | done |
 | S3-3 | Batch destructif + ephemeral | ADR-0004 | in-progress |
-| S3-4 | Compensation | ADR-0004 | todo |
+| S3-4 | Compensation | ADR-0004 | in-progress |
 | S3-5 | Suspension de branche | ADR-0004 | todo |
 
 ## Sprint 4a — AssetGraph

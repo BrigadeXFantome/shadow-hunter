@@ -592,6 +592,8 @@ class GateDecision:
     circuit_breaker: Dict[str, Any] = field(default_factory=dict)
     authorization_tier: Optional[int] = None
     destruction_profile: Optional[ActionProfile] = None
+    compensation_plan_hash: str = ""
+    compensation_possible: Optional[bool] = None
 
     @property
     def allowed(self) -> bool:
@@ -608,6 +610,22 @@ class GateDecision:
     @property
     def signed_window(self) -> Optional[Dict[str, Any]]:
         return self.window
+
+    def validate_compensation(self, plan: Any = None) -> Any:
+        from compensation import CompensationPlanInvalid, require_compensation_plan
+
+        if self.destruction_profile is None:
+            raise CompensationPlanInvalid(
+                "gate decision has no destruction profile"
+            )
+        resolved = require_compensation_plan(
+            plan,
+            action_id=self.destruction_profile.action_id,
+            profile=self.destruction_profile,
+        )
+        self.compensation_plan_hash = resolved.plan_hash if resolved else ""
+        self.compensation_possible = bool(resolved.possible) if resolved else False
+        return resolved
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -660,7 +678,13 @@ class GateDecision:
                 if self.destruction_profile is not None
                 else None
             ),
+            "compensation_plan_hash": self.compensation_plan_hash,
+            "compensation_possible": self.compensation_possible,
         }
+
+
+def validate_compensation_decision(decision: GateDecision, plan: Any = None) -> Any:
+    return decision.validate_compensation(plan)
 
 
 @dataclass
@@ -3810,6 +3834,11 @@ class RiskGate:
             circuit_breaker=self.circuit_breaker_status(),
             authorization_tier=authorization_tier,
             destruction_profile=destruction_profile,
+            compensation_possible=(
+                bool(destruction_profile.compensation_available)
+                if destruction_profile is not None
+                else None
+            ),
         )
         self.audit.append(decision.to_dict())
         return decision

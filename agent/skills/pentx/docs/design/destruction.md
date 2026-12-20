@@ -93,11 +93,20 @@ with unrelated branches untouched.
 
 ## Compensation
 
-- Required for Tier 2/3 when the target state is restorable.
-- The plan is recorded before execution.
-- After execution, compensation is verified; failure sets
+- Required for Tier 2/3 when the target state is restorable. Tier 2 requires a
+  restorable plan; non-restorable plans are only valid for Tier 3 and use the
+  strongest authorization path without making a false restoration promise.
+- A plan carries `compensation_id`, `action_id`, strategy, snapshot/restore/
+  verify references, a bounded timeout, an expected state hash, and whether
+  restoration is possible.
+- The plan and its hash are recorded before execution and bound into gate /
+  batch decisions. State is captured before the action, then restored and
+  verified after execution.
+- Compensation is idempotent and journaled before and after. Failure sets
   `Compensation-Failed`, notifies the operator, and blocks further destructive
-  actions in the branch.
+  actions in the branch through the circuit breaker.
+- Simulation follows the same validation path with a no-op adapter and never
+  invokes a destructive tool.
 
 ## Branch suspension
 
@@ -143,9 +152,12 @@ no-op adapter. It must never invoke a destructive tool. The result is labeled
   triggers branch suspension. `BranchCircuitBreaker.suspend()` isolates the
   affected branch until an operator decision and fresh gate evaluation.
 - `scripts/lib/compensation.py` supplies the compensation-plan contract and
-  verified snapshot/execute/verify flow. Failure records
-  `Compensation-Failed`, notifies the operator, and blocks further destructive
-  actions in the branch.
+  verified snapshot/execute/verify flow. `ActionExecutor` refuses Tier 2/3
+  actions without a valid plan before execution, journals before/after
+  compensation events, and settles successful runs as `Compensated` or
+  `Simulated`. Failure records `Compensation-Failed`, notifies the operator,
+  and blocks further destructive actions in the branch; gates bind the
+  compensation plan hash to their decisions.
 - `circuit_breaker.py` and `mission.py` are extended with typed suspension
   reasons and explicit resume semantics rather than a second state machine.
   The full work breakdown, ordering, test matrix, and exit gate are in

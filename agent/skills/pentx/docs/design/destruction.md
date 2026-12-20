@@ -112,14 +112,31 @@ with unrelated branches untouched.
 
 Triggers:
 
-- scope extension;
+- scope extension or exclusion change;
 - tier increase;
 - 80% budget consumption;
 - destructive batch;
-- mandate/policy change.
+- mandate or policy change;
+- `Compensation-Failed`;
+- missing or invalid signed window for a Tier 3 action.
 
-Only the branch suspends. Other branches continue. Resume requires an operator
-decision and a fresh gate evaluation.
+Only the branch suspends. Other branches continue. `BranchCircuitBreaker`
+persists typed suspension reasons (`scope_extension`, `scope_changed`,
+`tier_escalation`, `destructive_batch`, `budget_suspended_80`,
+`mandate_changed`, `policy_changed`, `compensation_failed`,
+`signed_window_missing`, `signed_window_invalid`), the affected scope,
+suspension timestamp, and the operator action required in the strict `0600`
+per-branch state. `RiskGate` invalidates cache when the mandate or policy
+changes and suspends the branch locally; Auto-Pilot only keeps explicitly
+in-root auto scope amendments active. Decisions after suspension deny with
+`branch_suspended` while the typed reason remains visible in breaker status,
+mission notices, and audit output.
+
+Resume requires an explicit operator decision, a compatible verified mandate,
+and a fresh gate evaluation; a suspended branch never blocks unrelated
+branches and resume is never automatic after destruction. Mission state and
+the `Circuit Breaker & Suspension` report section expose the typed reason,
+scope, timestamp, and required operator action.
 
 ## Simulation
 

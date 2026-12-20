@@ -1455,6 +1455,11 @@ class MissionController:
             "probe_in_flight": bool(snapshot.get("probe_in_flight", False)),
             "operator_action_required": breaker_state in ("suspended", "stopped"),
             "replan_required": breaker_state in ("open", "half_open"),
+            "scope": str(snapshot.get("scope", "") or ""),
+            "suspended_at": (
+                snapshot.get("suspended_at") or snapshot.get("opened_at")
+            ),
+            "action_required": str(snapshot.get("action_required", "") or ""),
             "transition_seq": sequence,
         }
         state.suspension = suspension
@@ -1481,6 +1486,10 @@ class MissionController:
                     "reason_code": reason_code,
                     "state": breaker_state,
                     "budget_remaining": suspension["budget_remaining"],
+                    "suspension_reason_code": suspension["reason_code"],
+                    "scope": suspension["scope"],
+                    "suspended_at": suspension["suspended_at"],
+                    "action_required": suspension["action_required"],
                 }
             )
         if breaker_state == "stopped":

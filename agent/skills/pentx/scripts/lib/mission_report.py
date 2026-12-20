@@ -6,7 +6,7 @@ from __future__ import annotations
 import html
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import findings_schema
 
@@ -179,6 +179,15 @@ def _circuit_breaker_rows(state: Any) -> List[str]:
     reason_code = cell(
         snapshot.get("reason_code") or suspension.get("reason_code") or "(none)"
     )
+    scope = cell(
+        snapshot.get("scope") or suspension.get("scope") or ""
+    ) or "(none)"
+    suspended_at = cell(
+        snapshot.get("suspended_at") or suspension.get("suspended_at") or ""
+    ) or "(none)"
+    action_required = cell(
+        snapshot.get("action_required") or suspension.get("action_required") or ""
+    ) or "(none)"
     rows.extend(
         [
             f"| Branch | `{cell(getattr(state, 'branch_id', 'main'))}` |",
@@ -186,6 +195,9 @@ def _circuit_breaker_rows(state: Any) -> List[str]:
             f"| Breaker state | `{breaker_state}` |",
             f"| Reason code | `{reason_code}` |",
             f"| Reason | {reason} |",
+            f"| Scope | {scope} |",
+            f"| Suspended at | {suspended_at} |",
+            f"| Action required | {action_required} |",
             f"| Budget remaining | {cell(snapshot.get('budget_remaining', suspension.get('budget_remaining', 0)))} |",
             "| Budget consumed | "
             f"{cell(snapshot.get('budget_committed', suspension.get('budget_committed', 0)))}/"

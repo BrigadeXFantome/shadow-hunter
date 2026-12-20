@@ -2,8 +2,8 @@
 
 **Branche d'intégration :** `feat/s3-destruction` depuis `feat/pentx-autonomy`
 (`105a67c`)
-**Statut :** en cours — S3-1 implémenté, PR ouverte ; S3-2 implémenté,
-validation et PR en cours
+**Statut :** en cours — S3-1 à S3-4 fusionnés dans `feat/s3-destruction` ;
+S3-5 en validation et PR en cours
 **Effort :** 7–9 j-h (6–8 j-h nominal + 1 j-h de revue sécurité)
 **Objectif :** rendre les actions destructives exceptionnelles, bornées,
 explicites et compensées, et suspendre uniquement la branche concernée.

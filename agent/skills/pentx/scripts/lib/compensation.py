@@ -21,6 +21,7 @@ from action_journal import (
     SIMULATED,
     sanitize_target,
 )
+from circuit_breaker import SuspensionReason
 
 SCHEMA_VERSION = 1
 MAX_TIMEOUT_SECONDS = 3600.0
@@ -984,12 +985,16 @@ class CompensationController:
             return False
         try:
             status = breaker.suspend(
-                reason_code="compensation_failed",
+                reason_code=SuspensionReason.COMPENSATION_FAILED.value,
                 reason=(
                     f"Compensation-Failed for {session.action_id}: {reason}; "
                     "operator decision and fresh gate evaluation required"
                 ),
                 action=session.action_id,
+                scope=(
+                    f"branch:{getattr(breaker, 'branch_id', 'main')} "
+                    f"target:{session.target}"
+                ),
             )
         except Exception:
             status = self._breaker_status()

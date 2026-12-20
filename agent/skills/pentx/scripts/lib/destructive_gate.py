@@ -36,6 +36,7 @@ from circuit_breaker import (
     BranchCircuitBreaker,
     CircuitBreakerError,
     CircuitState,
+    SuspensionReason,
 )
 from destruction_policy import (
     DestructionPolicy,
@@ -1123,9 +1124,10 @@ class DestructiveBatchGate:
             if state in (CircuitState.SUSPENDED.value, CircuitState.STOPPED.value):
                 return
             breaker.suspend(
-                "destructive_batch",
+                SuspensionReason.DESTRUCTIVE_BATCH,
                 f"destructive batch {request.batch_id} remains suspended",
                 action=request.approval_action,
+                scope=f"branch:{request.branch_id} batch:{request.batch_id}",
                 now=now,
             )
         except (CircuitBreakerError, AttributeError):
@@ -1418,10 +1420,11 @@ class DestructiveBatchGate:
         try:
             breaker = self._breaker_for(resolved.branch_id)
             branch = breaker.suspend(
-                "destructive_batch",
+                SuspensionReason.DESTRUCTIVE_BATCH,
                 f"destructive batch {resolved.batch_id} requires operator decision "
                 "and a fresh gate evaluation",
                 action=resolved.approval_action,
+                scope=f"branch:{resolved.branch_id} batch:{resolved.batch_id}",
                 now=now_dt,
             )
         except CircuitBreakerError as exc:

@@ -761,6 +761,12 @@ class RuntimeGateTests(GateFixture):
             self.branch_a.status()["state"],
             "suspended",
         )
+        suspended_status = self.branch_a.status()
+        self.assertEqual(suspended_status["reason_code"], "destructive_batch")
+        self.assertIn("batch:bat_fixture", suspended_status["scope"])
+        self.assertIn("action:", suspended_status["scope"])
+        self.assertIsNotNone(suspended_status["suspended_at"])
+        self.assertIn("blast radius", suspended_status["action_required"])
         self.assertEqual(self.branch_b.status()["state"], "closed")
         self.assertFalse(self.branch_b.status()["suspended"])
         self.assertIn(

@@ -81,6 +81,16 @@ All notable changes to the Pentx skill are documented here. The format follows
   compensation metadata; `MissionController` accepts an optional controller and
   plan mapping; coverage matrices treat compensation failures as blocked; and
   CI safety-module coverage now includes `lib/compensation.py`.
+- S3-5 extended branch suspension (`scripts/lib/circuit_breaker.py`,
+  `risk_gate.py`, `mission.py`, `mission_report.py`): typed operator-visible
+  suspension reasons, scope/timestamp/required-action persistence with legacy
+  alias normalization, triggers for scope extension or exclusion changes, tier
+  escalation, budget threshold, destructive batches, mandate or policy changes,
+  compensation failures, and missing or invalid signed windows. `RiskGate`
+  detects mandate and policy changes and invalidates cache; suspended branches
+  fail closed while unrelated branches continue. Mission notices and the
+  dedicated report section expose suspension details, and resume requires an
+  explicit operator action, a verified mandate, and a fresh gate evaluation.
 
 ### Changed
 

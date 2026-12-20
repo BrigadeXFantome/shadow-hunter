@@ -38,6 +38,7 @@ from circuit_breaker import (
     CircuitBreakerStateError,
     CircuitGuardResult,
     CircuitState,
+    SuspensionReason,
 )
 from detection_score import (
     DetectionPolicy,
@@ -58,7 +59,6 @@ from approvals import (
 )
 from destruction_policy import (
     ActionProfile,
-    DestructionPolicy,
     DestructionPolicyError,
     coerce_destruction_policy,
 )
@@ -81,7 +81,6 @@ from execution_policy import (
     ImpactClass,
     authorization_tier_for_action,
     impact_for_action,
-    is_irreversible,
 )
 from risk_engine import RiskManager, RiskVector, RiskVerdict
 from risk_budget import (
@@ -97,7 +96,6 @@ from risk_budget import (
 from ephemeral_attestation import AUTO_APPROVED_LABEL
 from mandate import (
     DEFAULT_CLOCK_SKEW_SECONDS,
-    HASH_PREFIX,
     MandateError,
     MandateExpired,
     MandateMismatch,
@@ -1094,6 +1092,7 @@ class RiskGate:
             else None
         )
         self._circuit_breaker_signature: Tuple[Any, ...] = ()
+        self._suppress_mandate_change_suspension = False
         self._evaluation_allow_detection_recovery = False
         self._evaluation_circuit_guard: Optional[CircuitGuardResult] = None
         self._evaluation_probe_released = False
@@ -1297,14 +1296,8 @@ class RiskGate:
             self._mandate_error = exc
             return None
         previous = self.mandate
-        if (
-            previous is not None
-            and (
-                previous.mandate_id != verified.mandate_id
-                or previous.nonce != verified.nonce
-                or previous.mission_id != verified.mission_id
-            )
-        ):
+        changed = previous is not None and previous != verified
+        if changed:
             self._budget_requests_used = 0
             self._detection_score = 0.0
             if not self._risk_budget_explicit:
@@ -1316,7 +1309,92 @@ class RiskGate:
             self.mission_id = verified.mission_id
         if not self.mandate_id:
             self.mandate_id = verified.mandate_id
+        if changed and previous is not None and not self._suppress_mandate_change_suspension:
+            self._handle_mandate_change(previous, verified)
         return verified
+
+    def _handle_mandate_change(
+        self,
+        previous: VerifiedMandate,
+        verified: VerifiedMandate,
+    ) -> None:
+        previous_amendments = list(getattr(previous, "amendments", []) or [])
+        current_amendments = list(getattr(verified, "amendments", []) or [])
+        known_ids = {
+            str(item.get("amendment_id", ""))
+            for item in previous_amendments
+            if isinstance(item, Mapping)
+        }
+        new_amendments = [
+            item
+            for item in current_amendments
+            if isinstance(item, Mapping)
+            and str(item.get("amendment_id", "")) not in known_ids
+        ]
+        if not new_amendments and len(current_amendments) > len(previous_amendments):
+            new_amendments = [
+                item
+                for item in current_amendments[len(previous_amendments):]
+                if isinstance(item, Mapping)
+            ]
+        autonomy = getattr(verified, "autonomy", {}) or {}
+        mode = str(
+            autonomy.get("mode", "co_pilot")
+            if isinstance(autonomy, Mapping)
+            else "co_pilot"
+        )
+        types = {str(item.get("type", "")) for item in new_amendments}
+        scoped_types = {"scope_extension", "ephemeral_addition", "scope_exclusion"}
+        if (
+            mode == "auto_pilot"
+            and new_amendments
+            and types <= scoped_types
+            and all(
+                str(item.get("decided_by", "")) == "auto"
+                for item in new_amendments
+            )
+        ):
+            return
+        roots_changed = list(previous.scope_roots) != list(verified.scope_roots)
+        exclusions_changed = (
+            list(previous.scope_exclusions) != list(verified.scope_exclusions)
+        )
+        previous_max_tier = int(
+            (previous.tier_limits or {}).get("max_tier", 0)
+            if isinstance(previous.tier_limits, Mapping)
+            else 0
+        )
+        current_max_tier = int(
+            (verified.tier_limits or {}).get("max_tier", 0)
+            if isinstance(verified.tier_limits, Mapping)
+            else 0
+        )
+        tier_changed = previous.tier_limits != verified.tier_limits
+        if types & {"scope_extension", "ephemeral_addition"} or (
+            roots_changed and not types
+        ):
+            reason = SuspensionReason.SCOPE_EXTENSION
+            message = "scope changed by signed mandate amendment"
+        elif "scope_exclusion" in types or exclusions_changed:
+            reason = SuspensionReason.SCOPE_CHANGED
+            message = "scope exclusions changed by signed mandate amendment"
+        elif "tier_escalation" in types or current_max_tier > previous_max_tier:
+            reason = SuspensionReason.TIER_ESCALATION
+            message = "tier escalation applied by signed mandate amendment"
+        else:
+            reason = SuspensionReason.MANDATE_CHANGED
+            message = (
+                "signed mandate changed "
+                f"({previous.mandate_id} -> {verified.mandate_id}, "
+                f"nonce {previous.nonce} -> {verified.nonce}"
+                + (", tier limits changed" if tier_changed else "")
+                + "); fresh gate evaluation required"
+            )
+        self._trigger_branch_suspension(
+            reason,
+            reason=message,
+            scope=f"branch:{self.branch_id}",
+        )
 
     def validate_mandate(self) -> Optional[VerifiedMandate]:
         """Refresh the mandate and raise an actionable ValueError on failure."""
@@ -1370,7 +1448,12 @@ class RiskGate:
             self._budget_requests_used = 0
             self._detection_score = 0.0
         self._cache_invalidate("mandate_changed")
-        verified = self.refresh_mandate()
+        previous_suppression = self._suppress_mandate_change_suspension
+        self._suppress_mandate_change_suspension = True
+        try:
+            verified = self.refresh_mandate()
+        finally:
+            self._suppress_mandate_change_suspension = previous_suppression
         if reset_budget and verified is not None:
             self.reset_budget()
         return verified
@@ -1448,6 +1531,80 @@ class RiskGate:
         self._circuit_breaker = breaker
         self._circuit_breaker_signature = signature
         return breaker
+
+    def _trigger_branch_suspension(
+        self,
+        reason_code: Any,
+        *,
+        reason: str = "",
+        action: str = "",
+        scope: str = "",
+        action_required: str = "",
+        now: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        return self.suspend_branch(
+            reason_code,
+            reason,
+            action=action,
+            scope=scope,
+            action_required=action_required,
+            now=now,
+        )
+
+    def suspend_branch(
+        self,
+        reason_code: Any,
+        reason: str = "",
+        *,
+        action: str = "",
+        scope: str = "",
+        action_required: str = "",
+        now: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Suspend only this gate's branch with an operator-visible reason."""
+
+        breaker = self._get_circuit_breaker()
+        status = breaker.suspend(
+            reason_code,
+            reason,
+            action=action,
+            scope=scope,
+            action_required=action_required,
+            now=now if now is not None else self.clock(),
+            epoch=self._epoch,
+        )
+        self._cache_invalidate("branch_suspended")
+        return status
+
+    def _trigger_tier3_window_suspension(
+        self,
+        code: Any,
+        *,
+        action_name: str,
+        target: str,
+        detail: str,
+    ) -> Dict[str, Any]:
+        reason_code = str(code or "").strip()
+        missing_codes = {
+            "window_not_found",
+            "window_missing",
+            "window_absent",
+            "signed_window_missing",
+        }
+        reason = (
+            SuspensionReason.SIGNED_WINDOW_MISSING
+            if reason_code in missing_codes
+            else SuspensionReason.SIGNED_WINDOW_INVALID
+        )
+        scope = f"branch:{self.branch_id}"
+        if target:
+            scope += f" target:{target}"
+        return self._trigger_branch_suspension(
+            reason,
+            reason=detail,
+            action=str(action_name or ""),
+            scope=scope,
+        )
 
     def _autonomy_mode(self) -> str:
         return "auto_pilot" if self.grant.autonomy == "full" else "co_pilot"
@@ -1652,6 +1809,25 @@ class RiskGate:
         *,
         now: Optional[Any] = None,
     ) -> Dict[str, Any]:
+        if not self.gate_absent:
+            previous_suppression = self._suppress_mandate_change_suspension
+            self._suppress_mandate_change_suspension = True
+            try:
+                verified = self.refresh_mandate()
+            finally:
+                self._suppress_mandate_change_suspension = previous_suppression
+            if verified is None:
+                error = self.mandate_error
+                raise CircuitBreakerStateError(
+                    "branch resume requires a valid signed mandate"
+                    + (f": {error}" if error is not None else "")
+                )
+        try:
+            self._assert_approval_integrity()
+        except Exception as exc:
+            raise CircuitBreakerStateError(
+                f"branch resume requires an intact approval ledger: {exc}"
+            ) from exc
         try:
             breaker = self._get_circuit_breaker()
             try:
@@ -2572,10 +2748,11 @@ class RiskGate:
     ) -> Tuple[int, str]:
         context_fingerprint = self._context_fingerprint()
         changed = False
-        if (
+        policy_changed = bool(
             self._last_policy_fingerprint is not None
             and policy_fingerprint != self._last_policy_fingerprint
-        ):
+        )
+        if policy_changed:
             changed = True
         if (
             self._last_context_fingerprint is not None
@@ -2598,6 +2775,16 @@ class RiskGate:
         self._last_context_fingerprint = context_fingerprint
         if scope_fingerprint and target_host:
             self._last_scope_fingerprints[target_host] = scope_fingerprint
+        if policy_changed:
+            self._trigger_branch_suspension(
+                SuspensionReason.POLICY_CHANGED,
+                reason=(
+                    "active policy fingerprint changed; branch suspended "
+                    "pending re-verification and fresh gate evaluation"
+                ),
+                scope=f"branch:{self.branch_id}",
+                now=self.clock(),
+            )
         return self._epoch, policy_fingerprint
 
     def _cache_invalidate(self, reason: str = "") -> None:
@@ -4781,9 +4968,16 @@ class RiskGate:
         level: float,
         reasons: List[str],
         impact: ImpactClass,
+        target: str = "",
     ) -> GateDecision:
         code = str(verification.reason_code or "window_invalid")
         detail = f"signed window denied ({code}): {verification.reason}"
+        self._trigger_tier3_window_suspension(
+            code,
+            action_name=verdict.action,
+            target=target,
+            detail=detail,
+        )
         return self._finalize(
             GateStatus.DENY,
             verdict,
@@ -4808,6 +5002,7 @@ class RiskGate:
         level: float,
         reasons: List[str],
         impact: ImpactClass,
+        target: str = "",
     ) -> GateDecision:
         code = str(
             getattr(exc, "error_code", None)
@@ -4815,6 +5010,12 @@ class RiskGate:
             or "window_invalid"
         )
         detail = f"signed window denied ({code}): {exc}"
+        self._trigger_tier3_window_suspension(
+            code,
+            action_name=verdict.action,
+            target=target,
+            detail=detail,
+        )
         return self._finalize(
             GateStatus.DENY,
             verdict,
@@ -5261,6 +5462,7 @@ class RiskGate:
                     level=level,
                     reasons=reasons,
                     impact=impact,
+                    target=target_host,
                 )
             if not window_verification.verified:
                 return self._signed_window_denied(
@@ -5270,6 +5472,7 @@ class RiskGate:
                     level=level,
                     reasons=reasons,
                     impact=impact,
+                    target=target_host,
                 )
             window_verified = True
         if action_tier == 3 and not window_verified:
@@ -5447,6 +5650,7 @@ class RiskGate:
                     level=level,
                     reasons=reasons,
                     impact=impact,
+                    target=target_host,
                 )
             if not consumed_verification.verified:
                 return self._signed_window_denied(
@@ -5456,6 +5660,7 @@ class RiskGate:
                     level=level,
                     reasons=reasons,
                     impact=impact,
+                    target=target_host,
                 )
             budget_denial = self._consume_for_decision(
                 action_name,

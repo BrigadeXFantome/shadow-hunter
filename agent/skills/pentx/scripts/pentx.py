@@ -1605,9 +1605,9 @@ def main():
 
     if args.tools:
         from tool_manager import main as tm_main
-        # Reconstruct argv for tool_manager
-        sys.argv = ["tool_manager.py"] + args.tools
-        tm_main()
+        status = tm_main(args.tools)
+        if status:
+            raise SystemExit(status)
         return
 
     if args.owscan:

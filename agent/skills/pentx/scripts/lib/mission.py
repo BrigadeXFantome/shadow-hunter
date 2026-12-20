@@ -293,6 +293,8 @@ class MissionController:
         approval_id: Optional[str] = None,
         skill_packs: Optional[Iterable[str]] = None,
         calibrator: Optional[Any] = None,
+        compensation_controller: Optional[Any] = None,
+        compensation_plans: Optional[Any] = None,
     ):
         self.target = str(target)
         self.target_port = int(target_port) if target_port else None
@@ -408,6 +410,8 @@ class MissionController:
                 skip_nmap=skip_nmap,
                 skip_nuclei=skip_nuclei,
                 no_rea=no_rea,
+                compensation_controller=compensation_controller,
+                compensation_plans=compensation_plans,
             )
         self.max_iterations = int(max_iterations)
         self.stop_after_no_new = int(stop_after_no_new)
@@ -1321,8 +1325,8 @@ class MissionController:
             state.no_new_rounds = 0
         else:
             state.no_new_rounds += 1
-        if result.status == "error":
-            state.error = result.error
+        if result.status in ("error", "Compensation-Failed"):
+            state.error = result.error or result.reason
         if result.resistance:
             observation = {
                 "action_id": result.action_id,

@@ -78,10 +78,11 @@ def onex_install(tool: str) -> Tuple[bool, str]:
     cmd = ["sh", str(ONEX_BIN), "install", str(pkg)]
     out, err, rc = run_cmd(cmd, timeout=300, cwd=str(ONEX_DIR))
 
-    if rc == 0 or have(tool):
+    if have(tool):
         return True, f"Installed {tool} (package: {pkg})"
-    else:
-        return False, f"Failed to install {tool}: {err[:200]}"
+    if rc == 0:
+        return False, f"onex reported success for {tool}, but the binary is not available in PATH"
+    return False, f"Failed to install {tool}: {err[:200]}"
 
 def install_missing(tools: Optional[List[str]] = None) -> Dict[str, Tuple[bool, str]]:
     """
@@ -150,17 +151,18 @@ def auto_install_missing() -> Tuple[int, int, List[str]]:
 
     return installed, failed, messages
 
-if __name__ == "__main__":
-    # CLI interface
-    if len(sys.argv) < 2:
+def main(argv: Optional[List[str]] = None) -> int:
+    """CLI entry point for the tool manager."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
         print("Usage: tool_manager.py [status|install|list|auto]")
         print("  status  — Check pentx tool status")
         print("  install — Install a tool: tool_manager.py install <tool>")
         print("  list    — List all onex tools")
         print("  auto    — Auto-install missing pentx tools")
-        sys.exit(1)
+        return 1
 
-    cmd = sys.argv[1]
+    cmd = args[0]
 
     if cmd == "status":
         status = check_pentx_tools()
@@ -174,10 +176,10 @@ if __name__ == "__main__":
         print(f"  {installed}/{len(status)} tools installed")
 
     elif cmd == "install":
-        if len(sys.argv) < 3:
+        if len(args) < 2:
             print("Usage: tool_manager.py install <tool_name>")
-            sys.exit(1)
-        tool = sys.argv[2]
+            return 1
+        tool = args[1]
         success, msg = onex_install(tool)
         print(f"{'✅' if success else '❌'} {msg}")
 
@@ -205,4 +207,9 @@ if __name__ == "__main__":
 
     else:
         print(f"Unknown command: {cmd}")
-        sys.exit(1)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

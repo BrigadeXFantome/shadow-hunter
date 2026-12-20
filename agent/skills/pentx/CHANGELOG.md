@@ -109,6 +109,15 @@ All notable changes to the Pentx skill are documented here. The format follows
   `pending_core()` and phase progression for existing mission and benchmark
   flows; decision trace events include an optional `plan` payload.
 
+### Fixed
+
+- `tool_manager.onex_install()` no longer reports success solely on `rc == 0`;
+  the installed binary must be available in `PATH`, preventing false positives
+  when onex exits cleanly without installing the tool.
+- `pentx.py --tools` now dispatches through `tool_manager.main(argv)` instead
+  of importing the nonexistent `main` symbol, and tool manager CLI errors are
+  propagated as a nonzero exit status.
+
 ### Security
 
 - Documents the remediation plan for advisory scope, approval replay, ledger

@@ -128,6 +128,12 @@ All notable changes to the Pentx skill are documented here. The format follows
   the OODA timeline, with deterministic fallback for persisted legacy action
   history. Action outcomes remain separate from finding statuses
   (`Suspected`/`Confirmed`).
+- `phase_scan` secret findings now persist a redacted placeholder and match
+  length instead of the raw secret value, and omit the raw response from PoC
+  evidence; raw socket and TLS-check contexts enforce TLS 1.2 minimum; open
+  redirect detection parses the `Location` hostname instead of substring
+  matching. This clears the legacy CodeQL alerts exposed when the S3 promotion
+  branch is compared with `main`.
 - `tool_manager.onex_install()` no longer reports success solely on `rc == 0`;
   the installed binary must be available in `PATH`, preventing false positives
   when onex exits cleanly without installing the tool.

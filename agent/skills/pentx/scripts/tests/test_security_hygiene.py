@@ -226,6 +226,49 @@ class SecurityHygieneTests(unittest.TestCase):
             self.assertEqual(tool_manager.main(["unknown"]), 1)
         self.assertIn("Unknown command: unknown", out.getvalue())
 
+    def test_secret_scan_redacts_values_in_store_and_output(self):
+        scan_dir = self.out / "phase2-scan"
+        scan_dir.mkdir()
+        recon_dir = self.out / "phase1-recon"
+        recon_dir.mkdir()
+        (recon_dir / "live.txt").write_text("http://example.test/\n")
+        store = FindingsStore(self.out)
+        secret = "Sup3rS3cretValue!"
+        response = f"HTTP/1.1 200 OK\r\n\r\n<p>password={secret}</p>"
+        with mock.patch.object(
+            phase_scan,
+            "http_request",
+            return_value=("GET / HTTP/1.1", response, 200),
+        ):
+            phase_scan.credential_exposure_scan(
+                store, scan_dir, "example.test", "http://example.test"
+            )
+        secrets_json = (scan_dir / "credentials" / "secrets.json").read_text()
+        self.assertNotIn(secret, secrets_json)
+        self.assertIn("[REDACTED]", secrets_json)
+        self.assertNotIn(secret, json.dumps(store.get_all()))
+
+    def test_open_redirect_requires_location_host_match(self):
+        store = FindingsStore(self.out)
+
+        def fake_http(method, url, **kwargs):
+            if "redirect=" in url:
+                return (
+                    "GET /?redirect=...",
+                    "HTTP/1.1 302 Found\r\nLocation: //evil.example.com/poc\r\n",
+                    302,
+                )
+            return ("GET /", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n", 200)
+
+        with mock.patch.object(phase_vuln, "http_request", side_effect=fake_http) as request:
+            phase_vuln._weak_auth_checks("http://example.test/", store)
+        self.assertIn("open-redirect", json.dumps(store.get_all()))
+        redirect_calls = [
+            call for call in request.call_args_list if "redirect=" in call.args[1]
+        ]
+        self.assertTrue(redirect_calls)
+        self.assertFalse(redirect_calls[0].kwargs["allow_redirects"])
+
 
 if __name__ == "__main__":
     unittest.main()

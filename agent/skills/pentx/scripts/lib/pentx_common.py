@@ -946,6 +946,7 @@ def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str
         sock = socket.create_connection((host, port), timeout=timeout)
         if parsed.scheme == "https":
             ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             sock = ctx.wrap_socket(sock, server_hostname=host)
         sock.sendall(raw_req.encode())
         resp = b""

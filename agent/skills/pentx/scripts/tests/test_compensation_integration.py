@@ -163,6 +163,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
 
         self.assertEqual(events, ["capture", "action", "restore", "verify"])
         self.assertEqual(result.status, "completed")
+        self.assertEqual(result.to_dict()["outcome"], COMPENSATED)
         self.assertIsNotNone(result.compensation)
         self.assertEqual(result.compensation.status, COMPENSATED)
         self.assertTrue(result.compensation.verified)
@@ -192,6 +193,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
 
         self.assertEqual(called, [])
         self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.to_dict()["outcome"], DENIED)
         self.assertTrue(result.blocked)
         self.assertEqual(result.reason_code, "compensation_required")
         replayed = self.journal.replay()
@@ -231,6 +233,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         self.assertEqual(called, [])
         self.assertEqual(adapter.calls, [])
         self.assertEqual(result.status, "completed")
+        self.assertEqual(result.to_dict()["outcome"], SIMULATED)
         self.assertEqual(result.attempts, 0)
         self.assertEqual(result.compensation.status, SIMULATED)
         replayed = self.journal.replay()
@@ -249,6 +252,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         result = executor.execute(self.spec)
 
         self.assertEqual(result.status, COMPENSATION_FAILED)
+        self.assertEqual(result.to_dict()["outcome"], COMPENSATION_FAILED)
         self.assertTrue(result.blocked)
         self.assertEqual(result.reason_code, "restore_failed")
         self.assertTrue(result.compensation.failed)

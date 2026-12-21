@@ -60,12 +60,15 @@ Sprint 2 terminé et fusionné le 2026-12-19 (S2-5 via PR
 | S3-2 | Fenêtres signées | ADR-0004 | done |
 | S3-3 | Batch destructif + ephemeral | ADR-0004 | done |
 | S3-4 | Compensation | ADR-0004 | done |
-| S3-5 | Suspension de branche | ADR-0004 | in-progress |
+| S3-5 | Suspension de branche | ADR-0004 | done |
 
-S3-3 et S3-4 sont fusionnés dans `feat/s3-destruction` via les PR
-[#35](https://github.com/BrigadeXFantome/shadow-hunter/pull/35) (`bb753be`) et
-[#36](https://github.com/BrigadeXFantome/shadow-hunter/pull/36) (`64a9aef`) ;
-S3-5 est en validation sur `feat/s3-5-branch-suspension`.
+Sprint 3 terminé et clôturé le 2026-12-21. S3-1 à S3-5 sont fusionnés dans
+`feat/s3-destruction` (S3-5 via PR
+[#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), commit
+`de08f9b`) ; la clôture (revue sécurité, démo contrôlée, documentation,
+correctif des statuts d'action et 816 tests) est fusionnée dans
+`feat/pentx-autonomy` via la PR
+[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39).
 
 ## Sprint 4a — AssetGraph
 

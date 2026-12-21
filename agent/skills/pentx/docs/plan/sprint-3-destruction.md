@@ -2,8 +2,9 @@
 
 **Branche d'intégration :** `feat/s3-destruction` depuis `feat/pentx-autonomy`
 (`105a67c`)
-**Statut :** en cours — S3-1 à S3-4 fusionnés dans `feat/s3-destruction` ;
-S3-5 en validation et PR en cours
+**Statut :** terminé et clôturé le 2026-12-21 — S3-1 à S3-5 fusionnés dans
+`feat/s3-destruction` (S3-5 via PR #38, `de08f9b`), clôture via PR #39 vers
+`feat/pentx-autonomy` ; revue sécurité, démo contrôlée et 816 tests verts
 **Effort :** 7–9 j-h (6–8 j-h nominal + 1 j-h de revue sécurité)
 **Objectif :** rendre les actions destructives exceptionnelles, bornées,
 explicites et compensées, et suspendre uniquement la branche concernée.
@@ -332,6 +333,33 @@ Mitigations : usage unique hash-chaîné, blast radius explicite, reprise
 opérateur, vérification post-compensation, adaptateurs no-op et tests
 d'invariants.
 
+### Revue de clôture (2026-12-21)
+
+- Audit statique de `destruction_policy.py`, `destructive_window.py`,
+  `destructive_gate.py`, `compensation.py`,
+  `circuit_breaker.py` et des chemins de rapport : aucun `eval`, `exec`,
+  `os.system`, `shell=True`, `subprocess`, `pickle`, `yaml.load` ni requête
+  réseau dans ces modules ; `WindowStore` combine verrou threading et `fcntl`,
+  chaîne de hachage et permissions `0600`.
+- Écart corrigé : `MissionState.action_history` sérialisait le statut brut et le
+  rapport ne distinguait pas les résultats d'action. `ActionResult.outcome`,
+  `ActionResult.to_dict()["outcome"]`, la section `## Action Outcomes` et la
+  timeline OODA exposent désormais `Executed`, `Compensated`, `Simulated`,
+  `Suspended`, `Denied` et `Compensation-Failed`. Les statuts de findings
+  (`Suspected`, `Confirmed`) restent inchangés ; les entrées persistées legacy
+  sont dérivées de façon déterministe.
+- Risque résiduel documenté (R-21) : `_call_with_timeout()` utilise un thread
+  daemon et ne peut pas tuer un adaptateur bloqué après le timeout. Le timeout
+  reste fail-closed (`Compensation-Failed`, suspension de branche) et les
+  adaptateurs doivent respecter l'annulation ; un durcissement par processus
+  isolé est renvoyé au backlog post-S3.
+- Durcissement de la démo contrôlée : cinq scénarios hermétiques verts (deux
+  signaux et signal manquant, compensation vérifiée, échec de compensation,
+  isolation et persistance de suspension) ; aucun outil destructif réel.
+- Validation locale : 816 tests verts en 57,017 s, `compileall`, benchmark
+  planner, CLI skill-packs et `git diff --check` OK. `coverage`, `mypy` et
+  `bandit` restent validés par la CI (PR #38 verte, PR de clôture #39).
+
 ## 7. Critères d'acceptation et porte S3
 
 - Toutes les tâches S3-1 à S3-5 terminées et revues.
@@ -345,6 +373,14 @@ d'invariants.
   cible ephemeral ; compensation visible ; suspension d'une branche sans impact
   sur une autre.
 - PR programme → `main` au jalon, tag `pentx-autonomy-s3`.
+
+**Clôture (2026-12-21) :** S3-1 à S3-5 terminés et revus ; tests de conformité
+ADR-0004 et démo contrôlée verts ; 816 tests locaux, benchmark planner, CLI et
+`git diff --check` OK ; revue sécurité consignée dans
+[`docs/dev/security-review.md`](../dev/security-review.md) ; documentation et
+statut à jour ; PR de clôture #39 vers `feat/pentx-autonomy`. La validation CI
+de la PR #39 (Python 3.11–3.14, quality, CodeQL) et la promotion programme →
+`main` avec le tag `pentx-autonomy-s3` constituent la porte finale.
 
 ## 8. Hors périmètre
 

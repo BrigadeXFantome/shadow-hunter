@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 2 complete on `feat/pentx-autonomy` (S2-5 merged via PR #31, 2026-12-19); S0 gate merged to `main` (tag `pentx-autonomy-s0`); Sprint 3 detailed plan ready.**
+Status: **Sprint 3 complete (S3-5 merged via PR #38, closure via PR #39, 2026-12-21) on `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`; S0 is tagged `pentx-autonomy-s0`.**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,7 +9,8 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation does not yet satisfy the full target (S3-S5 remain).
+> The current implementation delivers the S0–S3 safety and destruction layers
+> but does not yet satisfy the full target (S4a–S5 remain).
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -61,12 +62,17 @@ only by a new superseding ADR.
   and planner v1 with deterministic budget/detection costs, confidence and
   capability filters, alternatives, rationale, and a budget-safe degraded
   fallback.
-- `main` contains the S0 milestone (tag `pentx-autonomy-s0`); S1 and S2 are not
-  yet merged to `main`. The next promotion gate is S3.
-- The Sprint 3 detailed plan covers authoritative destruction profiles, signed
-  destruction windows, destructive batches, verified compensation, and extended
-  branch suspension. See [`plan/sprint-3-destruction.md`](plan/sprint-3-destruction.md).
-  AssetGraph, dynamic cost, and full business/UX reporting remain target work
+- Sprint 3: S3-1 through S3-5 and the closure package are complete on
+  `feat/pentx-autonomy` (S3-5 via PR #38, closure via PR #39, 2026-12-21). The
+  runtime now includes authoritative destruction profiles, signed HMAC windows
+  with atomic single-use consumption, destructive batches with per-action
+  authorization and local suspension, verified compensation with
+  `Compensation-Failed` handling, extended typed branch suspension with explicit
+  resume, and canonical action outcome reporting. The S3 milestone is promoted
+  to `main` under tag `pentx-autonomy-s3`.
+- `main` carries the S0 and S3 milestones (tags `pentx-autonomy-s0` and
+  `pentx-autonomy-s3`); the next promotion gate is S5.
+- AssetGraph, dynamic cost, and full business/UX reporting remain target work
   for Sprints 4a–5.
 
 ## Who should read what

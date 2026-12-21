@@ -58,6 +58,7 @@ class ActionResult:
     journal_error: bool = False
     compensation: Optional[Any] = None
     reason_code: str = ""
+    outcome: str = ""
 
     @property
     def blocked(self) -> bool:
@@ -87,6 +88,7 @@ class ActionResult:
             "detection": self.detection,
             "journal_error": self.journal_error,
             "reason_code": self.reason_code,
+            "outcome": self.outcome or self.status,
         }
         compensation = getattr(self.compensation, "to_dict", None)
         payload["compensation"] = (
@@ -322,6 +324,7 @@ class ActionExecutor:
                 ),
                 error=str(exc),
                 journal_error=True,
+                outcome=SUSPENDED,
             )
 
     def _journal_finish(
@@ -335,6 +338,7 @@ class ActionExecutor:
         decision: str,
         details: Optional[Dict[str, Any]] = None,
     ) -> Optional[ActionResult]:
+        result.outcome = str(status or "")
         if self.journal is None or decision_event is None:
             return None
         payload = {
@@ -396,6 +400,7 @@ class ActionExecutor:
                 resistance=result.resistance,
                 directive=result.directive,
                 journal_error=True,
+                outcome=result.outcome or str(status or ""),
             )
 
     def _settlement_status(self, result: ActionResult) -> str:

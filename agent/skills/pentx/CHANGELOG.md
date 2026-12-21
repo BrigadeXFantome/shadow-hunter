@@ -121,6 +121,13 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Fixed
 
+- Mission Control reports now preserve canonical action outcomes
+  (`Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`,
+  `Compensation-Failed`) through `ActionResult.outcome` and
+  `ActionResult.to_dict()["outcome"]`, an `## Action Outcomes` count table, and
+  the OODA timeline, with deterministic fallback for persisted legacy action
+  history. Action outcomes remain separate from finding statuses
+  (`Suspected`/`Confirmed`).
 - `tool_manager.onex_install()` no longer reports success solely on `rc == 0`;
   the installed binary must be available in `PATH`, preventing false positives
   when onex exits cleanly without installing the tool.
@@ -149,6 +156,13 @@ All notable changes to the Pentx skill are documented here. The format follows
   policy/mandate mismatches, missing or invalid authorization signals, and
   approval/window consumption failures; simulation and missing ephemeral
   signals never execute or resume the suspended branch.
+- S3 closure review found no dangerous execution primitives (`eval`, `exec`,
+  `os.system`, `shell=True`, `subprocess`, `pickle`, `yaml.load`) or network
+  calls in the destruction modules; `WindowStore` uses threading and `fcntl`
+  locking, a hash chain, and `0600` permissions. Residual risk R-21 is tracked:
+  compensation timeouts use a daemon thread that cannot kill a blocked adapter,
+  so timeouts fail closed as `Compensation-Failed` with branch suspension and
+  adapters must honor cancellation.
 
 ### Notes
 

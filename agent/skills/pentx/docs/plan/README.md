@@ -9,27 +9,27 @@ ici, en français.
 | Élément | État |
 |---|---|
 | Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
-| Branche programme | `feat/pentx-autonomy` ; Phase 0, S0, S1 et S2 intégrés ; S3 planifié |
+| Branche programme | `feat/pentx-autonomy` ; Phase 0, S0, S1, S2 et S3 intégrés |
 | Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
 | Sprint 1 — mandat et scope | Terminé ; S1-1 à S1-5 fusionnés dans `feat/s1-scope-mandate`, puis dans `feat/pentx-autonomy` |
 | Sprint 2 — budget et bruit adaptatif | Terminé et clôturé le 2026-12-19 ; S2-1 à S2-5 fusionnés, dont S2-5 via PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) (`105a67c`) |
-| Sprint 3 — destruction et suspension | Planifié ; plan détaillé dans [`sprint-3-destruction.md`](sprint-3-destruction.md), branche d'intégration prévue `feat/s3-destruction` |
-| `main` | Jalon S0 fusionné (tag `pentx-autonomy-s0`) ; S1 et S2 non fusionnés ; prochaine porte S3 |
-| Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire et amendements signés, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche et planner v1 orienté coût avec alternatives et fallback dégradé |
+| Sprint 3 — destruction et suspension | Terminé et clôturé le 2026-12-21 ; S3-1 à S3-5 fusionnés (S3-5 via PR [#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), `de08f9b`) et clôture via PR [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) dans `feat/pentx-autonomy` ; revue sécurité, démo contrôlée et 816 tests verts |
+| `main` | Jalons S0 et S3 fusionnés (tags `pentx-autonomy-s0` et `pentx-autonomy-s3`) ; prochaine porte S5 |
+| Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport |
 
-**Important :** la documentation décrit la cible. S0, S1 et S2 sont implémentés
-et fusionnés dans `feat/pentx-autonomy`, mais `main` reste au jalon S0. Les
-sprints S3 à S5 (destruction, graphe, coût dynamique, business/UX) restent à
-livrer ; la prochaine porte de fusion vers `main` est S3.
+**Important :** la documentation décrit la cible. S0 à S3 sont implémentés et
+fusionnés dans `feat/pentx-autonomy` ; `main` porte les jalons S0 et S3. Les
+sprints S4a, S4b et S5 (AssetGraph, coût dynamique, business/UX) restent à
+livrer ; la prochaine porte de fusion vers `main` est S5.
 
 ## Prochaines décisions à prendre
 
-1. Créer `feat/s3-destruction`, puis `feat/s3-1-destruction-policy` : profil de
-   destruction autoritaire et intégration du tier d'autorisation au gate.
-2. Exécuter S3-2 à S3-5 selon l'ordre et la matrice de conformité ADR-0004 du
-   plan détaillé.
-3. Effectuer la revue sécurité S3, la démo contrôlée et la PR programme →
-   `main` avec le tag `pentx-autonomy-s3`.
+1. Démarrer S4a sur une branche dédiée : modèle de graphe, event sourcing,
+   corrélation, confiance/invalidation et benchmark 10k/50k.
+2. Enchaîner S4b (DynamicCostEngine, goal selectors, chemins, alternatives,
+   fallback) puis S5 (impact business, dashboard, résumé exécutif).
+3. Préparer la revue sécurité et la démo de la porte S5 avec le tag
+   `pentx-autonomy-s5`.
 
 ## Derniers ADR
 

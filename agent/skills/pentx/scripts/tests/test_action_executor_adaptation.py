@@ -189,6 +189,7 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         result = executor.execute(self.spec)
 
         self.assertEqual(result.status, "completed")
+        self.assertEqual(result.to_dict()["outcome"], EXECUTED)
         events = journal.replay()
         self.assertEqual(
             [event["event_type"] for event in events],
@@ -235,6 +236,7 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         result = executor.execute(self.spec)
 
         self.assertTrue(result.blocked)
+        self.assertEqual(result.to_dict()["outcome"], "Denied")
         events = journal.replay()
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["decision"], "deny")

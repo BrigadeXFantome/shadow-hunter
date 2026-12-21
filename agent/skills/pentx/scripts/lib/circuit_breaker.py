@@ -53,6 +53,119 @@ class CircuitState(str, Enum):
     STOPPED = "stopped"
 
 
+class SuspensionReason(str, Enum):
+    """Typed operator-visible reasons a branch can be suspended."""
+
+    OPERATOR_SUSPENDED = "operator_suspended"
+    SCOPE_EXTENSION = "scope_extension"
+    SCOPE_EXPANSION = "scope_extension"
+    SCOPE_CHANGED = "scope_changed"
+    TIER_ESCALATION = "tier_escalation"
+    TIER_INCREASE = "tier_escalation"
+    BUDGET_THRESHOLD = "budget_suspended_80"
+    BUDGET_80 = "budget_suspended_80"
+    BUDGET_SUSPENDED = "budget_suspended_80"
+    BUDGET_SUSPENDED_80 = "budget_suspended_80"
+    DESTRUCTIVE_BATCH = "destructive_batch"
+    MANDATE_CHANGED = "mandate_changed"
+    POLICY_CHANGED = "policy_changed"
+    COMPENSATION_FAILED = "compensation_failed"
+    COMPENSATION_FAILURE = "compensation_failed"
+    SIGNED_WINDOW_MISSING = "signed_window_missing"
+    SIGNED_WINDOW_ABSENT = "signed_window_missing"
+    WINDOW_MISSING = "signed_window_missing"
+    SIGNED_WINDOW_INVALID = "signed_window_invalid"
+    WINDOW_INVALID = "signed_window_invalid"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+SUSPENSION_REASON_ALIASES = {
+    "scope_expansion": SuspensionReason.SCOPE_EXTENSION.value,
+    "budget_suspended": SuspensionReason.BUDGET_THRESHOLD.value,
+    "budget_80": SuspensionReason.BUDGET_THRESHOLD.value,
+    "tier_increase": SuspensionReason.TIER_ESCALATION.value,
+    "window_missing": SuspensionReason.SIGNED_WINDOW_MISSING.value,
+    "window_not_found": SuspensionReason.SIGNED_WINDOW_MISSING.value,
+    "window_absent": SuspensionReason.SIGNED_WINDOW_MISSING.value,
+    "signed_window_absent": SuspensionReason.SIGNED_WINDOW_MISSING.value,
+    "window_invalid": SuspensionReason.SIGNED_WINDOW_INVALID.value,
+    "mandate_change": SuspensionReason.MANDATE_CHANGED.value,
+    "policy_change": SuspensionReason.POLICY_CHANGED.value,
+    "compensation_failure": SuspensionReason.COMPENSATION_FAILED.value,
+}
+
+SUSPENSION_ACTION_REQUIRED = {
+    SuspensionReason.OPERATOR_SUSPENDED.value: (
+        "Operator review and explicit branch resume after a fresh gate "
+        "evaluation are required."
+    ),
+    SuspensionReason.SCOPE_EXTENSION.value: (
+        "Review the scope extension; explicitly resume the branch after a "
+        "fresh gate evaluation and any required mandate update."
+    ),
+    SuspensionReason.SCOPE_CHANGED.value: (
+        "Review the changed scope; explicitly resume the branch after a fresh "
+        "gate evaluation."
+    ),
+    SuspensionReason.TIER_ESCALATION.value: (
+        "Review the tier escalation; update the signed mandate if authorized, "
+        "then explicitly resume after a fresh gate evaluation."
+    ),
+    SuspensionReason.BUDGET_THRESHOLD.value: (
+        "Review budget consumption and remaining work; explicitly resume the "
+        "branch or stop the mission safely."
+    ),
+    SuspensionReason.DESTRUCTIVE_BATCH.value: (
+        "Review the destructive batch blast radius and compensation plan; "
+        "decide the batch and perform a fresh gate evaluation before resume."
+    ),
+    SuspensionReason.MANDATE_CHANGED.value: (
+        "Re-verify the signed mandate; explicitly resume the branch after a "
+        "fresh gate evaluation."
+    ),
+    SuspensionReason.POLICY_CHANGED.value: (
+        "Re-verify the active policy and mandate binding; explicitly resume "
+        "the branch after a fresh gate evaluation."
+    ),
+    SuspensionReason.COMPENSATION_FAILED.value: (
+        "Inspect and recover the failed compensation; resume explicitly only "
+        "after state recovery and a fresh gate evaluation."
+    ),
+    SuspensionReason.SIGNED_WINDOW_MISSING.value: (
+        "Obtain a valid signed window for the Tier 3 action, then explicitly "
+        "resume after a fresh gate evaluation."
+    ),
+    SuspensionReason.SIGNED_WINDOW_INVALID.value: (
+        "Repair or replace the invalid signed window for the Tier 3 action, "
+        "then explicitly resume after a fresh gate evaluation."
+    ),
+}
+
+
+def suspension_reason_value(reason_code: Any) -> str:
+    """Normalize a typed or legacy suspension reason into its string code."""
+
+    if isinstance(reason_code, SuspensionReason):
+        return reason_code.value
+    if isinstance(reason_code, Enum):
+        raw = str(reason_code.value)
+    else:
+        raw = str(reason_code or "")
+    code = raw.strip()
+    return SUSPENSION_REASON_ALIASES.get(code, code)
+
+
+def suspension_action_required(reason_code: Any) -> str:
+    code = suspension_reason_value(reason_code)
+    return SUSPENSION_ACTION_REQUIRED.get(
+        code,
+        "Operator review and explicit branch resume after a fresh gate "
+        "evaluation are required.",
+    )
+
+
 @dataclass(frozen=True)
 class CircuitBreakerPolicy:
     version: str = CIRCUIT_POLICY_VERSION
@@ -293,6 +406,9 @@ class BranchCircuitBreaker:
         self.last_event = "initialized"
         self.last_notice = ""
         self.transition_seq = 0
+        self.scope = ""
+        self.suspended_at: Optional[str] = None
+        self.action_required = ""
         self._restore()
 
     def _now(self, now: Any = None) -> datetime:
@@ -351,6 +467,9 @@ class BranchCircuitBreaker:
             "budget_limit": int(self.budget_limit),
             "detection_score": round(float(self.detection_score), 6),
             "detection_ceiling": round(float(self.detection_ceiling), 6),
+            "scope": self.scope,
+            "suspended_at": self.suspended_at,
+            "action_required": self.action_required,
             "policy_version": self.policy_version,
             "circuit_policy_version": self.policy.version,
             "epoch": int(self.epoch),
@@ -379,6 +498,9 @@ class BranchCircuitBreaker:
             "reason_code": self.reason_code,
             "reason": self.reason,
             "trip_reason_code": self.trip_reason_code,
+            "scope": self.scope,
+            "suspended_at": self.suspended_at,
+            "action_required": self.action_required,
             "opened_at": self.opened_at,
             "cooldown_until": self.cooldown_until,
             "tripped_at": self.tripped_at,
@@ -479,6 +601,8 @@ class BranchCircuitBreaker:
             ("reason_code", "ready"),
             ("reason", ""),
             ("trip_reason_code", ""),
+            ("scope", ""),
+            ("action_required", ""),
             ("policy_version", self.policy_version),
             ("mission_id", self.mission_id),
         ):
@@ -489,7 +613,7 @@ class BranchCircuitBreaker:
                 )
             strings[key] = value
         timestamps: Dict[str, Optional[str]] = {}
-        for key in ("opened_at", "cooldown_until", "tripped_at"):
+        for key in ("opened_at", "cooldown_until", "tripped_at", "suspended_at"):
             value = raw.get(key)
             if value is not None:
                 if not isinstance(value, str) or _parse_time(value) is None:
@@ -523,7 +647,7 @@ class BranchCircuitBreaker:
                 )
             budgets[key] = value
         self.state = state
-        self.reason_code = strings["reason_code"] or "ready"
+        self.reason_code = suspension_reason_value(strings["reason_code"]) or "ready"
         self.reason = strings["reason"]
         self.trip_reason_code = strings["trip_reason_code"]
         self.opened_at = timestamps["opened_at"]
@@ -542,6 +666,23 @@ class BranchCircuitBreaker:
         self.budget_limit = budgets["budget_limit"]
         self.policy_version = strings["policy_version"] or self.policy_version
         self.mission_id = strings["mission_id"] or self.mission_id
+        self.scope = strings["scope"]
+        if self.state in (
+            CircuitState.SUSPENDED,
+            CircuitState.STOPPED,
+        ) and not self.scope:
+            self.scope = f"branch:{self.branch_id}"
+        self.action_required = strings["action_required"]
+        self.suspended_at = timestamps["suspended_at"]
+        if self.state == CircuitState.SUSPENDED and self.suspended_at is None:
+            self.suspended_at = self.opened_at
+        if self.state == CircuitState.SUSPENDED and not self.action_required:
+            self.action_required = suspension_action_required(self.reason_code)
+        if self.state == CircuitState.STOPPED and not self.action_required:
+            self.action_required = (
+                "Budget exhausted: a new mandate or explicit budget reset is "
+                "required."
+            )
         self.epoch = max(self.epoch, counters["epoch"])
 
     def status(self) -> Dict[str, Any]:
@@ -565,6 +706,9 @@ class BranchCircuitBreaker:
             "reason_code": self.reason_code,
             "reason": self.reason,
             "trip_reason_code": self.trip_reason_code,
+            "scope": self.scope,
+            "suspended_at": self.suspended_at,
+            "action_required": self.action_required,
             "opened_at": self.opened_at,
             "cooldown_until": self.cooldown_until,
             "cooldown_remaining_seconds": round(remaining, 3),
@@ -756,7 +900,7 @@ class BranchCircuitBreaker:
     def _suspend(self, now: datetime, *, action: str = "") -> None:
         percent = self.policy.suspension_ratio * 100.0
         self.state = CircuitState.SUSPENDED
-        self.reason_code = "budget_suspended_80"
+        self.reason_code = SuspensionReason.BUDGET_THRESHOLD.value
         self.reason = (
             f"branch suspended: {percent:.0f}% budget consumed "
             f"({self.budget_committed}/{self.budget_limit} requests, "
@@ -764,8 +908,13 @@ class BranchCircuitBreaker:
         )
         self.trip_reason_code = "budget_suspended"
         self.opened_at = _format_time(now)
+        self.suspended_at = self.opened_at
         self.cooldown_until = None
         self.probe_in_flight = False
+        self.scope = f"branch:{self.branch_id}"
+        self.action_required = suspension_action_required(
+            SuspensionReason.BUDGET_THRESHOLD
+        )
         self._emit(
             "branch_suspended",
             now,
@@ -788,8 +937,13 @@ class BranchCircuitBreaker:
         )
         self.trip_reason_code = "budget_exhausted"
         self.opened_at = self.opened_at or _format_time(now)
+        self.suspended_at = None
         self.cooldown_until = None
         self.probe_in_flight = False
+        self.scope = f"branch:{self.branch_id}"
+        self.action_required = (
+            "Budget exhausted: a new mandate or explicit budget reset is required."
+        )
         self._emit(
             "branch_stopped",
             now,
@@ -816,6 +970,9 @@ class BranchCircuitBreaker:
         self.trip_reason_code = reason_code
         self.opened_at = _format_time(now)
         self.tripped_at = self.opened_at
+        self.suspended_at = None
+        self.scope = ""
+        self.action_required = ""
         deadline = now + timedelta(seconds=float(self.policy.cooldown_seconds))
         self.cooldown_until = _format_time(deadline)
         self.trip_count += 1
@@ -845,6 +1002,9 @@ class BranchCircuitBreaker:
         )
         self.probe_in_flight = False
         self.sustained_count = 0
+        self.suspended_at = None
+        self.scope = ""
+        self.action_required = ""
         self._emit(
             "circuit_half_open",
             now,
@@ -863,6 +1023,9 @@ class BranchCircuitBreaker:
         self.tripped_at = None
         self.sustained_count = 0
         self.probe_in_flight = False
+        self.scope = ""
+        self.suspended_at = None
+        self.action_required = ""
         self._emit(
             "circuit_closed",
             now,
@@ -1170,6 +1333,76 @@ class BranchCircuitBreaker:
             self.last_notice = str(reason or "decision_denied")
             self._persist()
 
+    def suspend(
+        self,
+        reason_code: Any = SuspensionReason.OPERATOR_SUSPENDED,
+        reason: str = "",
+        *,
+        action: str = "",
+        scope: str = "",
+        action_required: str = "",
+        now: Any = None,
+        epoch: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Suspend only this branch until an operator decision and re-check."""
+
+        observed = self._now(now)
+        if epoch is not None:
+            self.epoch = int(epoch)
+        if not isinstance(reason_code, (str, SuspensionReason)):
+            raise CircuitBreakerStateError(
+                "suspension reason_code must be a string or SuspensionReason"
+            )
+        code = suspension_reason_value(reason_code)
+        if not code:
+            raise CircuitBreakerStateError("suspension reason_code must be non-empty")
+        if len(code) > 128:
+            raise CircuitBreakerStateError(
+                "suspension reason_code must be at most 128 characters"
+            )
+        if self.state == CircuitState.STOPPED:
+            raise CircuitBreakerStateError(
+                "branch is stopped; a new mandate or budget reset is required"
+            )
+        previous_state = self.state
+        message = str(reason or "").strip() or (
+            f"branch suspended: {code}; operator decision and a fresh gate "
+            "evaluation are required"
+        )
+        suspended_scope = str(scope or "").strip() or f"branch:{self.branch_id}"
+        action_text = str(action or "").strip()
+        if action_text:
+            suspended_scope = f"{suspended_scope} action:{action_text}"
+        required = str(action_required or "").strip() or suspension_action_required(
+            code
+        )
+        self.state = CircuitState.SUSPENDED
+        self.reason_code = code
+        self.reason = message
+        self.trip_reason_code = code
+        self.opened_at = _format_time(observed)
+        self.suspended_at = self.opened_at
+        self.cooldown_until = None
+        self.probe_in_flight = False
+        self.suspension_acknowledged = False
+        self.scope = suspended_scope
+        self.action_required = required
+        self._emit(
+            "branch_suspended",
+            observed,
+            notice=message,
+            extra={
+                "action": action_text,
+                "previous_state": previous_state.value,
+                "suspension_reason": code,
+                "scope": suspended_scope,
+                "suspended_at": self.suspended_at,
+                "action_required": required,
+            },
+        )
+        self._persist()
+        return self.status()
+
     def resume(
         self,
         operator_id: str = "operator",
@@ -1210,6 +1443,9 @@ class BranchCircuitBreaker:
         self.sustained_count = 0
         self.probe_in_flight = False
         self.suspension_acknowledged = True
+        self.scope = ""
+        self.suspended_at = None
+        self.action_required = ""
         self._emit(
             "branch_resumed",
             observed,
@@ -1246,6 +1482,9 @@ class BranchCircuitBreaker:
         self.probe_in_flight = False
         self.suspension_acknowledged = False
         self.auto_pilot_continuing = False
+        self.scope = ""
+        self.suspended_at = None
+        self.action_required = ""
         self.detection_score = 0.0
         self.budget_ratio = 0.0
         self.budget_remaining = 0

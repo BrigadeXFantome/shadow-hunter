@@ -19,20 +19,21 @@
 
 </div>
 
-> **Status: alpha / Sprint 3 planned.** Sprint 0 is merged to `main` under tag
-> `pentx-autonomy-s0`; Sprints 1 and 2 are merged into the program branch
-> `feat/pentx-autonomy`. The runtime enforces fail-closed scope, signed
-> HMAC-SHA256 mandates at every gate/mission/CLI decision, approval ledger v2,
-> two-signal ephemeral Tier 3 attestation, the authenticated loopback approval
-> API, content-addressed evidence, atomic risk budgets, bounded calibration,
-> DetectionScore adaptation, branch circuit breaking, and planner v1 with
-> deterministic cost/detection ranking, alternatives, rationale, and a
-> budget-safe degraded fallback. Sprint 2 was closed on 2026-12-19 after S2-5
-> merged via PR #31. The Sprint 3 detailed plan covers destruction profiles,
-> signed destruction windows, destructive batches, compensation, and extended
-> branch suspension; AssetGraph, dynamic cost, and full evidence-backed
-> reporting remain target work for Sprints 4a-5. The target doctrine is
-> specified in [`docs/`](docs/README.md). Start with
+> **Status: alpha / Sprint 3 complete.** Sprint 0 is on `main` under tag
+> `pentx-autonomy-s0`; Sprints 1, 2, and 3 are merged into the program branch
+> `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`.
+> The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates at every
+> gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
+> attestation, authoritative destruction profiles, signed destruction windows,
+> destructive batches, verified compensation, extended branch-local suspension,
+> the authenticated loopback approval API, content-addressed evidence, atomic
+> risk budgets, bounded calibration, DetectionScore adaptation, branch circuit
+> breaking, canonical action outcomes in Mission Control reports, and planner v1
+> with deterministic cost/detection ranking, alternatives, rationale, and a
+> budget-safe degraded fallback. Sprint 3 was closed on 2026-12-21 after S3-5
+> merged via PR #38 and the closure PR #39. AssetGraph, dynamic cost, and full
+> evidence-backed reporting remain target work for Sprints 4a-5. The target
+> doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---
@@ -535,6 +536,9 @@ Mandate commands:
   python3 pentx.py mandate propose-tier MAX_TIER --justification TEXT
   python3 pentx.py mandate propose-budget [--requests N] [--concurrency N] [--detection-score-max F] --justification TEXT
   python3 pentx.py mandate propose-exclude VALUE --justification TEXT [--reason TEXT]
+  python3 pentx.py mandate window issue --mandate-file PATH --theme THEME --target TARGET --action ACTION --ttl TTL
+  python3 pentx.py mandate window status [WINDOW_ID]
+  python3 pentx.py mandate window revoke WINDOW_ID --reason TEXT
 ```
 
 `--autonomous` is a legacy profile step-up toggle; it is not an autonomy level.

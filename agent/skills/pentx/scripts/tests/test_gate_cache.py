@@ -591,7 +591,9 @@ class GateCacheTests(unittest.TestCase):
                 raise RuntimeError("context unavailable")
 
         fallback = self.make_gate(
-            scope_context=BrokenContext(), cache_ttl_seconds=30
+            branch_id="fallback",
+            scope_context=BrokenContext(),
+            cache_ttl_seconds=30,
         )
         decision = fallback.evaluate("PASSIVE", "RECON", target="example.com")
         self.assertTrue(decision.allowed)
@@ -601,7 +603,9 @@ class GateCacheTests(unittest.TestCase):
             "scope": ["example.com"],
             "mode": "active",
         }
-        dynamic = self.make_gate(scope_context=context, cache_ttl_seconds=30)
+        dynamic = self.make_gate(
+            branch_id="dynamic", scope_context=context, cache_ttl_seconds=30
+        )
         before = dynamic.evaluate("PASSIVE", "RECON", target="example.com")
         context["mode"] = "passive"
         after = dynamic.evaluate("PASSIVE", "RECON", target="example.com")

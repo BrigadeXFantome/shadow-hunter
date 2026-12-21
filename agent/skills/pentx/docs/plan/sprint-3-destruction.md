@@ -2,7 +2,9 @@
 
 **Branche d'intégration :** `feat/s3-destruction` depuis `feat/pentx-autonomy`
 (`105a67c`)
-**Statut :** planifié — plan détaillé proposé le 2026-12-19
+**Statut :** terminé et clôturé le 2026-12-21 — S3-1 à S3-5 fusionnés dans
+`feat/s3-destruction` (S3-5 via PR #38, `de08f9b`), clôture via PR #39 vers
+`feat/pentx-autonomy` ; revue sécurité, démo contrôlée et 816 tests verts
 **Effort :** 7–9 j-h (6–8 j-h nominal + 1 j-h de revue sécurité)
 **Objectif :** rendre les actions destructives exceptionnelles, bornées,
 explicites et compensées, et suspendre uniquement la branche concernée.
@@ -64,7 +66,7 @@ radius et l'exigence de compensation.
 **Fichiers proposés :**
 
 - `scripts/lib/destruction_policy.py` ;
-- `scripts/config/destruction_policy.json` (versionné) ;
+- `config/destruction_policy.json` (versionné) ;
 - extension de `action_registry.py`/`technique_card.py` pour exposer le profil
   sans casser les cartes existantes ;
 - intégration `risk_gate.py`, `execution_policy.py`, `planner.py`.
@@ -100,7 +102,7 @@ sans transformer une approbation de plan en autorisation générale.
 **Fichiers proposés :**
 
 - `scripts/lib/destructive_window.py` ;
-- `scripts/config/destruction_policy.json` pour les limites de fenêtre ;
+- `config/destruction_policy.json` pour les limites de fenêtre ;
 - `scripts/lib/mandate.py` pour le schéma `tier_limits.destructive_window` ;
 - `scripts/pentx.py` et `scripts/lib/approval_cli.py` pour les commandes
   opérateur ;
@@ -156,7 +158,8 @@ radius et éviter l'approbation action par action.
 
 **Fichiers proposés :**
 
-- `scripts/lib/destructive_batch.py` ;
+- `scripts/lib/destructive_gate.py` (nom retenu à la place de
+  `destructive_batch.py`) ;
 - extension `risk_gate.py`, `mission.py`, `approval_cli.py` ;
 - éventuellement `docs/schemas/destructive-batch.schema.json`.
 
@@ -185,9 +188,25 @@ DestructiveBatchRequest:
 - une demande de batch suspend la branche conformément à ADR-0004 ; la reprise
   exige une décision opérateur et une nouvelle évaluation du gate.
 
-**Tests :** batch valide, thème mixte refusé, cible hors scope, action hors
-fenêtre, deux signaux OK, un signal → simulation/suspension, dépassement de
-taille, request hash altéré, suspension locale, autres branches intactes.
+**Implémentation (2026-12-19) :** `scripts/lib/destructive_gate.py` fournit
+`DestructiveBatchGate`, `DestructiveBatchRequest`, `BatchAction`, `BatchLimits`,
+le hachage canonique `compute_batch_request_hash`, les erreurs typées et l'API
+`create_request`, `request_batch`, `decide_batch`, `approve_batch`,
+`deny_batch`, `revoke_batch`, `evaluate_batch`. Chaque demande porte une
+approbation unique du ledger (`bth_<batch_id>`), suspend uniquement sa branche
+via `BranchCircuitBreaker.suspend()` et exige une nouvelle évaluation après
+décision opérateur. `evaluate_batch` vérifie chaque action, le scope résolu,
+le thème, la politique, le mandat et l'intégrité de l'approbation, puis
+consomme l'approbation et — pour le chemin `signed_window` — la fenêtre signée
+une seule fois ; le chemin `ephemeral` exige deux signaux par action, et un
+signal manquant produit `Simulated` ou `Suspended` sans reprise. La simulation
+ne consomme rien et ne reprend jamais la branche.
+
+**Tests :** `scripts/tests/test_destructive_gate.py` couvre le batch valide, le
+thème mixte refusé, la cible hors scope, l'action hors fenêtre, les deux signaux
+OK, un signal manquant (simulation/suspension), le dépassement de taille, le
+request hash altéré, la suspension locale et les autres branches intactes, ainsi
+que les chemins d'erreur fail-closed.
 
 ### S3-4 — Compensation vérifiée
 
@@ -314,6 +333,34 @@ Mitigations : usage unique hash-chaîné, blast radius explicite, reprise
 opérateur, vérification post-compensation, adaptateurs no-op et tests
 d'invariants.
 
+### Revue de clôture (2026-12-21)
+
+- Audit statique de `destruction_policy.py`, `destructive_window.py`,
+  `destructive_gate.py`, `compensation.py`,
+  `circuit_breaker.py` et des chemins de rapport : aucun `eval`, `exec`,
+  `os.system`, `shell=True`, `subprocess`, `pickle`, `yaml.load` ni requête
+  réseau dans ces modules ; `WindowStore` combine verrou threading et `fcntl`,
+  chaîne de hachage et permissions `0600`.
+- Écart corrigé : `MissionState.action_history` sérialisait le statut brut et le
+  rapport ne distinguait pas les résultats d'action. `ActionResult.outcome`,
+  `ActionResult.to_dict()["outcome"]`, la section `## Action Outcomes` et la
+  timeline OODA exposent désormais `Executed`, `Compensated`, `Simulated`,
+  `Suspended`, `Denied` et `Compensation-Failed`. Les statuts de findings
+  (`Suspected`, `Confirmed`) restent inchangés ; les entrées persistées legacy
+  sont dérivées de façon déterministe.
+- Risque résiduel documenté (R-21) : `_call_with_timeout()` utilise un thread
+  daemon et ne peut pas tuer un adaptateur bloqué après le timeout. Le timeout
+  reste fail-closed (`Compensation-Failed`, suspension de branche) et les
+  adaptateurs doivent respecter l'annulation ; un durcissement par processus
+  isolé est renvoyé au backlog post-S3.
+- Durcissement de la démo contrôlée : cinq scénarios hermétiques verts (deux
+  signaux et signal manquant, compensation vérifiée, échec de compensation,
+  isolation et persistance de suspension) ; aucun outil destructif réel.
+- Validation : 816 tests verts en 57,017 s, `compileall`, benchmark planner,
+  CLI skill-packs et `git diff --check` OK ; CI PR #39 verte (Python 3.11–3.14,
+  quality, CodeQL), couverture globale 88,8 %, modules de sûreté 93,2 %, Ruff,
+  mypy, bandit et pip-audit verts.
+
 ## 7. Critères d'acceptation et porte S3
 
 - Toutes les tâches S3-1 à S3-5 terminées et revues.
@@ -327,6 +374,14 @@ d'invariants.
   cible ephemeral ; compensation visible ; suspension d'une branche sans impact
   sur une autre.
 - PR programme → `main` au jalon, tag `pentx-autonomy-s3`.
+
+**Clôture (2026-12-21) :** S3-1 à S3-5 terminés et revus ; tests de conformité
+ADR-0004 et démo contrôlée verts ; 816 tests locaux, benchmark planner, CLI et
+`git diff --check` OK ; revue sécurité consignée dans
+[`docs/dev/security-review.md`](../dev/security-review.md) ; documentation et
+statut à jour ; PR de clôture #39 vers `feat/pentx-autonomy` avec CI verte
+(Python 3.11–3.14, quality, CodeQL). La promotion programme → `main` avec le
+tag `pentx-autonomy-s3` constitue la porte finale.
 
 ## 8. Hors périmètre
 

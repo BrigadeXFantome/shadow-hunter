@@ -44,6 +44,8 @@ _ACTION_STATUS = {
     "blocked": CoverageStatus.BLOCKED.value,
     "awaiting_approval": CoverageStatus.BLOCKED.value,
     "halted": CoverageStatus.BLOCKED.value,
+    "compensation-failed": CoverageStatus.BLOCKED.value,
+    "compensation_failed": CoverageStatus.BLOCKED.value,
     "error": CoverageStatus.BLOCKED.value,
     "skipped": CoverageStatus.NOT_APPLICABLE.value,
 }

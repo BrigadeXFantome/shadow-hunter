@@ -6,12 +6,20 @@ from __future__ import annotations
 import html
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import findings_schema
 
 MARKER = "<!-- mission-control -->"
 HTML_MARKER = "<!-- mission-control -->"
+ACTION_OUTCOMES = (
+    "Executed",
+    "Compensated",
+    "Simulated",
+    "Suspended",
+    "Denied",
+    "Compensation-Failed",
+)
 
 
 def _redact_and_verify(text: str, label: str = "mission summary") -> str:
@@ -179,6 +187,15 @@ def _circuit_breaker_rows(state: Any) -> List[str]:
     reason_code = cell(
         snapshot.get("reason_code") or suspension.get("reason_code") or "(none)"
     )
+    scope = cell(
+        snapshot.get("scope") or suspension.get("scope") or ""
+    ) or "(none)"
+    suspended_at = cell(
+        snapshot.get("suspended_at") or suspension.get("suspended_at") or ""
+    ) or "(none)"
+    action_required = cell(
+        snapshot.get("action_required") or suspension.get("action_required") or ""
+    ) or "(none)"
     rows.extend(
         [
             f"| Branch | `{cell(getattr(state, 'branch_id', 'main'))}` |",
@@ -186,6 +203,9 @@ def _circuit_breaker_rows(state: Any) -> List[str]:
             f"| Breaker state | `{breaker_state}` |",
             f"| Reason code | `{reason_code}` |",
             f"| Reason | {reason} |",
+            f"| Scope | {scope} |",
+            f"| Suspended at | {suspended_at} |",
+            f"| Action required | {action_required} |",
             f"| Budget remaining | {cell(snapshot.get('budget_remaining', suspension.get('budget_remaining', 0)))} |",
             "| Budget consumed | "
             f"{cell(snapshot.get('budget_committed', suspension.get('budget_committed', 0)))}/"
@@ -199,6 +219,76 @@ def _circuit_breaker_rows(state: Any) -> List[str]:
             f"| Co-pilot suspension | `{bool(suspension)}` |",
         ]
     )
+    return rows
+
+
+def _action_outcome(item: Any) -> str:
+    if not isinstance(item, dict):
+        return ""
+    explicit = str(item.get("outcome", "") or "").strip()
+    if explicit:
+        return explicit
+    status = str(item.get("status", "") or "").strip()
+    if status in (
+        "Executed",
+        "Compensated",
+        "Simulated",
+        "Suspended",
+        "Denied",
+        "Compensation-Failed",
+        "Failed",
+    ):
+        return status
+    if status in ("compensation_failed",):
+        return "Compensation-Failed"
+    if status in ("awaiting_approval", "halted"):
+        return "Suspended"
+    if status in ("blocked", "denied", "skipped"):
+        decision = item.get("decision")
+        if isinstance(decision, dict) and str(
+            decision.get("status", "")
+        ) in ("awaiting_approval", "suspended"):
+            return "Suspended"
+        return "Denied"
+    compensation = item.get("compensation")
+    if isinstance(compensation, dict):
+        comp_status = str(compensation.get("status", "") or "")
+        if comp_status in (
+            "Compensated",
+            "Simulated",
+            "Compensation-Failed",
+        ):
+            return comp_status
+    if status == "error":
+        return "Failed"
+    if status in ("completed", "adapted", "resisted"):
+        directive = item.get("directive")
+        if isinstance(directive, dict):
+            constraints = directive.get("constraints") or {}
+            profile = directive.get("profile") or {}
+            if bool(constraints.get("dry_run")) or (
+                isinstance(profile, dict) and bool(profile.get("dry_run"))
+            ):
+                return "Simulated"
+        return "Executed"
+    return status
+
+
+def _action_outcome_rows(history: List[Any]) -> List[str]:
+    counts: Dict[str, int] = {}
+    for item in history:
+        outcome = _action_outcome(item)
+        if outcome:
+            counts[outcome] = counts.get(outcome, 0) + 1
+    rows = ["| Outcome | Count |", "|---|---|"]
+    if not counts:
+        rows.append("| none | 0 |")
+        return rows
+    ordered = list(ACTION_OUTCOMES)
+    ordered.extend(sorted(name for name in counts if name not in ACTION_OUTCOMES))
+    for outcome in ordered:
+        if outcome in counts:
+            rows.append(f"| `{outcome}` | {counts[outcome]} |")
     return rows
 
 
@@ -276,6 +366,8 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
             lines.append(f"| `{status}` | {count} |")
     else:
         lines.append("| none | 0 |")
+    lines.extend(["", "## Action Outcomes", ""])
+    lines.extend(_action_outcome_rows(history))
     lines.extend(
         [
             "",
@@ -290,7 +382,7 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
             note = item.get("error") or item.get("reason") or ""
             lines.append(
                 f"| {index} | `{item.get('action_id', '')}` | "
-                f"`{item.get('status', '')}` | `{item.get('mode', '')}` | "
+                f"`{_action_outcome(item)}` | `{item.get('mode', '')}` | "
                 f"{item.get('attempts', 1)} | {item.get('new_findings', 0)} | "
                 f"{item.get('duration_ms', 0):.0f} ms | {note} |"
             )

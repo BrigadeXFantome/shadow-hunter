@@ -26,6 +26,7 @@ mitigation testable.
 | R-18 | Interblocage ou arrêt global après suspension d'une branche | Moyen | Moyenne | État par branche, autres branches indépendantes, reprise opérateur avec nouveau gate, tests multi-branches | Une branche suspendue bloque une branche sans risque |
 | R-19 | Compensation partielle laissant un état modifié | Élevé | Moyenne | Snapshot avant action, vérification post-compensation, statut `Compensation-Failed`, notification et blocage de la branche | Vérification de compensation absente ou non bloquante |
 | R-20 | Outil destructif réel invoqué pendant un test ou une simulation | Critique | Faible | Adaptateurs no-op/fakes uniquement, `dry_run` de bout en bout, aucun payload destructif ajouté en S3, tests d'invariants | Appel d'outil observé en mode simulation ou test |
+| R-21 | Un adaptateur de compensation bloqué poursuit ses effets après le timeout (thread daemon non tuable) | Élevé | Faible | Timeout fail-closed (`Compensation-Failed`, suspension de branche), contrat d'adaptateur annulable, adaptateurs de test bornés, durcissement par processus isolé renvoyé au backlog post-S3 | Effet de bord observé après un timeout de capture/restauration/vérification |
 
 ## Suivi
 

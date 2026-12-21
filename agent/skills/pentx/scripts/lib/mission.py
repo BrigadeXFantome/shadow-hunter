@@ -293,6 +293,8 @@ class MissionController:
         approval_id: Optional[str] = None,
         skill_packs: Optional[Iterable[str]] = None,
         calibrator: Optional[Any] = None,
+        compensation_controller: Optional[Any] = None,
+        compensation_plans: Optional[Any] = None,
     ):
         self.target = str(target)
         self.target_port = int(target_port) if target_port else None
@@ -408,6 +410,8 @@ class MissionController:
                 skip_nmap=skip_nmap,
                 skip_nuclei=skip_nuclei,
                 no_rea=no_rea,
+                compensation_controller=compensation_controller,
+                compensation_plans=compensation_plans,
             )
         self.max_iterations = int(max_iterations)
         self.stop_after_no_new = int(stop_after_no_new)
@@ -1321,8 +1325,8 @@ class MissionController:
             state.no_new_rounds = 0
         else:
             state.no_new_rounds += 1
-        if result.status == "error":
-            state.error = result.error
+        if result.status in ("error", "Compensation-Failed"):
+            state.error = result.error or result.reason
         if result.resistance:
             observation = {
                 "action_id": result.action_id,
@@ -1451,6 +1455,11 @@ class MissionController:
             "probe_in_flight": bool(snapshot.get("probe_in_flight", False)),
             "operator_action_required": breaker_state in ("suspended", "stopped"),
             "replan_required": breaker_state in ("open", "half_open"),
+            "scope": str(snapshot.get("scope", "") or ""),
+            "suspended_at": (
+                snapshot.get("suspended_at") or snapshot.get("opened_at")
+            ),
+            "action_required": str(snapshot.get("action_required", "") or ""),
             "transition_seq": sequence,
         }
         state.suspension = suspension
@@ -1477,6 +1486,10 @@ class MissionController:
                     "reason_code": reason_code,
                     "state": breaker_state,
                     "budget_remaining": suspension["budget_remaining"],
+                    "suspension_reason_code": suspension["reason_code"],
+                    "scope": suspension["scope"],
+                    "suspended_at": suspension["suspended_at"],
+                    "action_required": suspension["action_required"],
                 }
             )
         if breaker_state == "stopped":

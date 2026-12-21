@@ -45,6 +45,13 @@ Expected states:
   new mandate or explicit budget reset.
 - Do not approve a destructive batch without reading the blast radius and
   compensation plan.
+- Tier 3 signed windows are bound to the mandate, policy, theme, explicit
+  targets/actions, time bounds, and use limit. Issue only after review
+  (`pentx mandate window issue --mandate-file PATH --theme THEME --target
+  TARGET --action ACTION --ttl TTL`), inspect with
+  `pentx mandate window status [WINDOW_ID]`, and revoke immediately with
+  `pentx mandate window revoke WINDOW_ID --reason TEXT`. Never share the
+  printed window token; outside the declared scope, replay, or expiry denies.
 - Review mandate amendment proposals before approving:
   `pentx mandate amendments --status proposed`, then
   `pentx mandate approve <ID>` or `pentx mandate reject <ID> --reason "..."`.
@@ -80,7 +87,9 @@ Expected states:
 
 ## End of mission
 
-1. Verify the report statuses and evidence references.
+1. Verify the report action outcomes (`Executed`, `Compensated`, `Simulated`,
+   `Suspended`, `Denied`, `Compensation-Failed`) and evidence statuses/references
+   separately; treat `Simulated` and `Compensation-Failed` as non-success.
 2. Confirm no secrets in the report.
 3. Archive the session directory with restricted permissions.
 4. Record the final budget, detection score, and any suspension reasons.
@@ -99,4 +108,7 @@ Expected states:
 | `stopped` (100%) | Branch is stopped; use a new mandate or explicit budget reset, not resume |
 | `integrity_error` | Stop; inspect the first bad journal/ledger entry; restore |
 | 401 from API | Run `pentx auth init`; check `~/.pentx/token` permissions |
-| `compensation_failed` | Notify operator; do not continue destructive actions |
+| `compensation_failed` | Notify operator; do not continue destructive actions; review the `Compensation-Failed` branch suspension |
+| `signed_window_missing` / `signed_window_invalid` | Do not retry or override; issue a valid bounded window after review, or keep the destructive action disabled |
+| `Compensation-Failed` outcome | Treat as failure even if the underlying action ran; verify restoration, notify the operator, and resume only after a fresh gate |
+| `Simulated` outcome | No destructive execution occurred (for example missing ephemeral signal); do not report it as completed |

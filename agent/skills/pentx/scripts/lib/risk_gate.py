@@ -38,6 +38,7 @@ from circuit_breaker import (
     CircuitBreakerStateError,
     CircuitGuardResult,
     CircuitState,
+    SuspensionReason,
 )
 from detection_score import (
     DetectionPolicy,
@@ -56,6 +57,21 @@ from approvals import (
     ApprovalStatus,
     LocalApprovalChannel,
 )
+from destruction_policy import (
+    ActionProfile,
+    DestructionPolicyError,
+    coerce_destruction_policy,
+)
+from destructive_window import (
+    SIGNED_WINDOW_LABEL,
+    DestructiveWindowError,
+    WindowMalformed,
+    WindowMandateDenied,
+    WindowNotFound,
+    WindowStore,
+    WindowVerification,
+    verify_destructive_window,
+)
 from execution_policy import (
     AdaptiveDirective,
     DecisionSource,
@@ -63,10 +79,10 @@ from execution_policy import (
     ExecutionMode,
     HumanAuthorization,
     ImpactClass,
+    authorization_tier_for_action,
     impact_for_action,
-    is_irreversible,
 )
-from risk_engine import RiskManager, RiskVerdict
+from risk_engine import RiskManager, RiskVector, RiskVerdict
 from risk_budget import (
     BudgetError,
     BudgetEstimate,
@@ -80,7 +96,6 @@ from risk_budget import (
 from ephemeral_attestation import AUTO_APPROVED_LABEL
 from mandate import (
     DEFAULT_CLOCK_SKEW_SECONDS,
-    HASH_PREFIX,
     MandateError,
     MandateExpired,
     MandateMismatch,
@@ -90,7 +105,7 @@ from mandate import (
     load_mandate,
     verify_mandate,
 )
-from risk_policy import Tier
+from risk_policy import GateMode, Tier
 from scope_context import (
     ScopeContext,
     ScopeDecision,
@@ -344,15 +359,18 @@ def load_gate_policy(path: Optional[str] = None) -> GatePolicy:
 def compute_policy_hash(
     gate_policy: Optional[GatePolicy] = None,
     manager: Optional[RiskManager] = None,
+    destruction_policy: Optional[Any] = None,
 ) -> str:
     """Return the stable policy digest bound into every signed mandate."""
 
     policy = gate_policy if gate_policy is not None else load_gate_policy()
     risk_manager = manager if manager is not None else RiskManager()
+    profiles = coerce_destruction_policy(destruction_policy)
     return _digest(
         {
             "gate_policy": policy,
             "risk_policy": getattr(risk_manager, "policy", None),
+            "destruction_policy": profiles,
             "strict_spec": getattr(risk_manager, "strict_spec", None),
             "require_attestation": getattr(
                 risk_manager, "require_attestation", None
@@ -365,18 +383,17 @@ active_policy_hash = compute_policy_hash
 policy_hash_for = compute_policy_hash
 
 
-def action_tier_for(action: Any) -> int:
-    """Map an action to the S1 tier scale (0..3)."""
+def action_tier_for(action: Any, policy: Any = None) -> int:
+    """Map an action to the authoritative destruction tier (0..3).
+
+    ``PLAN`` is a gate workflow pseudo-action and is always evaluated at tier
+    0.  Every real action without a valid destruction profile is refused.
+    """
 
     name = str(action or "").strip().upper()
-    if name in ("", "PLAN", "PASSIVE"):
+    if name == "PLAN":
         return 0
-    impact = impact_for_action(name)
-    if impact == ImpactClass.REVERSIBLE:
-        return 1
-    if impact == ImpactClass.DEGRADING:
-        return 2
-    return 3
+    return int(authorization_tier_for_action(name, policy=policy))
 
 
 @dataclass
@@ -565,9 +582,16 @@ class GateDecision:
     labels: List[str] = field(default_factory=list)
     attestation: Optional[Dict[str, Any]] = None
     ephemeral: bool = False
+    window: Optional[Dict[str, Any]] = None
+    window_id: str = ""
+    window_verified: bool = False
     budget: Dict[str, Any] = field(default_factory=dict)
     budget_remaining: int = 0
     circuit_breaker: Dict[str, Any] = field(default_factory=dict)
+    authorization_tier: Optional[int] = None
+    destruction_profile: Optional[ActionProfile] = None
+    compensation_plan_hash: str = ""
+    compensation_possible: Optional[bool] = None
 
     @property
     def allowed(self) -> bool:
@@ -576,6 +600,30 @@ class GateDecision:
     @property
     def canonical_tier(self) -> str:
         return getattr(self.verdict.applied_tier, "value", str(self.verdict.applied_tier))
+
+    @property
+    def window_verification(self) -> Optional[Dict[str, Any]]:
+        return self.window
+
+    @property
+    def signed_window(self) -> Optional[Dict[str, Any]]:
+        return self.window
+
+    def validate_compensation(self, plan: Any = None) -> Any:
+        from compensation import CompensationPlanInvalid, require_compensation_plan
+
+        if self.destruction_profile is None:
+            raise CompensationPlanInvalid(
+                "gate decision has no destruction profile"
+            )
+        resolved = require_compensation_plan(
+            plan,
+            action_id=self.destruction_profile.action_id,
+            profile=self.destruction_profile,
+        )
+        self.compensation_plan_hash = resolved.plan_hash if resolved else ""
+        self.compensation_possible = bool(resolved.possible) if resolved else False
+        return resolved
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -616,10 +664,25 @@ class GateDecision:
             "labels": list(self.labels),
             "attestation": self.attestation,
             "ephemeral": bool(self.ephemeral),
+            "window": dict(self.window) if isinstance(self.window, dict) else None,
+            "window_id": self.window_id,
+            "window_verified": bool(self.window_verified),
             "budget": dict(self.budget),
             "budget_remaining": int(self.budget_remaining),
             "circuit_breaker": dict(self.circuit_breaker),
+            "authorization_tier": self.authorization_tier,
+            "destruction_profile": (
+                self.destruction_profile.to_dict()
+                if self.destruction_profile is not None
+                else None
+            ),
+            "compensation_plan_hash": self.compensation_plan_hash,
+            "compensation_possible": self.compensation_possible,
         }
+
+
+def validate_compensation_decision(decision: GateDecision, plan: Any = None) -> Any:
+    return decision.validate_compensation(plan)
 
 
 @dataclass
@@ -856,6 +919,7 @@ class RiskGate:
         operator_grant: Optional[OperatorGrant] = None,
         *,
         safe_mode: bool = False,
+        destruction_policy: Optional[Any] = None,
         audit: Optional[GateAudit] = None,
         quick_approval_prompt: Optional[Callable[[Any], bool]] = None,
         approval_channel: Optional[ApprovalChannel] = None,
@@ -893,6 +957,16 @@ class RiskGate:
         branch_id: str = "",
         circuit_breaker: Optional[Any] = None,
         circuit_breaker_state_path: Optional[Any] = None,
+        window_store: Optional[Any] = None,
+        destructive_window_store: Optional[Any] = None,
+        signed_window_store: Optional[Any] = None,
+        window_store_path: Optional[Any] = None,
+        destructive_window_path: Optional[Any] = None,
+        window_dir: Optional[Any] = None,
+        destructive_window_dir: Optional[Any] = None,
+        window_key: Optional[Any] = None,
+        window_key_path: Optional[Any] = None,
+        window_actor: str = "operator",
         **legacy: Any,
     ):
         mandate_bytes = legacy.pop("mandate_bytes", None)
@@ -905,6 +979,7 @@ class RiskGate:
         )
         self.manager = manager or RiskManager()
         self.policy = gate_policy or load_gate_policy()
+        self.destruction_policy = coerce_destruction_policy(destruction_policy)
         self.grant = operator_grant or OperatorGrant()
         self.grant.cap = self.policy.resolve_level(self.grant.cap, "cap")
         self.grant.floor = self.policy.resolve_level(self.grant.floor, "floor")
@@ -969,6 +1044,24 @@ class RiskGate:
         self._last_scope_fingerprints: Dict[str, str] = {}
         self._mandate_key = mandate_key
         self._mandate_key_path = mandate_key_path
+        self.window_store = (
+            window_store
+            if window_store is not None
+            else destructive_window_store
+            if destructive_window_store is not None
+            else signed_window_store
+        )
+        self.window_store_path = (
+            window_store_path
+            if window_store_path is not None
+            else destructive_window_path
+        )
+        self.window_dir = (
+            window_dir if window_dir is not None else destructive_window_dir
+        )
+        self.window_key = window_key
+        self.window_key_path = window_key_path
+        self.window_actor = str(window_actor or "operator")
         self._gate_absent = bool(gate_absent)
         self._mandate_clock_skew_seconds = int(mandate_clock_skew_seconds or 0)
         self._attestation = (
@@ -999,6 +1092,7 @@ class RiskGate:
             else None
         )
         self._circuit_breaker_signature: Tuple[Any, ...] = ()
+        self._suppress_mandate_change_suspension = False
         self._evaluation_allow_detection_recovery = False
         self._evaluation_circuit_guard: Optional[CircuitGuardResult] = None
         self._evaluation_probe_released = False
@@ -1067,7 +1161,9 @@ class RiskGate:
             self._cache_invalidate("epoch_set")
 
     def _policy_fingerprint(self) -> str:
-        return compute_policy_hash(self.policy, self.manager)
+        return compute_policy_hash(
+            self.policy, self.manager, self.destruction_policy
+        )
 
     @property
     def policy_hash(self) -> str:
@@ -1200,14 +1296,8 @@ class RiskGate:
             self._mandate_error = exc
             return None
         previous = self.mandate
-        if (
-            previous is not None
-            and (
-                previous.mandate_id != verified.mandate_id
-                or previous.nonce != verified.nonce
-                or previous.mission_id != verified.mission_id
-            )
-        ):
+        changed = previous is not None and previous != verified
+        if changed:
             self._budget_requests_used = 0
             self._detection_score = 0.0
             if not self._risk_budget_explicit:
@@ -1219,7 +1309,92 @@ class RiskGate:
             self.mission_id = verified.mission_id
         if not self.mandate_id:
             self.mandate_id = verified.mandate_id
+        if changed and previous is not None and not self._suppress_mandate_change_suspension:
+            self._handle_mandate_change(previous, verified)
         return verified
+
+    def _handle_mandate_change(
+        self,
+        previous: VerifiedMandate,
+        verified: VerifiedMandate,
+    ) -> None:
+        previous_amendments = list(getattr(previous, "amendments", []) or [])
+        current_amendments = list(getattr(verified, "amendments", []) or [])
+        known_ids = {
+            str(item.get("amendment_id", ""))
+            for item in previous_amendments
+            if isinstance(item, Mapping)
+        }
+        new_amendments = [
+            item
+            for item in current_amendments
+            if isinstance(item, Mapping)
+            and str(item.get("amendment_id", "")) not in known_ids
+        ]
+        if not new_amendments and len(current_amendments) > len(previous_amendments):
+            new_amendments = [
+                item
+                for item in current_amendments[len(previous_amendments):]
+                if isinstance(item, Mapping)
+            ]
+        autonomy = getattr(verified, "autonomy", {}) or {}
+        mode = str(
+            autonomy.get("mode", "co_pilot")
+            if isinstance(autonomy, Mapping)
+            else "co_pilot"
+        )
+        types = {str(item.get("type", "")) for item in new_amendments}
+        scoped_types = {"scope_extension", "ephemeral_addition", "scope_exclusion"}
+        if (
+            mode == "auto_pilot"
+            and new_amendments
+            and types <= scoped_types
+            and all(
+                str(item.get("decided_by", "")) == "auto"
+                for item in new_amendments
+            )
+        ):
+            return
+        roots_changed = list(previous.scope_roots) != list(verified.scope_roots)
+        exclusions_changed = (
+            list(previous.scope_exclusions) != list(verified.scope_exclusions)
+        )
+        previous_max_tier = int(
+            (previous.tier_limits or {}).get("max_tier", 0)
+            if isinstance(previous.tier_limits, Mapping)
+            else 0
+        )
+        current_max_tier = int(
+            (verified.tier_limits or {}).get("max_tier", 0)
+            if isinstance(verified.tier_limits, Mapping)
+            else 0
+        )
+        tier_changed = previous.tier_limits != verified.tier_limits
+        if types & {"scope_extension", "ephemeral_addition"} or (
+            roots_changed and not types
+        ):
+            reason = SuspensionReason.SCOPE_EXTENSION
+            message = "scope changed by signed mandate amendment"
+        elif "scope_exclusion" in types or exclusions_changed:
+            reason = SuspensionReason.SCOPE_CHANGED
+            message = "scope exclusions changed by signed mandate amendment"
+        elif "tier_escalation" in types or current_max_tier > previous_max_tier:
+            reason = SuspensionReason.TIER_ESCALATION
+            message = "tier escalation applied by signed mandate amendment"
+        else:
+            reason = SuspensionReason.MANDATE_CHANGED
+            message = (
+                "signed mandate changed "
+                f"({previous.mandate_id} -> {verified.mandate_id}, "
+                f"nonce {previous.nonce} -> {verified.nonce}"
+                + (", tier limits changed" if tier_changed else "")
+                + "); fresh gate evaluation required"
+            )
+        self._trigger_branch_suspension(
+            reason,
+            reason=message,
+            scope=f"branch:{self.branch_id}",
+        )
 
     def validate_mandate(self) -> Optional[VerifiedMandate]:
         """Refresh the mandate and raise an actionable ValueError on failure."""
@@ -1273,7 +1448,12 @@ class RiskGate:
             self._budget_requests_used = 0
             self._detection_score = 0.0
         self._cache_invalidate("mandate_changed")
-        verified = self.refresh_mandate()
+        previous_suppression = self._suppress_mandate_change_suspension
+        self._suppress_mandate_change_suspension = True
+        try:
+            verified = self.refresh_mandate()
+        finally:
+            self._suppress_mandate_change_suspension = previous_suppression
         if reset_budget and verified is not None:
             self.reset_budget()
         return verified
@@ -1351,6 +1531,80 @@ class RiskGate:
         self._circuit_breaker = breaker
         self._circuit_breaker_signature = signature
         return breaker
+
+    def _trigger_branch_suspension(
+        self,
+        reason_code: Any,
+        *,
+        reason: str = "",
+        action: str = "",
+        scope: str = "",
+        action_required: str = "",
+        now: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        return self.suspend_branch(
+            reason_code,
+            reason,
+            action=action,
+            scope=scope,
+            action_required=action_required,
+            now=now,
+        )
+
+    def suspend_branch(
+        self,
+        reason_code: Any,
+        reason: str = "",
+        *,
+        action: str = "",
+        scope: str = "",
+        action_required: str = "",
+        now: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Suspend only this gate's branch with an operator-visible reason."""
+
+        breaker = self._get_circuit_breaker()
+        status = breaker.suspend(
+            reason_code,
+            reason,
+            action=action,
+            scope=scope,
+            action_required=action_required,
+            now=now if now is not None else self.clock(),
+            epoch=self._epoch,
+        )
+        self._cache_invalidate("branch_suspended")
+        return status
+
+    def _trigger_tier3_window_suspension(
+        self,
+        code: Any,
+        *,
+        action_name: str,
+        target: str,
+        detail: str,
+    ) -> Dict[str, Any]:
+        reason_code = str(code or "").strip()
+        missing_codes = {
+            "window_not_found",
+            "window_missing",
+            "window_absent",
+            "signed_window_missing",
+        }
+        reason = (
+            SuspensionReason.SIGNED_WINDOW_MISSING
+            if reason_code in missing_codes
+            else SuspensionReason.SIGNED_WINDOW_INVALID
+        )
+        scope = f"branch:{self.branch_id}"
+        if target:
+            scope += f" target:{target}"
+        return self._trigger_branch_suspension(
+            reason,
+            reason=detail,
+            action=str(action_name or ""),
+            scope=scope,
+        )
 
     def _autonomy_mode(self) -> str:
         return "auto_pilot" if self.grant.autonomy == "full" else "co_pilot"
@@ -1555,6 +1809,25 @@ class RiskGate:
         *,
         now: Optional[Any] = None,
     ) -> Dict[str, Any]:
+        if not self.gate_absent:
+            previous_suppression = self._suppress_mandate_change_suspension
+            self._suppress_mandate_change_suspension = True
+            try:
+                verified = self.refresh_mandate()
+            finally:
+                self._suppress_mandate_change_suspension = previous_suppression
+            if verified is None:
+                error = self.mandate_error
+                raise CircuitBreakerStateError(
+                    "branch resume requires a valid signed mandate"
+                    + (f": {error}" if error is not None else "")
+                )
+        try:
+            self._assert_approval_integrity()
+        except Exception as exc:
+            raise CircuitBreakerStateError(
+                f"branch resume requires an intact approval ledger: {exc}"
+            ) from exc
         try:
             breaker = self._get_circuit_breaker()
             try:
@@ -2475,10 +2748,11 @@ class RiskGate:
     ) -> Tuple[int, str]:
         context_fingerprint = self._context_fingerprint()
         changed = False
-        if (
+        policy_changed = bool(
             self._last_policy_fingerprint is not None
             and policy_fingerprint != self._last_policy_fingerprint
-        ):
+        )
+        if policy_changed:
             changed = True
         if (
             self._last_context_fingerprint is not None
@@ -2501,6 +2775,16 @@ class RiskGate:
         self._last_context_fingerprint = context_fingerprint
         if scope_fingerprint and target_host:
             self._last_scope_fingerprints[target_host] = scope_fingerprint
+        if policy_changed:
+            self._trigger_branch_suspension(
+                SuspensionReason.POLICY_CHANGED,
+                reason=(
+                    "active policy fingerprint changed; branch suspended "
+                    "pending re-verification and fresh gate evaluation"
+                ),
+                scope=f"branch:{self.branch_id}",
+                now=self.clock(),
+            )
         return self._epoch, policy_fingerprint
 
     def _cache_invalidate(self, reason: str = "") -> None:
@@ -2609,7 +2893,7 @@ class RiskGate:
                 "mission_id": self.mission_id,
                 "mandate_id": self.mandate_id,
                 "mandate": self._mandate_fingerprint(),
-                "action_tier": action_tier_for(action),
+                "action_tier": self._authorization_tier(action),
                 "graph_version": self.graph_version,
                 "asset_graph_version": self.asset_graph_version,
                 "adaptive_factors": dict(self._adaptive_factors),
@@ -2728,6 +3012,98 @@ class RiskGate:
         decision.circuit_breaker = self.circuit_breaker_status()
         self.audit.append(decision.to_dict())
         return decision
+
+    def _authorization_profile(self, action: Any) -> ActionProfile:
+        return self.destruction_policy.profile_for(action)
+
+    def _authorization_tier(self, action: Any) -> int:
+        name = str(action or "").strip().upper()
+        if name == "PLAN":
+            return 0
+        return int(self._authorization_profile(name).authorization_tier)
+
+    def _minimum_level_for_authorization_tier(self, tier: int) -> float:
+        if int(tier) >= 3:
+            tier_name = "High"
+        elif int(tier) == 2:
+            tier_name = "Medium"
+        else:
+            return 0.0
+        profiles = list(getattr(self.policy, "profiles", []) or [])
+        for index, candidate in enumerate(profiles):
+            if str(candidate.get("tier", "")) != tier_name:
+                continue
+            if index == 0:
+                return 0.0
+            previous = profiles[index - 1]
+            try:
+                return float(previous.get("max_level", 0.0)) + 0.0001
+            except (TypeError, ValueError):
+                break
+        raw = self.policy.tier_levels.get(tier_name) or {}
+        try:
+            return float(raw.get("floor", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _impact_for(self, action: Any) -> ImpactClass:
+        try:
+            return impact_for_action(action, self.destruction_policy)
+        except DestructionPolicyError:
+            return impact_for_action(action)
+
+    def _destruction_policy_denied(
+        self,
+        action: Any,
+        goal: Any,
+        *,
+        reason: str,
+        reason_code: str,
+        source: str = "destruction_policy_denied",
+    ) -> GateDecision:
+        try:
+            goal_normalizer = getattr(self.manager, "_normalize_goal", None)
+            goal_name = (
+                goal_normalizer(goal)
+                if callable(goal_normalizer)
+                else str(goal or "").strip().upper()
+            )
+        except Exception:
+            goal_name = str(goal or "").strip().upper() or "RECON"
+        action_name = str(action or "").strip().upper() or "UNKNOWN"
+        message = (
+            f"destruction policy denied {action_name} ({reason_code}): {reason}"
+        )
+        verdict = RiskVerdict(
+            action=action_name,
+            goal=goal_name or "RECON",
+            vector=RiskVector(0.0, 10.0, 0.0),
+            intensity=10.0,
+            composite=10.0,
+            computed_tier=Tier.CATASTROPHIC,
+            applied_tier=Tier.CATASTROPHIC,
+            gate_mode=GateMode.HALT_REVIEW,
+            denied=True,
+            requires_approval=True,
+            reasons=[message],
+            policy_version=str(
+                getattr(getattr(self.manager, "policy", None), "version", "") or ""
+            ),
+        )
+        level = max(0.0, min(10.0, float(self.grant.cap)))
+        profile = self._profile_for(level, action_name)
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            source,
+            [message],
+            mode=ExecutionMode.DENY,
+            impact_class=ImpactClass.CATASTROPHIC,
+            operator_notice=message,
+            reason_code=reason_code,
+        )
 
     def _validate_policy_consistency(self) -> None:
         gate_deny = set(self.policy.hard_deny_actions)
@@ -3072,7 +3448,7 @@ class RiskGate:
             sub_actions=[action] if kind != "plan" else [],
             tier=getattr(verdict.applied_tier, "value", str(verdict.applied_tier)),
             composite=float(getattr(verdict, "composite", 0.0) or 0.0),
-            impact=getattr(impact_for_action(action), "value", ""),
+            impact=getattr(self._impact_for(action), "value", ""),
             profile=profile.tier,
             reasons=list(reasons)[-6:],
             approval_id=approval_id,
@@ -3502,6 +3878,8 @@ class RiskGate:
         labels: Optional[Iterable[str]] = None,
         attestation: Optional[Dict[str, Any]] = None,
         ephemeral: Optional[bool] = None,
+        window: Optional[Dict[str, Any]] = None,
+        window_verified: Optional[bool] = None,
         mandate_status: Optional[str] = None,
     ) -> GateDecision:
         if status in (GateStatus.ALLOW, GateStatus.ALLOW_LOG):
@@ -3531,7 +3909,14 @@ class RiskGate:
             if cache_key is not None
             else str(self._evaluation_cache_key)
         )
-        impact = impact_class or impact_for_action(verdict.action)
+        destruction_profile: Optional[ActionProfile] = None
+        authorization_tier: Optional[int] = None
+        try:
+            destruction_profile = self.destruction_policy.profile_for(verdict.action)
+            authorization_tier = int(destruction_profile.authorization_tier)
+        except DestructionPolicyError:
+            destruction_profile = None
+        impact = impact_class or self._impact_for(verdict.action)
         if mode is None:
             if status in (GateStatus.DENY, GateStatus.SAFE_BLOCKED, GateStatus.SCOPE_BLOCKED):
                 mode = ExecutionMode.DENY
@@ -3583,6 +3968,19 @@ class RiskGate:
             else self.mandate_status
         )
         budget_payload = self.budget_status()
+        resolved_window = dict(window) if isinstance(window, Mapping) else None
+        resolved_window_id = (
+            str(resolved_window.get("window_id", ""))
+            if resolved_window is not None
+            else ""
+        )
+        resolved_window_verified = (
+            bool(window_verified)
+            if window_verified is not None
+            else bool(resolved_window.get("verified", False))
+            if resolved_window is not None
+            else False
+        )
         decision = GateDecision(
             status=status,
             verdict=verdict,
@@ -3615,9 +4013,19 @@ class RiskGate:
             labels=resolved_labels,
             attestation=resolved_attestation,
             ephemeral=resolved_ephemeral,
+            window=resolved_window,
+            window_id=resolved_window_id,
+            window_verified=resolved_window_verified,
             budget=budget_payload,
             budget_remaining=int(budget_payload.get("requests_remaining", 0)),
             circuit_breaker=self.circuit_breaker_status(),
+            authorization_tier=authorization_tier,
+            destruction_profile=destruction_profile,
+            compensation_possible=(
+                bool(destruction_profile.compensation_available)
+                if destruction_profile is not None
+                else None
+            ),
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -4239,6 +4647,19 @@ class RiskGate:
         machine: Any = None,
         dns_txt: Any = None,
         http_header: Any = None,
+        theme: Any = None,
+        window: Any = None,
+        signed_window: Any = None,
+        destructive_window: Any = None,
+        window_id: Any = None,
+        window_store: Any = None,
+        signed_window_store: Any = None,
+        window_store_path: Any = None,
+        window_dir: Any = None,
+        window_key: Any = None,
+        window_key_path: Optional[Any] = None,
+        window_actor: str = "",
+        window_theme: Any = None,
     ) -> GateDecision:
         self._evaluation_cache_key = ""
         self._evaluation_epoch = int(self._epoch)
@@ -4274,6 +4695,18 @@ class RiskGate:
                 machine=machine,
                 dns_txt=dns_txt,
                 http_header=http_header,
+                theme=theme if theme is not None else window_theme,
+                window=window,
+                signed_window=signed_window,
+                destructive_window=destructive_window,
+                window_id=window_id,
+                window_store=window_store,
+                signed_window_store=signed_window_store,
+                window_store_path=window_store_path,
+                window_dir=window_dir,
+                window_key=window_key,
+                window_key_path=window_key_path,
+                window_actor=window_actor,
             )
         finally:
             if not self._evaluation_probe_kept:
@@ -4311,15 +4744,31 @@ class RiskGate:
         )
         action_name = verdict.action
         reasons = list(verdict.reasons)
+        profile_record: Optional[ActionProfile] = None
+        try:
+            profile_record = self.destruction_policy.profile_for(action_name)
+        except DestructionPolicyError:
+            profile_record = None
+        minimum_level = (
+            self._minimum_level_for_authorization_tier(
+                profile_record.authorization_tier
+            )
+            if profile_record is not None
+            else 0.0
+        )
         ceiling = self.policy.ceiling_for(action_name)
         level = min(
             ceiling,
             float(self.grant.cap),
-            max(float(verdict.intensity), float(self.grant.floor)),
+            max(
+                float(verdict.intensity),
+                float(self.grant.floor),
+                minimum_level,
+            ),
         )
         level = max(0.0, min(10.0, level))
         profile = self._profile_for(level, action_name)
-        impact = impact_for_action(action_name)
+        impact = self._impact_for(action_name)
         return verdict, reasons, level, profile, impact
 
     def _mandate_max_tier(self) -> int:
@@ -4359,6 +4808,228 @@ class RiskGate:
             mandate_status=status,
         )
 
+    def _window_key_args(
+        self,
+        key: Any = None,
+        key_path: Optional[Any] = None,
+    ) -> Tuple[Any, Optional[Any]]:
+        if key is not None or key_path is not None:
+            return key, key_path
+        if self.window_key is not None or self.window_key_path is not None:
+            return self.window_key, self.window_key_path
+        return self._mandate_key, self._mandate_key_path
+
+    def _window_store_for(
+        self,
+        *,
+        store: Any = None,
+        store_path: Any = None,
+        window_dir: Any = None,
+    ) -> Any:
+        mandate_id = self.mandate.mandate_id if self.mandate is not None else ""
+        selected = store if store is not None else self.window_store
+        if selected is not None:
+            if callable(getattr(selected, "consume", None)) and callable(
+                getattr(selected, "ensure_issued", None)
+            ):
+                return selected
+            if isinstance(selected, (str, Path)):
+                candidate = Path(selected).expanduser()
+                try:
+                    if candidate.exists() and candidate.is_dir():
+                        if not mandate_id:
+                            raise WindowMandateDenied(
+                                "mandate_id is required for a window store directory"
+                            )
+                        return WindowStore(candidate, mandate_id=mandate_id)
+                    return WindowStore(candidate)
+                except DestructiveWindowError:
+                    raise
+                except OSError as exc:
+                    raise WindowMalformed(
+                        f"invalid window store path: {exc}"
+                    ) from exc
+            raise WindowMalformed("window_store must be a store or filesystem path")
+        path = store_path if store_path is not None else self.window_store_path
+        if path is not None:
+            candidate = Path(path).expanduser()
+            try:
+                if candidate.exists() and candidate.is_dir():
+                    if not mandate_id:
+                        raise WindowMandateDenied(
+                            "mandate_id is required for a window store directory"
+                        )
+                    return WindowStore(candidate, mandate_id=mandate_id)
+                return WindowStore(candidate)
+            except DestructiveWindowError:
+                raise
+            except OSError as exc:
+                raise WindowMalformed(
+                    f"invalid window store path: {exc}"
+                ) from exc
+        directory = window_dir if window_dir is not None else self.window_dir
+        if directory is not None:
+            if not mandate_id:
+                raise WindowMandateDenied(
+                    "mandate_id is required for a window store directory"
+                )
+            return WindowStore(mandate_id=mandate_id, base_dir=directory)
+        if not mandate_id:
+            raise WindowMandateDenied(
+                "mandate is required to resolve the destructive window store"
+            )
+        return WindowStore(mandate_id=mandate_id)
+
+    @staticmethod
+    def _window_input_value(value: Any) -> Any:
+        path: Optional[Path] = None
+        if isinstance(value, Path):
+            path = value.expanduser()
+        elif isinstance(value, str) and not value.lstrip().startswith(("{", '"')):
+            try:
+                candidate = Path(value).expanduser()
+                if candidate.is_symlink() or candidate.is_file():
+                    path = candidate
+            except (OSError, ValueError):
+                path = None
+        if path is None:
+            return value
+        try:
+            if path.is_symlink():
+                raise WindowMalformed("window file must not be a symlink")
+            if not path.is_file():
+                raise WindowMalformed("window file does not exist")
+            if path.stat().st_size > 1_048_576:
+                raise WindowMalformed("window file is too large")
+            return path.read_bytes()
+        except DestructiveWindowError:
+            raise
+        except OSError as exc:
+            raise WindowMalformed(f"cannot read window file: {exc}") from exc
+
+    def _check_signed_window(
+        self,
+        payload: Any,
+        *,
+        store: Any,
+        window_id: Any,
+        key: Any,
+        key_path: Optional[Any],
+        actor: str,
+        theme: Any,
+        target_host: str,
+        action_name: str,
+        action_tier: int,
+        now: datetime,
+        consume: bool,
+    ) -> Tuple[Any, Any, WindowVerification]:
+        mandate = self.mandate
+        if mandate is None:
+            raise WindowMandateDenied(
+                "a verified mandate is required for signed destructive windows"
+            )
+        if payload is None:
+            stored = store.get(str(window_id))
+            if stored is None:
+                raise WindowNotFound(f"window not found: {window_id}")
+            payload = stored
+        payload = self._window_input_value(payload)
+        verification = verify_destructive_window(
+            payload,
+            key,
+            now,
+            mandate,
+            key_path=key_path,
+            policy=self.destruction_policy,
+            policy_hash=self.policy_hash,
+            target=target_host,
+            theme=theme,
+            action=action_name,
+            tier=action_tier,
+            store=store,
+            consume=bool(consume),
+            actor=str(actor or self.window_actor or "operator"),
+            mission_id=self.mission_id,
+            expected_mandate_id=mandate.mandate_id,
+            expected_nonce=mandate.nonce,
+            expected_window_id=(
+                str(window_id) if window_id not in (None, "") else None
+            ),
+            clock_skew_seconds=self._mandate_clock_skew_seconds,
+        )
+        return store, payload, verification
+
+    def _signed_window_denied(
+        self,
+        verification: WindowVerification,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        target: str = "",
+    ) -> GateDecision:
+        code = str(verification.reason_code or "window_invalid")
+        detail = f"signed window denied ({code}): {verification.reason}"
+        self._trigger_tier3_window_suspension(
+            code,
+            action_name=verdict.action,
+            target=target,
+            detail=detail,
+        )
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            "signed_window_denied",
+            reasons + [detail],
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=detail,
+            reason_code=code,
+            window=verification.to_dict(),
+            window_verified=False,
+        )
+
+    def _signed_window_error_denied(
+        self,
+        exc: BaseException,
+        *,
+        verdict: RiskVerdict,
+        profile: ExecutionProfile,
+        level: float,
+        reasons: List[str],
+        impact: ImpactClass,
+        target: str = "",
+    ) -> GateDecision:
+        code = str(
+            getattr(exc, "error_code", None)
+            or getattr(exc, "code", None)
+            or "window_invalid"
+        )
+        detail = f"signed window denied ({code}): {exc}"
+        self._trigger_tier3_window_suspension(
+            code,
+            action_name=verdict.action,
+            target=target,
+            detail=detail,
+        )
+        return self._finalize(
+            GateStatus.DENY,
+            verdict,
+            profile,
+            level,
+            "signed_window_denied",
+            reasons + [detail],
+            mode=ExecutionMode.DENY,
+            impact_class=impact,
+            operator_notice=detail,
+            reason_code=code,
+            window_verified=False,
+        )
+
     def _evaluate_impl(
         self,
         action: Any,
@@ -4381,6 +5052,18 @@ class RiskGate:
         machine: Any = None,
         dns_txt: Any = None,
         http_header: Any = None,
+        theme: Any = None,
+        window: Any = None,
+        signed_window: Any = None,
+        destructive_window: Any = None,
+        window_id: Any = None,
+        window_store: Any = None,
+        signed_window_store: Any = None,
+        window_store_path: Any = None,
+        window_dir: Any = None,
+        window_key: Any = None,
+        window_key_path: Optional[Any] = None,
+        window_actor: str = "",
     ) -> GateDecision:
         target_host = _host(target) or str(target or "")
         now = self.clock()
@@ -4403,6 +5086,24 @@ class RiskGate:
             )
         except Exception:
             goal_preview = str(goal or "").strip().upper()
+        if action_preview is None:
+            return self._destruction_policy_denied(
+                str(action or ""),
+                goal,
+                reason="action is not recognized by the risk policy",
+                reason_code="unknown_action",
+            )
+        action_profile: Optional[ActionProfile] = None
+        if action_preview != "PLAN":
+            try:
+                action_profile = self.destruction_policy.profile_for(action_preview)
+            except DestructionPolicyError as exc:
+                return self._destruction_policy_denied(
+                    action_preview,
+                    goal,
+                    reason=str(exc),
+                    reason_code="destruction_profile_missing",
+                )
         try:
             reservation_data = budget_reservation
             if reservation_data is not None and not isinstance(
@@ -4483,7 +5184,11 @@ class RiskGate:
         scope_decision: Optional[ScopeDecision] = None
         budget_issue: Optional[Tuple[str, str]] = budget_parse_issue
         skip_budget = action_preview == "PLAN"
-        pre_tier = action_tier_for(action_preview) if action_preview is not None else 0
+        pre_tier = (
+            int(action_profile.authorization_tier)
+            if action_profile is not None
+            else 0
+        )
         pre_max_tier = self._mandate_max_tier()
         tier_exceeded = self.mandate is not None and pre_tier > pre_max_tier
 
@@ -4624,7 +5329,15 @@ class RiskGate:
             identity=identity,
         )
         action_name = verdict.action
-        action_tier = action_tier_for(action_name)
+        try:
+            action_tier = self._authorization_tier(action_name)
+        except DestructionPolicyError as exc:
+            return self._destruction_policy_denied(
+                action_name,
+                goal,
+                reason=str(exc),
+                reason_code="destruction_profile_missing",
+            )
 
         if scope_decision is None:
             scope_decision = self._evaluate_scope(
@@ -4699,7 +5412,70 @@ class RiskGate:
         hard_deny = action_name in self.policy.hard_deny_actions or verdict.denied
         tier3_auto_allowed = False
         tier3_denial: Optional[ScopeDecision] = None
-        if action_tier == 3:
+        selected_window = (
+            window
+            if window is not None
+            else signed_window
+            if signed_window is not None
+            else destructive_window
+        )
+        window_requested = selected_window is not None or window_id not in (None, "")
+        selected_window_store = (
+            window_store if window_store is not None else signed_window_store
+        )
+        window_store_used: Any = None
+        window_payload: Any = None
+        window_verification: Optional[WindowVerification] = None
+        window_verified = False
+        effective_window_key, effective_window_key_path = self._window_key_args(
+            window_key, window_key_path
+        )
+        effective_window_actor = str(window_actor or self.window_actor or "operator")
+        if action_tier == 3 and window_requested:
+            try:
+                window_store_used = self._window_store_for(
+                    store=selected_window_store,
+                    store_path=window_store_path,
+                    window_dir=window_dir,
+                )
+                window_store_used, window_payload, window_verification = (
+                    self._check_signed_window(
+                        selected_window,
+                        store=window_store_used,
+                        window_id=window_id,
+                        key=effective_window_key,
+                        key_path=effective_window_key_path,
+                        actor=effective_window_actor,
+                        theme=theme,
+                        target_host=target_host,
+                        action_name=action_name,
+                        action_tier=action_tier,
+                        now=now,
+                        consume=False,
+                    )
+                )
+            except (DestructiveWindowError, MandateError, OSError, ValueError) as exc:
+                return self._signed_window_error_denied(
+                    exc,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    target=target_host,
+                )
+            if not window_verification.verified:
+                return self._signed_window_denied(
+                    window_verification,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    target=target_host,
+                )
+            window_verified = True
+        if action_tier == 3 and not window_verified:
             attested_scope = self._evaluate_scope(
                 action_name,
                 target_host,
@@ -4810,6 +5586,112 @@ class RiskGate:
                 ),
                 ephemeral=True,
                 reason_code="ephemeral_attestation_verified",
+            )
+
+        if window_verified:
+            guard, guard_denial = self._evaluation_circuit_guard_result(
+                action_name,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+                detection_score=budget_detection,
+            )
+            if guard_denial is not None:
+                return guard_denial
+            if (
+                budget_issue is None
+                and self.mandate is not None
+                and not skip_budget
+            ):
+                budget_issue = self._budget_issue(
+                    requests_cost=budget_cost,
+                    concurrency_needed=budget_concurrency,
+                    detection_score=budget_detection,
+                    destructive_potential=budget_destructive,
+                    allow_detection_recovery=bool(guard and guard.probe),
+                )
+            if budget_issue is not None:
+                return self._budget_issue_decision(
+                    budget_issue,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    phase=phase,
+                )
+            try:
+                (
+                    window_store_used,
+                    window_payload,
+                    consumed_verification,
+                ) = self._check_signed_window(
+                    window_payload,
+                    store=window_store_used,
+                    window_id=window_id,
+                    key=effective_window_key,
+                    key_path=effective_window_key_path,
+                    actor=effective_window_actor,
+                    theme=theme,
+                    target_host=target_host,
+                    action_name=action_name,
+                    action_tier=action_tier,
+                    now=now,
+                    consume=True,
+                )
+            except (DestructiveWindowError, MandateError, OSError, ValueError) as exc:
+                return self._signed_window_error_denied(
+                    exc,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    target=target_host,
+                )
+            if not consumed_verification.verified:
+                return self._signed_window_denied(
+                    consumed_verification,
+                    verdict=verdict,
+                    profile=profile,
+                    level=level,
+                    reasons=reasons,
+                    impact=impact,
+                    target=target_host,
+                )
+            budget_denial = self._consume_for_decision(
+                action_name,
+                verdict=verdict,
+                profile=profile,
+                level=level,
+                reasons=reasons,
+                impact=impact,
+                phase=phase,
+            )
+            if budget_denial is not None:
+                return budget_denial
+            labels = list(scope_decision.labels)
+            if SIGNED_WINDOW_LABEL not in labels:
+                labels.append(SIGNED_WINDOW_LABEL)
+            detail = (
+                f"tier 3 action authorized by signed window "
+                f"{consumed_verification.window_id} ({SIGNED_WINDOW_LABEL})"
+            )
+            return self._finalize(
+                GateStatus.ALLOW_LOG,
+                verdict,
+                profile,
+                level,
+                "signed_window",
+                reasons + [detail],
+                impact_class=impact,
+                labels=labels,
+                window=consumed_verification.to_dict(),
+                window_verified=True,
+                reason_code="signed_window_verified",
             )
 
         if hard_deny:

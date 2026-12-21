@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from action_journal import (
     ActionJournal,
+    COMPENSATED,
+    COMPENSATION_EVENT,
+    COMPENSATION_FAILED,
     DECISION_EVENT,
     EXECUTED,
     GENESIS_HASH,
@@ -19,6 +22,7 @@ from action_journal import (
     IntegrityError,
     JournalWriteError,
     SETTLEMENT_EVENT,
+    SIMULATED,
     SUSPENDED,
     SCHEMA_VERSION,
     compute_hash,
@@ -305,6 +309,204 @@ class ActionJournalTest(unittest.TestCase):
         self.assertEqual(journal.verify(), 2)
         self.assertEqual(len(journal.events), 2)
         self.assertEqual(journal.settled_decision_ids, {decision["event_id"]})
+
+    def test_compensation_cycle_reloads_and_keeps_decision_pending(self):
+        journal = make_journal(self.path)
+        decision = record_decision(journal, "db.drop")
+        before = journal.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="before",
+            target="example.com",
+            tier="High",
+            status="pending",
+            compensation_plan_hash="sha256:plan",
+        )
+        self.assertEqual(before["prev_hash"], decision["hash"])
+
+        reopened = make_journal(self.path)
+        self.assertEqual(reopened.verify(), 2)
+        self.assertEqual(
+            [event["event_id"] for event in reopened.pending_decisions],
+            [decision["event_id"]],
+        )
+        after = reopened.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="after",
+            target="example.com",
+            tier="High",
+            status=COMPENSATED,
+            compensation_plan_hash="sha256:plan",
+        )
+        self.assertEqual(after["prev_hash"], before["hash"])
+
+        final = make_journal(self.path)
+        self.assertEqual(final.verify(), 3)
+        self.assertEqual(
+            [event["event_id"] for event in final.pending_decisions],
+            [decision["event_id"]],
+        )
+        final.record_settlement(
+            decision_event_id=decision["event_id"],
+            action_id="db.drop",
+            decision="allow",
+            tier="High",
+            target="example.com",
+            status=COMPENSATED,
+        )
+        self.assertEqual(make_journal(self.path).pending_decisions, [])
+        self.assertEqual(make_journal(self.path).verify(), 4)
+
+    def test_compensation_double_begin_and_unknown_or_double_end_are_rejected(self):
+        journal = make_journal(self.path)
+        record_decision(journal, "db.drop")
+        journal.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="before",
+            target="example.com",
+            status="pending",
+            compensation_plan_hash="sha256:plan",
+        )
+        with self.assertRaises(JournalWriteError):
+            journal.record_compensation(
+                compensation_id="comp-1",
+                action_id="db.drop",
+                phase="before",
+                target="example.com",
+                status="pending",
+                compensation_plan_hash="sha256:plan",
+            )
+        journal.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="after",
+            target="example.com",
+            status=COMPENSATED,
+            compensation_plan_hash="sha256:plan",
+        )
+        with self.assertRaises(JournalWriteError):
+            journal.record_compensation(
+                compensation_id="comp-1",
+                action_id="db.drop",
+                phase="after",
+                target="example.com",
+                status=COMPENSATED,
+                compensation_plan_hash="sha256:plan",
+            )
+
+        other = make_journal(Path(self.temp.name) / "other" / "actions.jsonl")
+        record_decision(other, "db.drop")
+        with self.assertRaises(JournalWriteError):
+            other.record_compensation(
+                compensation_id="comp-1",
+                action_id="db.drop",
+                phase="after",
+                target="example.com",
+                status=COMPENSATED,
+                compensation_plan_hash="sha256:plan",
+            )
+
+    def test_compensation_arguments_are_validated(self):
+        journal = make_journal(self.path)
+        record_decision(journal, "db.drop")
+        base = dict(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="before",
+            target="example.com",
+            status="pending",
+            compensation_plan_hash="sha256:plan",
+        )
+        invalid = (
+            {"status": COMPENSATED},
+            {"status": COMPENSATION_FAILED},
+            {"status": SIMULATED},
+            {"status": "Not-Restorable"},
+            {"phase": "during"},
+            {"compensation_id": ""},
+            {"compensation_id": "  "},
+            {"compensation_id": "x" * 129},
+            {"compensation_id": "comp\x00"},
+            {"compensation_id": "comp\n"},
+            {"compensation_plan_hash": ""},
+            {"compensation_plan_hash": "  "},
+            {"compensation_plan_hash": "x" * 257},
+            {"compensation_plan_hash": "plan\x00"},
+            {"compensation_plan_hash": "plan\x7f"},
+        )
+        for overrides in invalid:
+            kwargs = dict(base, **overrides)
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    journal.record_compensation(**kwargs)
+
+        valid = dict(base)
+        journal.record_compensation(**valid)
+        for status in ("pending", "bogus"):
+            with self.subTest(after_status=status):
+                with self.assertRaises(ValueError):
+                    journal.record_compensation(
+                        **dict(base, phase="after", status=status)
+                    )
+
+    def test_compensation_validation_rejects_invalid_records(self):
+        journal = make_journal(self.path)
+        decision = record_decision(journal, "db.drop")
+        before = journal.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="before",
+            target="example.com",
+            status="pending",
+            compensation_plan_hash="sha256:plan",
+        )
+        after = journal.record_compensation(
+            compensation_id="comp-1",
+            action_id="db.drop",
+            phase="after",
+            target="example.com",
+            status=COMPENSATED,
+            compensation_plan_hash="sha256:plan",
+        )
+        self.assertEqual(after["prev_hash"], before["hash"])
+
+        cases = []
+        for field, value in (
+            ("phase", "during"),
+            ("phase", ""),
+            ("status", COMPENSATED),
+            ("status", "bogus"),
+            ("compensation_id", ""),
+            ("compensation_plan_hash", ""),
+            ("simulation", "yes"),
+        ):
+            event = dict(before)
+            event[field] = value
+            cases.append([decision, event])
+        for events in cases:
+            with self.subTest(events=events):
+                write_chain(self.path, events)
+                with self.assertRaises(IntegrityError):
+                    journal.replay()
+
+        records = [
+            ("after_unknown", [decision, after]),
+            (
+                "double_before",
+                [decision, before, dict(before, event_id="comp-before-2")],
+            ),
+            (
+                "double_after",
+                [decision, before, after, dict(after, event_id="comp-after-2")],
+            ),
+        ]
+        for name, events in records:
+            with self.subTest(name=name):
+                write_chain(self.path, events)
+                with self.assertRaises(IntegrityError):
+                    journal.replay()
 
     def test_validation_rejects_invalid_records(self):
         journal = make_journal(self.path)

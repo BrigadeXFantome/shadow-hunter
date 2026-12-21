@@ -13,12 +13,14 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. The signed mandate is enforced in the current S1 branch:
-> missing mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
-> `--gate-absent` is the only explicit audited absence mode. The CLI still
-> accepts legacy `assisted`/`full` workflow aliases, but a plan approval is
-> **not** blanket authorization. Where this file conflicts with `docs/adr/` or
-> `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
+> replayable artifact. The signed mandate is enforced at runtime: missing
+> mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
+> `--gate-absent` is the only explicit audited absence mode. Destruction
+> profiles, signed windows, destructive batches, verified compensation, and
+> branch-local suspension are enforced for S3. The CLI still accepts legacy
+> `assisted`/`full` workflow aliases, but a plan approval is **not** blanket
+> authorization. Where this file conflicts with `docs/adr/` or `docs/VISION.md`,
+> the ADRs/vision win. See `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with

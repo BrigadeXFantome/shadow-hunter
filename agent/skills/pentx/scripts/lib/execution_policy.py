@@ -7,6 +7,14 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Dict, Iterable, List, Optional
 
+from destruction_policy import (
+    ActionProfile,
+    DestructionPolicy,
+    DestructionPolicyError,
+    authorization_tier_for as _authorization_tier_for,
+    coerce_destruction_policy,
+    profile_for_action,
+)
 from detection_score import is_connection_reset_error
 
 
@@ -57,11 +65,25 @@ IMPACT_ORDER = {
 }
 
 
-def impact_for_action(action: Any) -> ImpactClass:
-    return IMPACT_BY_ACTION.get(
-        str(action or "").strip().upper(),
-        ImpactClass.DEGRADING,
-    )
+def impact_for_action(action: Any, policy: Any = None) -> ImpactClass:
+    name = str(action or "").strip().upper()
+    if policy is not None:
+        profile = coerce_destruction_policy(policy).profile_for(name)
+        if profile.authorization_tier <= 1:
+            return ImpactClass.REVERSIBLE
+        if profile.authorization_tier == 2:
+            return ImpactClass.DEGRADING
+        legacy = IMPACT_BY_ACTION.get(name)
+        if legacy in (ImpactClass.IRREVERSIBLE, ImpactClass.CATASTROPHIC):
+            return legacy
+        if profile.blast_radius == "global":
+            return ImpactClass.CATASTROPHIC
+        return ImpactClass.IRREVERSIBLE
+    return IMPACT_BY_ACTION.get(name, ImpactClass.DEGRADING)
+
+
+def authorization_tier_for_action(action: Any, policy: Any = None) -> int:
+    return _authorization_tier_for(action, policy=policy)
 
 
 def is_irreversible(impact: ImpactClass) -> bool:

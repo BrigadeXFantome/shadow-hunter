@@ -505,13 +505,13 @@ def credential_exposure_scan(store, d, host, base_url):
         for pattern, name in secret_patterns:
             matches = re.findall(pattern, resp, re.IGNORECASE)
             for match in matches:
-                if isinstance(match, tuple):
-                    match = match[0] if isinstance(match, tuple) else str(match)
-                if len(str(match)) > 5:
+                secret_value = match[0] if isinstance(match, tuple) else str(match)
+                if len(secret_value) > 5:
                     secret_info = {
                         "url": url,
                         "type": name,
-                        "value": str(match)[:100],
+                        "value": "[REDACTED]",
+                        "length": len(secret_value),
                         "code": code
                     }
                     found_secrets.append(secret_info)
@@ -520,7 +520,8 @@ def credential_exposure_scan(store, d, host, base_url):
                               f"Potential credential/secret exposed at {url}",
                               "Rotate keys, remove secrets from public repos",
                               7.5 if "Private Key" in name else 6.5,
-                              [], poc_request=req, poc_response=resp[:2000])
+                              [], poc_request=req,
+                              poc_response=f"[REDACTED potential {name} response; HTTP {code}]")
                     break  # One per URL
     
     Path(cred_dir/"secrets.json").write_text(json.dumps(found_secrets, indent=2))

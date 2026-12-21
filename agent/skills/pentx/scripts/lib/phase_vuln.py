@@ -221,6 +221,7 @@ def tls_check(base_url, store):
     host = parsed.hostname or "unknown"; port = parsed.port or 443
     try:
         ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
         s = socket.create_connection((host,port),timeout=10); ss = ctx.wrap_socket(s,server_hostname=host)
         cert = ss.getpeercert() or {}
@@ -251,6 +252,17 @@ def tls_check(base_url, store):
         pass
 
 # ── Missing auth / CSRF (A07, A08-A01) ──
+def _redirect_target_host(response):
+    if not isinstance(response, str):
+        return None
+    for line in response.splitlines():
+        if line.lower().startswith("location:"):
+            location = line.split(":", 1)[1].strip()
+            if not location:
+                return None
+            return urlparse(urljoin("https://target.invalid/", location)).hostname
+    return None
+
 def _weak_auth_checks(base_url, store):
     print("  3g. Auth / CSRF / info checks (A07/A01/A08)...")
     host = urlparse(base_url).hostname or "unknown"
@@ -298,10 +310,8 @@ def _weak_auth_checks(base_url, store):
     payload = "//evil.example.com/poc"
     for p in ["redirect","url","next","u","dest"]:
         url = f"{base_url}?{p}={quote(payload)}"
-        _,r,code = http_request("GET", url, timeout=6)
-        if "evil.example.com" in r or "evil.example.com" in json.dumps({} ):
-            pass
-        if "evil.example.com" in r[:4000]:
+        _,r,code = http_request("GET", url, timeout=6, allow_redirects=False)
+        if 300 <= code < 400 and _redirect_target_host(r) == "evil.example.com":
             store.add(host,80,"web","open-redirect",
                       "Medium","Confirmed", {"param":p,"payload":payload},
                       f"Open redirect on '{p}'",

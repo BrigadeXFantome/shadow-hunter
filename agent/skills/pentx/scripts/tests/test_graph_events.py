@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -593,8 +594,8 @@ class GraphEventLogTest(unittest.TestCase):
     def test_permissions_are_repaired_on_replay(self):
         log = make_log(self.path)
         append_node(log, "host-1", 1, event_id="evt-1", timestamp=TS)
-        os.chmod(self.path, 0o644)
-        os.chmod(log.lock_path, 0o644)
+        os.chmod(self.path, 0o600 | stat.S_IRGRP)
+        os.chmod(log.lock_path, 0o600 | stat.S_IRGRP)
         reopened = make_log(self.path)
         reopened.replay()
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)

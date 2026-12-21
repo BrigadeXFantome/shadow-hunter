@@ -356,9 +356,10 @@ d'invariants.
 - Durcissement de la démo contrôlée : cinq scénarios hermétiques verts (deux
   signaux et signal manquant, compensation vérifiée, échec de compensation,
   isolation et persistance de suspension) ; aucun outil destructif réel.
-- Validation locale : 816 tests verts en 57,017 s, `compileall`, benchmark
-  planner, CLI skill-packs et `git diff --check` OK. `coverage`, `mypy` et
-  `bandit` restent validés par la CI (PR #38 verte, PR de clôture #39).
+- Validation : 816 tests verts en 57,017 s, `compileall`, benchmark planner,
+  CLI skill-packs et `git diff --check` OK ; CI PR #39 verte (Python 3.11–3.14,
+  quality, CodeQL), couverture globale 88,8 %, modules de sûreté 93,2 %, Ruff,
+  mypy, bandit et pip-audit verts.
 
 ## 7. Critères d'acceptation et porte S3
 
@@ -378,9 +379,9 @@ d'invariants.
 ADR-0004 et démo contrôlée verts ; 816 tests locaux, benchmark planner, CLI et
 `git diff --check` OK ; revue sécurité consignée dans
 [`docs/dev/security-review.md`](../dev/security-review.md) ; documentation et
-statut à jour ; PR de clôture #39 vers `feat/pentx-autonomy`. La validation CI
-de la PR #39 (Python 3.11–3.14, quality, CodeQL) et la promotion programme →
-`main` avec le tag `pentx-autonomy-s3` constituent la porte finale.
+statut à jour ; PR de clôture #39 vers `feat/pentx-autonomy` avec CI verte
+(Python 3.11–3.14, quality, CodeQL). La promotion programme → `main` avec le
+tag `pentx-autonomy-s3` constitue la porte finale.
 
 ## 8. Hors périmètre
 

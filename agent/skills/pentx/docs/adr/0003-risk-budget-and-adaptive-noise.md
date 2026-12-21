@@ -119,6 +119,6 @@ Rules:
 - [`../design/risk-budget.md`](../design/risk-budget.md)
 - ADR-0001, ADR-0006, ADR-0009
 - Code: `risk_engine.py`, `risk_gate.py`, `execution_policy.py`,
-  `scripts/lib/risk_budget.py` (planned)
+  `scripts/lib/risk_budget.py`
 - Tests: `test_risk_engine.py`, `test_execution_policy.py`,
-  `scripts/tests/test_risk_budget.py` (planned)
+  `scripts/tests/test_risk_budget.py`

@@ -1,6 +1,11 @@
 # Sprint 1 — Mandat et scope resolver
 
 **Branche :** `feat/s1-scope-mandate` depuis `feat/pentx-autonomy`
+**Statut :** terminé ; S1-1 à S1-5 fusionnés via PR #21–#25, puis intégrés dans
+`feat/pentx-autonomy` via la PR
+[#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`) ;
+inclus dans la promotion S3 vers `main` (tag `pentx-autonomy-s3`). Pas de porte
+`main` distincte.
 **Effort :** 5–7 j-h
 **Objectif :** remplacer l'approbation de plan illimitée par un mandat signé et
 un resolver de scope complet.
@@ -44,7 +49,8 @@ un resolver de scope complet.
 ### S1-5 — Intégration gate et CLI
 
 - Statut : `done` sur `feat/s1-gate-cli-integration` (2026-12-18), fusionné via
-  PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25).
+  PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) ; S1
+  intégré dans `feat/pentx-autonomy` via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`).
 - `risk_gate.py` vérifie le mandat, le scope, le ledger et le budget à chaque
   décision ; aucun chemin legacy ne contourne le mandat.
 - Absence explicite `--gate-absent`/`GateAbsent`, sans fallback silencieux.

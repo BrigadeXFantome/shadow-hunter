@@ -19,21 +19,25 @@
 
 </div>
 
-> **Status: alpha / Sprint 3 complete.** Sprint 0 is on `main` under tag
-> `pentx-autonomy-s0`; Sprints 1, 2, and 3 are merged into the program branch
-> `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`.
-> The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates at every
-> gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
-> attestation, authoritative destruction profiles, signed destruction windows,
-> destructive batches, verified compensation, extended branch-local suspension,
-> the authenticated loopback approval API, content-addressed evidence, atomic
-> risk budgets, bounded calibration, DetectionScore adaptation, branch circuit
-> breaking, canonical action outcomes in Mission Control reports, and planner v1
-> with deterministic cost/detection ranking, alternatives, rationale, and a
-> budget-safe degraded fallback. Sprint 3 was closed on 2026-12-21 after S3-5
-> merged via PR #38 and the closure PR #39. AssetGraph, dynamic cost, and full
-> evidence-backed reporting remain target work for Sprints 4a-5. The target
-> doctrine is specified in [`docs/`](docs/README.md). Start with
+> **Status: alpha / Sprints 0–3 complete (2026-12-21).** S0 (`a1df4e7`, PR #20)
+> and S3 (`d08bfbd`, PR #40) are on `main` under tags `pentx-autonomy-s0` and
+> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
+> milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
+> 818 tests green), and sync PR #42 (`88cacd0`, identical tree) preceded the S3
+> promotion. The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates
+> at every gate/mission/CLI decision, approval ledger v2, two-signal ephemeral
+> Tier 3 attestation, authoritative destruction profiles, signed destruction
+> windows, destructive batches, verified compensation, extended branch-local
+> suspension, the authenticated loopback approval API, content-addressed
+> evidence, atomic risk budgets, bounded calibration, DetectionScore adaptation,
+> branch circuit breaking, canonical action outcomes in Mission Control reports,
+> and planner v1 with deterministic cost/detection ranking, alternatives,
+> rationale, and a budget-safe degraded fallback. Sprints S4a (AssetGraph), S4b
+> (dynamic cost/planner), and S5 (business impact/UX) remain `todo`; no task is
+> in progress, the next step is opening S4a, and the only remaining promotion
+> gate to `main` is S5 with tag `pentx-autonomy-s5`. AssetGraph, dynamic cost,
+> and full evidence-backed reporting are not yet delivered. The target doctrine
+> is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---
@@ -76,7 +80,7 @@
 ```bash
 # Auto-install all tools via onex
 cd ~/.pi/agent/skills/pentx/scripts
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
 
 # Or manually check
 bash tools_check.sh
@@ -245,7 +249,7 @@ python3 pentx.py https://target.com --goal FOOTHOLD --approve-plan
 python3 pentx.py https://target.com --goal FOOTHOLD --autonomy full
 ```
 
-`RECON` is the default. **Target doctrine:** scope is fail-closed (active roots
+`RECON` is the default. **Current runtime:** scope is fail-closed (active roots
 only; CNAME/CDN vhost with pinned addresses; metadata/link-local/loopback
 excluded). A signed mandate is required; `--operator-scope` may narrow or clarify
 it, not broaden it. Tier 3/destructive classes require two ephemeral signals or
@@ -339,18 +343,21 @@ python3 pentx.py https://target.com --no-exploit # Read-only
 ### onex Package Manager
 
 ```bash
-# Check tool status
-python3 lib/tool_manager.py status
+# Check tool status (or use the direct form: python3 lib/tool_manager.py status)
+python3 pentx.py --tools status
 
-# Auto-install all missing tools
-python3 lib/tool_manager.py auto
+# Auto-install all missing tools (direct: python3 lib/tool_manager.py auto)
+python3 pentx.py --tools auto
 
 # Install specific tool
-python3 lib/tool_manager.py install nikto
+python3 pentx.py --tools install nikto
 
 # List all 370+ tools
-python3 lib/tool_manager.py list
+python3 pentx.py --tools list
 ```
+
+Tool installation succeeds only when the binary is available in `PATH`; a zero
+onex exit code alone is not reported as success.
 
 ### owscan Web Scanner
 
@@ -475,7 +482,7 @@ Remediation: Use parameterized queries / prepared statements.
 |------|-------------|
 | ⚠️ Authorization | Only run against authorized targets |
 | 🧑 Human Authority | Signed mandate required; plan approval is strategic, not blanket authorization; deny/revoke always stops |
-| 🚫 No Destructive | No autonomous DoS, data destruction or supply-chain action |
+| 🚫 No unauthorized destructive | Tier 3 requires two ephemeral signals or a signed window plus verified compensation; no autonomous DoS or supply-chain action |
 | ⏱️ Timeouts | All probes use short timeouts |
 | 🔐 Safe SQLi | `--batch` mode, limited level/risk |
 
@@ -499,10 +506,15 @@ Options:
   --session-root DIR  Session registry root (default: OUTPUT/sessions)
   --list-sessions     List durable sessions and exit
   --max-iterations N  OODA iteration limit (default: 5)
+  --stop-after-no-new N Mission: stop after N iterations without new findings (default: 2)
   --mission-budget N  Mission time budget in seconds (default: 1800)
   --super-audit       Require explicit --operator-scope
   --exclude HOST      Quarantine a host or domain (repeatable)
-  --autonomy LEVEL    Legacy: assisted (default) or full. Target: Co-Pilot/Auto-Pilot.
+  --data-policy POLICY Mission data handling: canary (default) or controlled_exfil
+  --gate-policy PATH  Gate policy JSON path
+  --gate-log PATH     Gate audit log path
+  --autonomy LEVEL    Legacy workflow alias: assisted (default) or full; never bypasses mandate
+  --autonomous        Legacy profile step-up toggle (not an autonomy level)
   --skill-pack PACK   Activate a technique pack (repeatable): web, api, cloud, infrastructure, all
   --list-skill-packs  List available technique packs and exit
   --approve-plan      Approve the mission plan non-interactively
@@ -514,6 +526,7 @@ Options:
   --override-reason T Justification for --override
   --override-expires T Override expiry, e.g. 30m
   --no-exploit        Skip exploitation
+  --safe-mode         Route active actions to a human decision
   --fast              Skip nmap + nuclei, fast scan
   --skip-nmap         Skip nmap scan
   --skip-nuclei       Skip nuclei scan
@@ -521,8 +534,11 @@ Options:
   --timeout N         Per-phase timeout (default: 300s)
   --check             Check tool availability
   --report <dir>      Regenerate report from output dir
-  --tools <cmd>       Tool manager: status|install|list|auto
+  --tools CMD [ARGS]  Tool manager: status|install <tool>|list|auto (same as lib/tool_manager.py)
   --owscan <url>      Run owscan standalone
+
+Auth commands:
+  python3 pentx.py auth init [--rotate]
 
 Mandate commands:
   python3 pentx.py mandate init [--rotate]

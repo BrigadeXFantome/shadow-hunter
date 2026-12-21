@@ -1,8 +1,8 @@
 # pentest-pi
 
-Autonomous bug-hunting harness — paste a URL, get a report. The default `assisted` mission asks for one plan approval before execution (`--approve-plan` for non-interactive runs, or `--autonomy full` to skip the plan gate). Uses OWASP Top 10 2021 as its vulnerability framework.
+Autonomous bug-hunting harness — paste a URL, get a report. Missions run under a signed mandate unless `--gate-absent` is explicitly declared and audited; legacy `--autonomy assisted`/`full` flags remain workflow aliases for plan approval, never authorization bypasses. Uses OWASP Top 10 2021 as its vulnerability framework.
 
-> **Program status (2026-12-15):** Pentx is in the foundation-remediation phase for the **Pentx Autonomy** program. S0-1 (action journal), S0-2 (fail-closed approval ledger), S0-4 (fail-closed scope), S0-7 (quality/security CI) are merged and S0-3 (authenticated loopback approval API) is in review. Remaining legacy paths (evidence integrity/redaction, shell hygiene, gate cache) are scheduled in S0-5/S0-6/S0-8. The target doctrine — signed mandate, fail-closed scope, risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default — is documented in [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md) and will be fully implemented in sprints S0–S5. Do not use the current runtime on targets where these guarantees are required.
+> **Program status (2026-12-21):** Phase 0 and Sprints 0–3 of the **Pentx Autonomy** program are complete. S1, S2, and S3 were integrated on `feat/pentx-autonomy` (S1 via PR #26, S2 via PR #27–#32, S3 closure via PR #39); CodeQL hardening PR #41 (818 tests green) and main sync PR #42 preceded the S3 promotion squash merge PR #40 to `main` at `d08bfbd`. S1 and S2 have no separate `main` gate and shipped in the S3 milestone; S0 and S3 are on `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`. Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5 (business impact/UX) remain `todo`; no task is in progress, the next step is opening S4a, and the only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`. The runtime enforces signed mandates, fail-closed scope, approval ledger v2, risk budgets, adaptive detection, circuit breakers, destruction profiles, signed windows, destructive batches, verified compensation, branch suspension, and evidence-backed reports. See [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md). Do not use the runtime on targets without explicit authorization.
 
 ## Documentation
 
@@ -76,8 +76,9 @@ python3 pentx.py https://target --phase 3           # vuln assessment only
 python3 pentx.py https://target --no-exploit        # skip exploitation
 python3 pentx.py https://target --fast              # nuclei only (skip nmap)
 python3 pentx.py --check                            # check tool availability
-python3 tools_check.sh                              # same check
-python3 lib/tool_manager.py auto                    # install missing tools
+python3 pentx.py --tools status                     # same check via tool manager
+python3 tools_check.sh                              # same shell check
+python3 pentx.py --tools auto                       # install missing tools via onex
 ```
 
 ---
@@ -193,7 +194,7 @@ bash tools_check.sh
   ✅ requests, beautifulsoup4
 ```
 
-Install optional tools: `python3 lib/tool_manager.py auto`
+Install optional tools: `python3 pentx.py --tools auto` (direct equivalent: `python3 lib/tool_manager.py auto`). Tool installation succeeds only when the binary is available in `PATH`; a zero `onex` exit code alone is not reported as success.
 
 ---
 
@@ -276,4 +277,4 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.
 
 ## Safety
 
-Non-destructive only. No DoS, no data destruction, no lateral movement. sqlmap uses `--batch`. All HTTP probes use short timeouts.
+Authorized targets only. Missions require a signed mandate unless `--gate-absent` is explicitly declared and audited. Scope is fail-closed, Co-Pilot is the default mode, and Tier 3/destructive actions require two ephemeral signals or a signed window plus compensation. The S0–S3 runtime enforces these controls; AssetGraph, dynamic cost, and full business/UX reporting remain scheduled for S4a–S5. See [SECURITY.md](SECURITY.md) and the [doctrine](agent/skills/pentx/SKILL.md).

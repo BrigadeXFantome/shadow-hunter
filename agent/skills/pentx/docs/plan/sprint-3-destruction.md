@@ -2,9 +2,16 @@
 
 **Branche d'intégration :** `feat/s3-destruction` depuis `feat/pentx-autonomy`
 (`105a67c`)
-**Statut :** terminé et clôturé le 2026-12-21 — S3-1 à S3-5 fusionnés dans
-`feat/s3-destruction` (S3-5 via PR #38, `de08f9b`), clôture via PR #39 vers
-`feat/pentx-autonomy` ; revue sécurité, démo contrôlée et 816 tests verts
+**Statut :** terminé, clôturé le 2026-12-21 et promu dans `main` via la PR
+[#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) (`d08bfbd`, tag
+`pentx-autonomy-s3`) — S3-1 à S3-5 fusionnés dans `feat/s3-destruction` (S3-5
+via PR #38, `de08f9b`), clôture via PR
+[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`) dans
+`feat/pentx-autonomy`, durcissement CodeQL via PR
+[#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`,
+818 tests verts), synchronisation `main` via PR
+[#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre
+inchangé) ; revue sécurité, démo contrôlée et 818 tests verts
 **Effort :** 7–9 j-h (6–8 j-h nominal + 1 j-h de revue sécurité)
 **Objectif :** rendre les actions destructives exceptionnelles, bornées,
 explicites et compensées, et suspendre uniquement la branche concernée.
@@ -379,15 +386,24 @@ d'invariants.
 ADR-0004 et démo contrôlée verts ; 816 tests locaux, benchmark planner, CLI et
 `git diff --check` OK ; revue sécurité consignée dans
 [`docs/dev/security-review.md`](../dev/security-review.md) ; documentation et
-statut à jour ; PR de clôture #39 vers `feat/pentx-autonomy` avec CI verte
-(Python 3.11–3.14, quality, CodeQL). La promotion programme → `main` avec le
-tag `pentx-autonomy-s3` constitue la porte finale.
+statut à jour ; PR de clôture
+[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`)
+fusionnée dans `feat/pentx-autonomy` avec CI verte (Python 3.11–3.14, quality,
+CodeQL). Le durcissement CodeQL a ensuite été fusionné via la PR
+[#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) avec
+2 tests ajoutés et 818 tests verts, puis `main` a été synchronisé via la PR
+[#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`,
+arbre identique). La promotion programme → `main` a été fusionnée par squash via
+la PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) (`d08bfbd`)
+avec le tag `pentx-autonomy-s3` : la porte finale est satisfaite.
 
 ## 8. Hors périmètre
 
 - Payloads destructifs réels ou automatisation d'exploitation destructrice.
 - Break-glass complet et dashboard (S5) ; seule la CLI minimale de fenêtre est
   incluse.
-- AssetGraph et goal selectors (S4a/S4b).
+- AssetGraph et goal selectors (S4a/S4b) — `todo`, non démarrés ; prochaine
+  étape : cadrage/ouverture de S4a, seule la porte S5 reste à promouvoir vers
+  `main` (`pentx-autonomy-s5`).
 - Compensation réelle de fournisseurs externes ; S3 fournit le contrat, les
   adaptateurs de test et le chemin d'exécution sûr.

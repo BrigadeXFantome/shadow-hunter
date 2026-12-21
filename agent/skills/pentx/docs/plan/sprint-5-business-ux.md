@@ -1,6 +1,9 @@
 # Sprint 5 — Impact business, dashboard et rapport exécutif
 
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
+**Statut :** `todo`, non démarré ; aucune tâche `in-progress`. Dépend de S3, S4a
+et S4b. **Seule prochaine porte de promotion programme → `main`**, avec le tag
+`pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -55,7 +58,8 @@ commanditaire.
 - Le dashboard affiche les états sans exposer de secrets.
 - L'agent ne peut pas passer en Auto-Pilot seul.
 - README/SKILL conformes au runtime réel.
-- PR programme → `main`, tag `pentx-autonomy-s5`.
+- Seule prochaine porte `main` : PR programme → `main` avec le tag
+  `pentx-autonomy-s5`.
 
 ## Démo
 

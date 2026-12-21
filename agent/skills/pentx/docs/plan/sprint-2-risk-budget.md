@@ -2,7 +2,10 @@
 
 **Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-5 sur
 `feat/s2-cost-planner`)
-**Statut :** terminé et fusionné le 2026-12-19
+**Statut :** terminé et clôturé le 2026-12-19 ; S2-1 à S2-5 fusionnés puis
+clôture via PR [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32)
+(`e958c27`) dans `feat/pentx-autonomy` ; inclus dans la promotion S3 vers `main`
+(tag `pentx-autonomy-s3`). Pas de porte `main` distincte.
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 
@@ -105,7 +108,11 @@ pause de branche, puis la reprise après cooldown.
 - S2-1 à S2-5 sont fusionnés dans `feat/pentx-autonomy`.
 - S2-5 est fusionné via la PR
   [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) au commit
-  `105a67c`.
+  `105a67c`. La clôture du sprint est fusionnée via la PR
+  [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`).
+- S2 est inclus dans la promotion S3 vers `main` via la PR
+  [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) (`d08bfbd`, tag
+  `pentx-autonomy-s3`).
 - Validation finale : 619 tests, couverture globale 87,3 %, modules de sûreté
   91,5 %, planner 89,0 %, mypy 43 fichiers, bandit HIGH, pyflakes, compileall,
   benchmark planner et CLI skill-packs verts.
@@ -113,5 +120,6 @@ pause de branche, puis la reprise après cooldown.
   bornées, calibration déterministe, résistance visible et appliquée,
   suspension à 80 %/arrêt à 100 %, planner explicable avec au moins une
   alternative et fallback dégradé sans contournement du budget.
-- Aucun blocage reporté ; le Sprint 3 est planifié dans
-  [`sprint-3-destruction.md`](sprint-3-destruction.md).
+- Aucun blocage reporté. Le Sprint 3 a depuis été livré et promu
+  (`pentx-autonomy-s3`). Prochaine étape : cadrage/ouverture de S4a
+  ([`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md)), actuellement `todo`.

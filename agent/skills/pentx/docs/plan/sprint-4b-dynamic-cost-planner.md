@@ -1,6 +1,10 @@
 # Sprint 4b — Coût dynamique et planner
 
 **Branche :** `feat/s4b-dynamic-cost-planner` depuis `feat/pentx-autonomy`
+**Statut :** `todo`, non démarré ; aucune tâche `in-progress`. Dépend de S4a
+(AssetGraph) et de la baseline S2 (budget, détection, planner v1). Pas de porte
+`main` : livraison dans le programme avant S5 ; seule la promotion S5 vers
+`main` porte le tag `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** remplacer la séquence statique par un planner qui choisit la
 prochaine action au moindre coût utile, avec alternatives et justification.
@@ -48,7 +52,8 @@ prochaine action au moindre coût utile, avec alternatives et justification.
   impact.
 - Outil absent → action retirée du set faisable.
 - Fallback visible et sûr.
-- PR programme → `main` après S5 seulement.
+- Pas de porte `main` pour S4b ; la PR programme → `main` intervient après S5
+  seulement, avec le tag `pentx-autonomy-s5`.
 
 ## Démo
 

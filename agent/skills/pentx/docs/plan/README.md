@@ -8,28 +8,32 @@ ici, en français.
 
 | Élément | État |
 |---|---|
-| Phase 0 — bootstrap documentaire | Mergée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
-| Branche programme | `feat/pentx-autonomy` ; Phase 0, S0, S1, S2 et S3 intégrés |
-| Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; PR de gate [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) mergée dans le programme, puis jalon fusionné dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) avec le tag `pentx-autonomy-s0` |
-| Sprint 1 — mandat et scope | Terminé ; S1-1 à S1-5 fusionnés dans `feat/s1-scope-mandate`, puis dans `feat/pentx-autonomy` |
-| Sprint 2 — budget et bruit adaptatif | Terminé et clôturé le 2026-12-19 ; S2-1 à S2-5 fusionnés, dont S2-5 via PR [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) (`105a67c`) |
-| Sprint 3 — destruction et suspension | Terminé et clôturé le 2026-12-21 ; S3-1 à S3-5 fusionnés (S3-5 via PR [#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), `de08f9b`) et clôture via PR [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) dans `feat/pentx-autonomy` ; revue sécurité, démo contrôlée et 816 tests verts |
-| `main` | Jalons S0 et S3 fusionnés (tags `pentx-autonomy-s0` et `pentx-autonomy-s3`) ; prochaine porte S5 |
+| Phase 0 — bootstrap documentaire | Terminée et fusionnée dans `feat/pentx-autonomy` via la PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7) |
+| Branche programme | `feat/pentx-autonomy` (`88cacd0`, arbre identique à `main`) ; Phase 0 et S0–S3 intégrés |
+| Sprint 0 — fondations de sûreté | Terminé (S0-1 à S0-8 et S0-T) ; porte programme PR [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) (`4149c25`), puis promotion dans `main` via PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`) avec le tag `pentx-autonomy-s0` |
+| Sprint 1 — mandat et scope | Terminé ; S1-1 à S1-5 via PR #21–#25 dans `feat/s1-scope-mandate`, puis PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`) dans `feat/pentx-autonomy` ; inclus dans la promotion S3 vers `main` |
+| Sprint 2 — budget et bruit adaptatif | Terminé et clôturé le 2026-12-19 ; S2-1 à S2-5 via PR #27–#31 (S2-5 [`105a67c`](https://github.com/BrigadeXFantome/shadow-hunter/pull/31)) et clôture PR [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`) ; inclus dans la promotion S3 vers `main` |
+| Sprint 3 — destruction et suspension | Terminé et clôturé le 2026-12-21 ; S3-1 à S3-5 via PR #33–#38 (S3-5 PR [#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), `de08f9b`), clôture PR [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement CodeQL PR [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`, 818 tests verts), synchronisation PR [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), promotion squash PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) dans `main` (`d08bfbd`) avec le tag `pentx-autonomy-s3` |
+| Sprints 4a / 4b / 5 | `todo`, non démarrés et aucune tâche `in-progress` ; prochaine étape : cadrage/ouverture de S4a. Seule la porte S5 promeut vers `main` avec le tag `pentx-autonomy-s5` |
+| `main` | `d08bfbd` ; jalons S0 et S3 fusionnés (tags `pentx-autonomy-s0` et `pentx-autonomy-s3`), S1/S2 inclus dans S3 ; prochaine porte S5 |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport |
 
-**Important :** la documentation décrit la cible. S0 à S3 sont implémentés et
-fusionnés dans `feat/pentx-autonomy` ; `main` porte les jalons S0 et S3. Les
-sprints S4a, S4b et S5 (AssetGraph, coût dynamique, business/UX) restent à
-livrer ; la prochaine porte de fusion vers `main` est S5.
+**Important :** la documentation décrit la cible. Phase 0 et Sprints S0 à S3 sont
+implémentés, fusionnés dans `feat/pentx-autonomy` et promus pour S0/S3 dans
+`main` (S1 et S2 sont inclus dans le jalon S3). Les sprints S4a, S4b et S5
+(AssetGraph, coût dynamique, business/UX) sont `todo` ; aucune tâche n'est en
+cours et la prochaine étape est le cadrage/ouverture de S4a. La seule prochaine
+porte de fusion vers `main` est S5 avec le tag `pentx-autonomy-s5`.
 
-## Prochaines décisions à prendre
+## Prochaines étapes
 
-1. Démarrer S4a sur une branche dédiée : modèle de graphe, event sourcing,
-   corrélation, confiance/invalidation et benchmark 10k/50k.
+1. Cadrer et ouvrir S4a sur une branche dédiée depuis `feat/pentx-autonomy` :
+   modèle de graphe, event sourcing, corrélation, confiance/invalidation et
+   benchmark 10k/50k.
 2. Enchaîner S4b (DynamicCostEngine, goal selectors, chemins, alternatives,
    fallback) puis S5 (impact business, dashboard, résumé exécutif).
-3. Préparer la revue sécurité et la démo de la porte S5 avec le tag
-   `pentx-autonomy-s5`.
+3. Après S5, préparer la revue sécurité et la démo de la porte S5, puis
+   programme → `main` et tag `pentx-autonomy-s5` (seule prochaine promotion).
 
 ## Derniers ADR
 
@@ -79,18 +83,18 @@ livrer ; la prochaine porte de fusion vers `main` est S5.
 
 | Jalon | Contenu | Merge vers `main` |
 |---|---|---|
-| Phase 0 | Documentation, ADR, plan, règles de dev | Après revue de la PR docs |
-| S0 | WAL, scope, ledger, API, preuves, hygiène, CI | Oui, tag `pentx-autonomy-s0` |
-| S1 | Mandat signé, scope resolver complet, ledger v2 | Non |
-| S2 | Budget de risque, bruit adaptatif, planner v1 orienté coût | Non |
-| S3 | Tiers de destruction, fenêtres, suspension | Oui, tag `pentx-autonomy-s3` |
-| S4a/S4b | AssetGraph, coût dynamique, alternatives | Non |
-| S5 | Impact business, dashboard, rapport exécutif | Oui, tag `pentx-autonomy-s5` |
+| Phase 0 | Documentation, ADR, plan, règles de dev | Terminée (PR #7) |
+| S0 | WAL, scope, ledger, API, preuves, hygiène, CI | Oui, tag `pentx-autonomy-s0` (PR #20) |
+| S1 | Mandat signé, scope resolver complet, ledger v2 | Non (PR #26 ; inclus dans S3) |
+| S2 | Budget de risque, bruit adaptatif, planner v1 orienté coût | Non (PR #27–#32 ; inclus dans S3) |
+| S3 | Tiers de destruction, fenêtres, suspension | Oui, tag `pentx-autonomy-s3` (PR #40) |
+| S4a/S4b | AssetGraph, coût dynamique, alternatives | Non (`todo`) |
+| S5 | Impact business, dashboard, rapport exécutif | Oui, tag `pentx-autonomy-s5` (prochaine porte) |
 
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
-doctrine cible est fail-closed. S0, S1 et S2 sont implémentés sur
-`feat/pentx-autonomy`, mais `main` n'intègre encore que S0. Les contrôles de
-destruction, graphe, coût dynamique et reporting business complets (S3-S5) ne
-doivent pas être considérés comme acquis avant leurs sprints respectifs.
+doctrine est fail-closed. S0 à S3 sont implémentés et promus dans `main` (S0 et
+S3 sous tags ; S1/S2 inclus dans le jalon S3). Les contrôles AssetGraph, coût
+dynamique et reporting business complet (S4a, S4b, S5) ne sont pas encore
+implémentés et ne doivent pas être considérés comme acquis.

@@ -1,5 +1,10 @@
 # Destruction and branch suspension
 
+**Status (2026-12-21):** implemented in Sprint 3 (S3-1–S3-5, PR #33–#38), closed
+via PR #39 (`399d35e`), hardened via PR #41 (`83dae0e`), synced via PR #42
+(`88cacd0`), and promoted to `main` via PR #40 (`d08bfbd`) under tag
+`pentx-autonomy-s3`; 818 tests green.
+
 ## Purpose
 
 Make state-changing and destructive actions exceptional, explicit, bounded, and
@@ -153,7 +158,7 @@ no-op adapter. It must never invoke a destructive tool. The result is labeled
 - Compensation success/failure.
 - Simulation never executes.
 
-## Implementation slices (Sprint 3 plan)
+## Implementation (Sprint 3, complete)
 
 - `scripts/lib/destruction_policy.py` owns the versioned action profile
   (`authorization_tier`, reversibility, blast radius, compensation requirement)
@@ -177,5 +182,6 @@ no-op adapter. It must never invoke a destructive tool. The result is labeled
   compensation plan hash to their decisions.
 - `circuit_breaker.py` and `mission.py` are extended with typed suspension
   reasons and explicit resume semantics rather than a second state machine.
-  The full work breakdown, ordering, test matrix, and exit gate are in
-  [`../plan/sprint-3-destruction.md`](../plan/sprint-3-destruction.md).
+  The full work breakdown, ordering, test matrix, and exit gate are recorded in
+  [`../plan/sprint-3-destruction.md`](../plan/sprint-3-destruction.md); S3 and
+  its gate are complete.

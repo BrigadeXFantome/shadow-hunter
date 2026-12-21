@@ -13,14 +13,20 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. The signed mandate is enforced at runtime: missing
-> mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
-> `--gate-absent` is the only explicit audited absence mode. Destruction
-> profiles, signed windows, destructive batches, verified compensation, and
-> branch-local suspension are enforced for S3. The CLI still accepts legacy
-> `assisted`/`full` workflow aliases, but a plan approval is **not** blanket
-> authorization. Where this file conflicts with `docs/adr/` or `docs/VISION.md`,
-> the ADRs/vision win. See `docs/README.md`.
+> replayable artifact. Sprints S0–S3 are complete and implemented: S0 (PR #20)
+> and S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
+> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
+> milestone (818 tests green at the S3 gate). S4a, S4b, and S5 remain `todo`; no
+> task is in progress, the next step is opening S4a, and the only remaining
+> `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is
+> enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy
+> bypasses are removed, and `--gate-absent` is the only explicit audited absence
+> mode. Destruction profiles, signed windows, destructive batches, verified
+> compensation, and branch-local suspension are enforced. The CLI still accepts
+> legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
+> blanket authorization. AssetGraph, dynamic cost, and full business/UX
+> reporting remain target work for S4a–S5. Where this file conflicts with
+> `docs/adr/` or `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with
@@ -84,8 +90,8 @@ generic core phase skips its overlapping checks to avoid duplicate probes. The
 planner routes through technique cards and records applicable, covered, blocked
 and not-applicable techniques in `mission/coverage.json`.
 
-Scope is fail-closed in the target doctrine: active roots only, CNAME/CDN
-vhost-only with pinned addresses, metadata/link-local/loopback excluded.
+Scope is fail-closed in the runtime: active roots only, CNAME/CDN vhost-only
+with pinned addresses, metadata/link-local/loopback excluded.
 `--super-audit --operator-scope` may narrow or clarify the signed mandate; it
 cannot broaden it. Third-party assets are quarantined.
 
@@ -165,22 +171,26 @@ signed auto-approval cases.
 | `owscan` | web vulnerability scanner — supplements nuclei with additional detection. | 1,3 |
 
 ### Tool Manager (onex integration)
-onex is a package manager for 370+ hacking tools. Use it to install missing pentx tools:
+onex is a package manager for 370+ hacking tools. Use it to install missing pentx tools. The same commands are available through `pentx.py` (`--tools`) or directly through `lib/tool_manager.py`:
 ```bash
 # Check tool status
-python3 lib/tool_manager.py status
+python3 pentx.py --tools status
+# Equivalent direct form: python3 lib/tool_manager.py status
 
 # Auto-install all missing tools
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
+# Equivalent direct form: python3 lib/tool_manager.py auto
 
 # Install specific tool
-python3 lib/tool_manager.py install nikto
-python3 lib/tool_manager.py install amass
-python3 lib/tool_manager.py install subfinder
+python3 pentx.py --tools install nikto
+python3 pentx.py --tools install amass
+python3 pentx.py --tools install subfinder
 
 # List all available onex tools
-python3 lib/tool_manager.py list
+python3 pentx.py --tools list
 ```
+Tool installation succeeds only when the binary is available in `PATH`; a zero
+onex exit code alone is not reported as success.
 
 ### OWScan Integration
 owscan supplements nuclei in Phase 1 and Phase 3 for additional web vuln detection:
@@ -204,17 +214,17 @@ See `references/tools-matrix.md` for the full accuracy/correlation strategy.
 ### 0. Install missing tools (first time)
 ```bash
 cd ~/.pi/agent/skills/pentx/scripts
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
 # Or install specific tools:
-# python3 lib/tool_manager.py install nikto
-# python3 lib/tool_manager.py install amass
+# python3 pentx.py --tools install nikto
+# python3 pentx.py --tools install amass
 ```
 
 ### 1. Check available tools
 ```bash
 bash tools_check.sh
 # Or via Python:
-# python3 lib/tool_manager.py status
+# python3 pentx.py --tools status
 ```
 
 ### 2. Run the default mission
@@ -242,8 +252,8 @@ This runs the OODA mission loop in a durable session and writes to
 - `findings.sarif` — SARIF 2.1.0 export for CI/CD
 - `poc-full/*.txt` — individual PoC artifacts
 
-**Target doctrine:** a signed mandate is required and Co-Pilot is the default.
-The mandate is verified at every gate/mission/CLI decision. If the default
+**Current enforcement:** a signed mandate is required and Co-Pilot is the
+default. The mandate is verified at every gate/mission/CLI decision. If the default
 mandate is missing in a TTY, Pentx offers the interactive wizard; non-TTY runs
 stop in `awaiting_mandate` with the command to run. Use `--gate-absent` only for
 an explicit, audited exception (label `GateAbsent`, mutually exclusive with
@@ -455,10 +465,20 @@ output/
 - `scripts/lib/mandate.py` — signed mandate schema, canonicalization, HMAC verification
 - `scripts/lib/mandate_wizard.py` — interactive questionnaire, answers-file form, summary sheet
 - `scripts/lib/mandate_evolution.py` — dynamic signed amendments and `0600` proposal store
+- `scripts/lib/ephemeral_attestation.py` — two-signal Tier 3 ephemeral attestation
 - `scripts/lib/scope_resolver.py` — complete fail-closed scope resolver
 - `scripts/lib/scope_context.py` — scope enforcement context (fail-closed)
 - `scripts/lib/risk_gate.py` — mandate/scope/budget gate and approvals
+- `scripts/lib/risk_budget.py` — atomic risk budgets and durable ledger
+- `scripts/lib/baseline_calibration.py` — bounded baseline calibration and fallback
+- `scripts/lib/detection_score.py` — versioned adaptive DetectionScore
+- `scripts/lib/circuit_breaker.py` — branch-scoped circuit breaker and typed suspension
+- `scripts/lib/destruction_policy.py` — authoritative destruction tiers and profiles
+- `scripts/lib/destructive_window.py` — signed single-use destructive windows
+- `scripts/lib/destructive_gate.py` — bounded destructive batches and gate integration
+- `scripts/lib/compensation.py` — verified compensation plans and adapters
 - `scripts/lib/approvals.py` — append-only, hash-chained approval ledger
+- `scripts/lib/action_journal.py` — hash-chained action WAL
 - `scripts/lib/approval_api.py` — loopback HTTP approval API
 - `scripts/lib/approval_client.py` — approval API client
 - `scripts/lib/execution_policy.py` — execution profiles, directives, human authorization

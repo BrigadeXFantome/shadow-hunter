@@ -114,7 +114,7 @@ deterministic, tamper-evident persistence.
 - [`../ops/runbook-recovery.md`](../ops/runbook-recovery.md)
 - ADR-0001, ADR-0005, ADR-0010
 - Code: `mission.py`, `mission_trace.py`, `approvals.py`,
-  `scripts/lib/action_journal.py`, `graph_events.py`, `graph_loader.py`
-  (planned)
+  `scripts/lib/action_journal.py`; `scripts/lib/graph_events.py` and
+  `scripts/lib/graph_loader.py` (planned for S4a)
 - Tests: `test_mission.py`, `test_approvals.py`,
-  `scripts/tests/test_action_journal.py` (planned)
+  `scripts/tests/test_action_journal.py`; AssetGraph tests planned for S4a

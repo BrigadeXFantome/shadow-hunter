@@ -101,8 +101,13 @@ The program is successful when all of the following are true:
 
 ## Current status
 
-This is the target vision, not a description of the current runtime. The
-implementation is in the foundation-remediation phase. See
+This is the target vision, not a description of the completed runtime. As of
+2026-12-21, Phase 0 and Sprints 0–3 are complete and S0 and S3 are promoted to
+`main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (818 tests green
+at the S3 gate). Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5
+(business impact, dashboard, and executive reporting) remain `todo`; no task is
+in progress, the next step is opening S4a, and the only remaining promotion gate
+to `main` is S5 with tag `pentx-autonomy-s5`. See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

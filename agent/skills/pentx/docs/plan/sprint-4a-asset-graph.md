@@ -1,6 +1,10 @@
 # Sprint 4a — AssetGraph et event sourcing
 
 **Branche :** `feat/s4a-asset-graph-core` depuis `feat/pentx-autonomy`
+**Statut :** `todo`, non démarré ; aucune tâche `in-progress`. Dépend de S0–S3.
+Pas de porte `main` : livraison dans le programme comme prérequis de S4b/S5.
+Prochaine étape : cadrage puis ouverture de cette branche ; seule la porte S5
+promeut vers `main` (`pentx-autonomy-s5`).
 **Effort :** 8–10 j-h
 **Objectif :** construire le graphe dynamique, rejouable et performant qui sert
 de base au planner et au rapport.

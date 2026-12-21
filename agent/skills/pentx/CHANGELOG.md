@@ -12,6 +12,29 @@ All notable changes to the Pentx skill are documented here. The format follows
   diagrams.
 - French operator-facing plan and ADR summaries.
 - Root contribution and security policies, PR template, and CODEOWNERS.
+- S1-1 signed mandate module (`scripts/lib/mandate.py`): canonical JSON,
+  HMAC-SHA256 signing/verification, strict schema and time-skew validation,
+  typed errors, `policy_hash` binding, and local `~/.pentx/mandate.key` (`0600`)
+  with `pentx mandate init`/`--rotate`.
+- S1-2 approval ledger v2: versioned hash-chained records with canonical
+  `issued_at`, `decision`, `use_limit`, `used_count`, and `revoked_at` fields,
+  strict refusal of unmigrated v1 ledgers, and explicit validated atomic
+  migration with a `.v1.bak` backup.
+- S1-3 complete fail-closed `ScopeResolver` (`scripts/lib/scope_resolver.py`):
+  per-root modes (`active`, `passive`, `contextual`, `out`), IDNA 2008,
+  IPv4/IPv6/CIDR, CNAME/CDN vhost-only resolution, exclusions, explicit
+  wildcards, DNS pinning/rebinding checks, and decision fingerprints integrated
+  through `scope_context.py`, `run_context.py`, and `risk_gate.py`.
+- S1-4 ephemeral Tier 3 attestation (`scripts/lib/ephemeral_attestation.py`):
+  two mandatory signals (ephemeral root plus machine label/tag or network
+  TXT/HTTP response bound to the mandate nonce and TTL), replay protection,
+  `Auto-Approved-Ephemeral` audit labels, and gate/scope integration.
+- S1-5 mandatory mandate enforcement and operator workflow: the mandate is
+  verified at every gate/mission/CLI decision, legacy mandate bypasses are
+  removed, `--gate-absent`/`GateAbsent` is the explicit audited absence mode,
+  the signed amendment store (`mandate_evolution.py`) and four-phase
+  questionnaire (`mandate_wizard.py`) support the full `pentx mandate` CLI, and
+  S1 was integrated into `feat/pentx-autonomy` via PR #26 (`b8c76ba`).
 - S2-1 `RiskBudget` (`scripts/lib/risk_budget.py`): atomic reservations,
   settlements, releases, idempotent consumption, expiry, branch-scoped
   concurrency/destructive/request/detection limits, durable hash-chained JSONL
@@ -97,7 +120,8 @@ All notable changes to the Pentx skill are documented here. The format follows
 - Documentation now defines the normative target doctrine: Mandate + Risk Budget
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
-- CI will run on the `feat/pentx-autonomy` program branch.
+- CI runs on the `feat/pentx-autonomy` program branch (and was extended to the
+  S0–S3 safety modules).
 - `RiskGate` and `RiskManager` estimate and consume risk budget per action,
   including cache hits, high-risk allows, ephemeral Tier 3, and human-approved
   decisions; `PLAN` approvals do not consume budget, and feedback updates the
@@ -172,6 +196,12 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Notes
 
-- Phase 0 changes documentation only; runtime behavior is unchanged.
-- Sprint 0 (safety foundations) starts after this documentation is merged into
-  `feat/pentx-autonomy`.
+- Phase 0 changes documentation only; runtime behavior was unchanged.
+- Phase 0 and Sprints S0–S3 are complete. S0 (`a1df4e7`, PR #20) and S3
+  (`d08bfbd`, PR #40) are promoted to `main` under tags `pentx-autonomy-s0` and
+  `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
+  milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
+  818 tests green), and sync PR #42 (`88cacd0`) preceded the promotion.
+- Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5 (business/UX)
+  remain `todo`; no task is in progress. The next step is opening S4a, and the
+  only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.

@@ -35,10 +35,12 @@ hard-deny override). Do not delete them blindly.
   `pyproject.toml`; S0-6 covers their command construction with targeted
   injection tests. Rejoining the coverage perimeter requires an integration
   harness and remains a tracked follow-up.
-- Safety modules (`mandate`, `scope_resolver`, `risk_budget`,
-  `destruction_policy`, `action_journal`) >= 90%. Until those modules exist,
-  the same 90% gate applies to `approvals`, `execution_policy`, `risk_policy`,
-  `action_journal`, and `scope_context`; the list extends as modules land.
+- Safety modules (`approvals`, `execution_policy`, `risk_policy`,
+  `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
+  `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
+  `destruction_policy`, `destructive_window`, `baseline_calibration`,
+  `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`)
+  >= 90%.
 - Coverage is a floor, not a substitute for invariant tests.
 
 ## Required security tests
@@ -68,9 +70,11 @@ From `agent/skills/pentx/scripts`:
 python3 -m pip install -r requirements.txt
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
 python3 benchmark_planner.py
-python3 benchmark_graph.py
 python3 pentx.py --list-skill-packs
 ```
+
+`python3 benchmark_graph.py` is planned for S4a (`scripts/benchmark_graph.py`
+does not exist yet while S4a is `todo`) and is not an available current command.
 
 CI runs the same checks on Python 3.11–3.14, plus Ruff, mypy, Bandit,
 pip-audit, coverage, and CodeQL.

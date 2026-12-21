@@ -100,6 +100,11 @@
       "dry_run": false
     }
   ],
+  "calibration": {
+    "max_duration_seconds": 300.0,
+    "rate_limit": 1.0,
+    "request_timeout_seconds": 10.0
+  },
   "approval": {
     "quick_approval_max_tier": "Critical",
     "token_required_for": ["Critical", "Catastrophic"],
@@ -131,5 +136,28 @@
     "phase4.sqlmap_dump": "DATA_ACCESS",
     "phase4.default_creds": "CRED_BRUTE",
     "phase4.banner": "PROBE"
+  },
+  "detection_score": {
+    "version": "1.0",
+    "weights": {
+      "rate_limit_429": 0.5,
+      "forbidden_403": 0.3,
+      "unavailable_503": 0.45,
+      "waf_challenge": 0.5,
+      "latency_shift": 0.25,
+      "connection_reset": 0.2
+    },
+    "latency_threshold_ms": 5000,
+    "decay_per_success": 0.05,
+    "stability_successes": 5,
+    "recovery_score_threshold": 0.2
+  },
+  "circuit_breaker": {
+    "version": "1.0",
+    "cooldown_seconds": 60.0,
+    "sustained_status_codes": [429, 503],
+    "sustained_threshold": 2,
+    "suspension_ratio": 0.8,
+    "stop_ratio": 1.0
   }
 }

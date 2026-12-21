@@ -7,45 +7,83 @@
   "required": [
     "schema_version",
     "event_id",
+    "event_type",
     "mission_id",
     "branch_id",
-    "type",
     "timestamp",
+    "actor",
+    "policy_version",
+    "epoch",
     "prev_hash",
+    "details",
     "hash"
   ],
   "properties": {
-    "schema_version": {"type": "string", "const": "1.0"},
+    "schema_version": {"type": "integer", "const": 1},
     "event_id": {"type": "string", "minLength": 1},
-    "mission_id": {"type": "string", "minLength": 1},
-    "branch_id": {"type": "string", "minLength": 1},
-    "type": {
+    "event_type": {
       "type": "string",
-      "enum": ["reserve", "settle", "release", "score_update", "circuit_break", "suspension", "policy_change"]
+      "enum": [
+        "configure",
+        "reconfigure",
+        "reservation",
+        "settlement",
+        "release",
+        "expiration",
+        "reset",
+        "detection"
+      ]
     },
-    "reservation_id": {"type": "string"},
-    "estimate": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "requests": {"type": "integer", "minimum": 0},
-        "concurrency": {"type": "integer", "minimum": 0},
-        "destructive_potential": {"type": "number", "minimum": 0, "maximum": 1}
-      }
-    },
-    "actual": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "requests": {"type": "integer", "minimum": 0},
-        "detection_score": {"type": "number", "minimum": 0, "maximum": 1},
-        "destructive_potential": {"type": "number", "minimum": 0, "maximum": 1}
-      }
-    },
-    "detection_score": {"type": "number", "minimum": 0, "maximum": 1},
-    "reason": {"type": "string"},
+    "mission_id": {"type": "string"},
+    "branch_id": {"type": "string", "minLength": 1},
     "timestamp": {"type": "string", "format": "date-time"},
-    "prev_hash": {"type": "string", "pattern": "^(sha256:|genesis$)"},
-    "hash": {"type": "string", "pattern": "^sha256:"}
+    "actor": {"type": "string", "minLength": 1},
+    "policy_version": {"type": "string", "minLength": 1},
+    "epoch": {"type": "integer", "minimum": 0},
+    "prev_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "details": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "concurrency",
+            "detection_score_max",
+            "destructive_potential",
+            "expires_at"
+          ],
+          "properties": {
+            "requests": {"type": "integer", "minimum": 0},
+            "concurrency": {"type": "integer", "minimum": 1},
+            "detection_score_max": {"type": "number", "minimum": 0, "maximum": 1},
+            "destructive_potential": {"type": "number", "minimum": 0},
+            "expires_at": {"type": "string"}
+          }
+        },
+        "policy_version": {"type": "string", "minLength": 1},
+        "mandate_id": {"type": "string"},
+        "mandate_nonce": {"type": "string"},
+        "epoch": {"type": "integer", "minimum": 0},
+        "reset": {"type": "boolean"},
+        "reason": {"type": "string"},
+        "reservation_id": {"type": "string", "minLength": 1},
+        "requests": {"type": "integer", "minimum": 0},
+        "concurrency": {"type": "integer", "minimum": 1},
+        "destructive_potential": {"type": "number", "minimum": 0},
+        "detection_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "reserved_at": {"type": "string", "format": "date-time"},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "action": {"type": "string"},
+        "metadata": {"type": "object"},
+        "actual_requests": {"type": "integer", "minimum": 0},
+        "actual_destructive_potential": {"type": "number", "minimum": 0},
+        "reserved_requests": {"type": "integer", "minimum": 0},
+        "reserved_destructive_potential": {"type": "number", "minimum": 0}
+      }
+    }
   }
 }

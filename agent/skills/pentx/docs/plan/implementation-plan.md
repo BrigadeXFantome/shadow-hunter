@@ -67,7 +67,7 @@ Principes de dépendance :
 |---|---|---:|---|
 | S0 | Fondations : WAL, scope baseline, ledger, API, preuves, hygiène, CI, cache | 6–8 j-h | Merge `main` + tag `pentx-autonomy-s0` |
 | S1 | Mandat signé, resolver complet, ledger v2, migration | 5–7 j-h | Non |
-| S2 | Risk budget, bruit adaptatif, planner dynamique, alternatives | 6–8 j-h | Non |
+| S2 | Risk budget, bruit adaptatif, planner v1 orienté coût, alternatives | 6–8 j-h | Non |
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Merge `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Non |

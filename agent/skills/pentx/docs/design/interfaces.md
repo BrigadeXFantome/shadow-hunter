@@ -59,11 +59,20 @@ Error codes: `mandate_invalid`, `mandate_expired`, `scope_unresolved`,
 `resolve(target, mandate, policy, now) -> ScopeDecision`
 
 `ScopeDecision` includes `allowed`, `mode`, `matched_root`, `canonical_host`,
-`pinned_ips`, `excluded_reason`, `attestation`, `policy_version`, `epoch`.
+`pinned_ips`, `excluded_reason`, `attestation`, `ephemeral`, `labels` (for
+example `Auto-Approved-Ephemeral`), `policy_version`, `epoch`.
 
 - IDNA normalization before matching.
 - Pin addresses; re-check before execution.
 - Attestation must bind to the mandate nonce.
+
+`verify_ephemeral_attestation(target, mandate, now, tier=3, evidence...) ->
+AttestationResult`
+
+- Tier 3 requires both the signed `ephemeral: true` root declaration and a
+  machine label, DNS TXT record, or HTTP header bound to the mandate nonce.
+- Default TTL is 300 s, capped by the mandate expiry; an expired attestation
+  fails closed. Success records `Auto-Approved-Ephemeral` with the evidence.
 
 ## Risk budget
 

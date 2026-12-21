@@ -1,6 +1,8 @@
 # Sprint 2 — Budget de risque et bruit adaptatif
 
-**Branche :** `feat/s2-risk-budget` depuis `feat/pentx-autonomy`
+**Branche :** `feat/pentx-autonomy` (branches par tâche ; S2-5 sur
+`feat/s2-cost-planner`)
+**Statut :** terminé et fusionné le 2026-12-19
 **Effort :** 6–8 j-h
 **Objectif :** rendre le bruit et le risque explicites, bornés et adaptatifs.
 
@@ -57,3 +59,59 @@
 
 Simuler une cible résistante (`429`), montrer la baisse de débit, le score, la
 pause de branche, puis la reprise après cooldown.
+
+## Implémentation (S2-4)
+
+- `scripts/lib/circuit_breaker.py` : politique versionnée (`cooldown_seconds`,
+  codes `429`/`503` soutenus, seuils `suspension_ratio`/`stop_ratio`), états
+  `closed`, `open`, `half_open`, `suspended`, `stopped`, persistance atomique
+  `0600` par branche, restauration stricte fail-closed et audit des transitions.
+- `RiskGate` : contournement du cache hors état `closed`, sonde de récupération
+  unique en `half_open` sans lever les autres limites du budget
+  (`RiskBudget.allow_detection_recovery`), suspension Co-Pilot à 80 %, arrêt à
+  100 %, isolement par branche et reprise opérateur (`resume_branch`).
+- `MissionController` : suspension/arrêt de la branche concernée, notification
+  opérateur, reprise après re-planification ou reprise explicite, persistance de
+  l'état et section `Circuit Breaker & Suspension` du rapport.
+- Tests : ouverture/cooldown/sonde unique/reprise, résistance soutenue, 80 %/100 %
+  Co-Pilot et Auto-Pilot, corruption et persistance, cache, isolation des
+  branches, replay budgétaire et intégration mission/rapport.
+
+## Implémentation (S2-5)
+
+- `scripts/lib/planner.py` : politique versionnée `1.0`, estimation de coût
+  déterministe (base, tier, requêtes, potentiel destructif et résistance
+  `DetectionScore`), valeur attendue et seuil de confiance par action,
+  filtrage applicabilité/capacité/confiance/budget/intégrité, tri par phase
+  puis valeur décroissante, risque croissant et coût croissant, alternatives
+  motivées et fallback `halt`.
+- `Plan` expose action, cible, coût et valeur attendus, tier, confiance
+  minimale, réservation, alternatives, rationale, `degraded`, version de
+  politique et score de détection. Un budget absent/invalide ou un état
+  d'intégrité non `ok` échoue fermé ; le mode dégradé (politique, détection ou
+  valeur invalide) reste soumis à toutes les limites du budget.
+- `MissionController` transmet l'état du budget et de la détection issus du
+  `RiskGate` (hors `gate_absent`, exceptions converties en états fail-closed)
+  et `MissionTrace` journalise le plan complet dans chaque événement
+  `decision`. `Planner.next_action()` et `pending_core()` restent compatibles.
+- Tests : déterminisme/sérialisation, valeur égale → risque moindre, résistance
+  → coût supérieur, seuil de confiance, capacité, limites et intégrité du
+  budget, plafond de détection, fallback dégradé sous budget, objets
+  `RiskBudget`/`DetectionScore` réels, alternative `halt`, intégration
+  mission/trace.
+
+## Clôture (2026-12-19)
+
+- S2-1 à S2-5 sont fusionnés dans `feat/pentx-autonomy`.
+- S2-5 est fusionné via la PR
+  [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) au commit
+  `105a67c`.
+- Validation finale : 619 tests, couverture globale 87,3 %, modules de sûreté
+  91,5 %, planner 89,0 %, mypy 43 fichiers, bandit HIGH, pyflakes, compileall,
+  benchmark planner et CLI skill-packs verts.
+- Les critères d'acceptation sont satisfaits : réservations concurrentes
+  bornées, calibration déterministe, résistance visible et appliquée,
+  suspension à 80 %/arrêt à 100 %, planner explicable avec au moins une
+  alternative et fallback dégradé sans contournement du budget.
+- Aucun blocage reporté ; le Sprint 3 est planifié dans
+  [`sprint-3-destruction.md`](sprint-3-destruction.md).

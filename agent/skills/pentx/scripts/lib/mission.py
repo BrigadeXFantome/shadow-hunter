@@ -21,6 +21,8 @@ from action_journal import (
     SUSPENDED,
 )
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
+from baseline_calibration import CalibrationResult
+from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
 from mission_trace import TRACE_FILENAME, MissionTrace
@@ -90,6 +92,10 @@ class MissionState:
     action_history: List[Dict[str, Any]] = field(default_factory=list)
     session_id: str = ""
     scope_context: Dict[str, Any] = field(default_factory=dict)
+    mandate_id: str = ""
+    mandate_nonce: str = ""
+    mandate_status: str = "awaiting_mandate"
+    mandate_expires_at: str = ""
     human_authorization: Optional[Dict[str, Any]] = None
     human_authorizations: List[Dict[str, Any]] = field(default_factory=list)
     findings_hash: str = ""
@@ -100,6 +106,10 @@ class MissionState:
     adaptive_profile: Dict[str, Any] = field(default_factory=dict)
     pending_approval_id: str = ""
     pending_action: str = ""
+    branch_id: str = "main"
+    branch_state: str = "active"
+    circuit_breaker: Dict[str, Any] = field(default_factory=dict)
+    suspension: Optional[Dict[str, Any]] = None
     no_new_rounds: int = 0
     stop_reason: str = ""
     error: Optional[str] = None
@@ -113,6 +123,7 @@ class MissionState:
     no_exploit: bool = False
     target_profile: Dict[str, Any] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
+    calibration: Dict[str, Any] = field(default_factory=dict)
     skill_packs: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
@@ -128,6 +139,10 @@ class MissionState:
             "action_history": list(self.action_history),
             "session_id": self.session_id,
             "scope_context": dict(self.scope_context),
+            "mandate_id": self.mandate_id,
+            "mandate_nonce": self.mandate_nonce,
+            "mandate_status": self.mandate_status,
+            "mandate_expires_at": self.mandate_expires_at,
             "human_authorization": self.human_authorization,
             "human_authorizations": list(self.human_authorizations),
             "findings_hash": self.findings_hash,
@@ -138,6 +153,12 @@ class MissionState:
             "adaptive_profile": dict(self.adaptive_profile),
             "pending_approval_id": self.pending_approval_id,
             "pending_action": self.pending_action,
+            "branch_id": self.branch_id,
+            "branch_state": self.branch_state,
+            "circuit_breaker": dict(self.circuit_breaker),
+            "suspension": (
+                dict(self.suspension) if self.suspension is not None else None
+            ),
             "no_new_rounds": self.no_new_rounds,
             "stop_reason": self.stop_reason,
             "error": self.error,
@@ -151,12 +172,15 @@ class MissionState:
             "no_exploit": self.no_exploit,
             "target_profile": dict(self.target_profile),
             "coverage": dict(self.coverage),
+            "calibration": dict(self.calibration),
             "skill_packs": list(self.skill_packs),
             "metadata": dict(self.metadata),
         }
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "MissionState":
+        raw_suspension = raw.get("suspension")
+        suspension = dict(raw_suspension) if isinstance(raw_suspension, dict) else None
         return cls(
             mission_id=str(raw["mission_id"]),
             target=str(raw["target"]),
@@ -168,6 +192,10 @@ class MissionState:
             action_history=list(raw.get("action_history", [])),
             session_id=str(raw.get("session_id", "")),
             scope_context=dict(raw.get("scope_context", {}) or {}),
+            mandate_id=str(raw.get("mandate_id", "")),
+            mandate_nonce=str(raw.get("mandate_nonce", "")),
+            mandate_status=str(raw.get("mandate_status", "awaiting_mandate")),
+            mandate_expires_at=str(raw.get("mandate_expires_at", "")),
             human_authorization=raw.get("human_authorization"),
             human_authorizations=list(raw.get("human_authorizations", [])),
             findings_hash=str(raw.get("findings_hash", "")),
@@ -178,6 +206,10 @@ class MissionState:
             adaptive_profile=dict(raw.get("adaptive_profile", {})),
             pending_approval_id=str(raw.get("pending_approval_id", "")),
             pending_action=str(raw.get("pending_action", "")),
+            branch_id=str(raw.get("branch_id", "main") or "main"),
+            branch_state=str(raw.get("branch_state", "active") or "active"),
+            circuit_breaker=dict(raw.get("circuit_breaker", {}) or {}),
+            suspension=suspension,
             no_new_rounds=int(raw.get("no_new_rounds", 0)),
             stop_reason=str(raw.get("stop_reason", "")),
             error=raw.get("error"),
@@ -191,6 +223,7 @@ class MissionState:
             no_exploit=bool(raw.get("no_exploit", False)),
             target_profile=dict(raw.get("target_profile", {}) or {}),
             coverage=dict(raw.get("coverage", {}) or {}),
+            calibration=dict(raw.get("calibration", {}) or {}),
             skill_packs=[
                 str(item) for item in (raw.get("skill_packs", []) or [])
             ],
@@ -259,6 +292,9 @@ class MissionController:
         approval_poll_interval: float = 1.0,
         approval_id: Optional[str] = None,
         skill_packs: Optional[Iterable[str]] = None,
+        calibrator: Optional[Any] = None,
+        compensation_controller: Optional[Any] = None,
+        compensation_plans: Optional[Any] = None,
     ):
         self.target = str(target)
         self.target_port = int(target_port) if target_port else None
@@ -292,6 +328,8 @@ class MissionController:
         if self.gate is not None:
             self.gate.session_id = self.session.session_id
             self.gate.mission_id = ""
+            self.gate.mandate_id = ""
+            self.gate.refresh_mandate()
             audit = getattr(self.gate, "audit", None)
             if audit is not None:
                 audit_path = Path(audit.path)
@@ -372,6 +410,8 @@ class MissionController:
                 skip_nmap=skip_nmap,
                 skip_nuclei=skip_nuclei,
                 no_rea=no_rea,
+                compensation_controller=compensation_controller,
+                compensation_plans=compensation_plans,
             )
         self.max_iterations = int(max_iterations)
         self.stop_after_no_new = int(stop_after_no_new)
@@ -410,6 +450,10 @@ class MissionController:
         self.approval_timeout = max(1, int(approval_timeout))
         self.approval_poll_interval = max(0.01, float(approval_poll_interval))
         self.resume_approval_id = str(approval_id or "").strip()
+        self.branch_id = str(
+            getattr(self.gate, "branch_id", "") or "main"
+        ).strip() or "main"
+        self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
@@ -532,12 +576,17 @@ class MissionController:
                     return state
             except Exception:
                 pass
-        return MissionState(
-            mission_id=uuid.uuid4().hex,
+        verified = getattr(self.gate, "mandate", None) if self.gate is not None else None
+        state = MissionState(
+            mission_id=(
+                str(getattr(verified, "mission_id", "") or "")
+                or uuid.uuid4().hex
+            ),
             target=self.target,
             goal=self.goal,
             out_dir=str(self.out_dir),
             session_id=self.session.session_id,
+            branch_id=self.branch_id,
             max_iterations=self.max_iterations,
             stop_after_no_new=self.stop_after_no_new,
             budget_seconds=self.budget_seconds,
@@ -545,6 +594,8 @@ class MissionController:
             no_exploit=self.no_exploit,
             skill_packs=list(self.skill_packs),
         )
+        self._sync_mandate_state(state)
+        return state
 
     def _ensure_session_scope(self, state: MissionState) -> None:
         if not state.scope_context or self.scope or self.excluded or self.ports:
@@ -573,7 +624,13 @@ class MissionController:
         if self.gate is not None:
             self.gate.scope_context = scope_ctx
             self.gate.mission_id = state.mission_id
+            self.gate.mandate_id = state.mandate_id
             self.gate.session_id = self.session.session_id
+            if state.branch_id:
+                self.gate.branch_id = state.branch_id
+            self.branch_id = str(self.gate.branch_id or self.branch_id or "main")
+            self.gate.refresh_mandate()
+            self._sync_mandate_state(state)
             self.gate.set_human_authorization(state.human_authorization)
             for raw in state.human_authorizations:
                 if not isinstance(raw, dict):
@@ -600,6 +657,10 @@ class MissionController:
             "updated_at": state.updated_at,
             "finished_at": state.finished_at,
             "scope": dict(state.scope_context),
+            "mandate_id": state.mandate_id,
+            "mandate_nonce": state.mandate_nonce,
+            "mandate_status": state.mandate_status,
+            "mandate_expires_at": state.mandate_expires_at,
             "human_authorization": state.human_authorization,
             "human_authorizations": list(state.human_authorizations),
             "completed_actions": list(state.completed_actions),
@@ -607,9 +668,16 @@ class MissionController:
             "finding_keys": list(state.finding_keys),
             "target_profile": dict(state.target_profile),
             "coverage": dict(state.coverage),
+            "calibration": dict(state.calibration),
             "skill_packs": list(state.skill_packs),
             "pending_approval_id": state.pending_approval_id,
             "pending_action": state.pending_action,
+            "branch_id": state.branch_id,
+            "branch_state": state.branch_state,
+            "circuit_breaker": dict(state.circuit_breaker),
+            "suspension": (
+                dict(state.suspension) if state.suspension is not None else None
+            ),
         }
         self.mission_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.execution_path.with_name(self.execution_path.name + ".tmp")
@@ -744,6 +812,7 @@ class MissionController:
         findings: List[Dict[str, Any]],
         action: ActionSpec,
         iteration: int,
+        plan: Any = None,
     ) -> None:
         trace = self._ensure_trace(state)
         if trace is None:
@@ -754,6 +823,7 @@ class MissionController:
                 state=state,
                 findings=findings,
                 action=action,
+                plan=plan,
             )
         except Exception as exc:
             print(f"  [TRACE] decision write failed: {type(exc).__name__}: {exc}")
@@ -839,9 +909,133 @@ class MissionController:
             print(f"  [MISSION] action {action} pre-approved by operator")
         self._save_state(state)
 
+    def _run_calibration(self, state: MissionState) -> None:
+        existing = dict(state.calibration or {})
+        stored_valid = False
+        result: Optional[CalibrationResult] = None
+        if existing:
+            try:
+                result = CalibrationResult.from_dict(existing)
+                stored_valid = True
+            except Exception:
+                result = None
+        if result is None and self.calibrator is not None:
+            try:
+                runner = getattr(self.calibrator, "run", None)
+                raw = runner() if callable(runner) else self.calibrator()
+                result = (
+                    raw
+                    if isinstance(raw, CalibrationResult)
+                    else CalibrationResult.from_dict(raw)
+                )
+            except Exception as exc:
+                result = CalibrationResult.fallback_result(
+                    reason=f"calibration error: {type(exc).__name__}"
+                )
+        if result is None:
+            result = CalibrationResult.fallback_result(
+                reason=(
+                    "invalid calibration state"
+                    if existing
+                    else "calibration unavailable"
+                )
+            )
+        if self.gate is not None:
+            status = self.gate.apply_calibration(result)
+            fallback = bool(status.get("fallback"))
+            reason = str(status.get("reason", ""))
+        else:
+            fallback = bool(result.fallback)
+            reason = result.reason
+        if not stored_valid:
+            state.calibration = result.to_dict()
+            if fallback:
+                notice = (
+                    "Stored baseline calibration was invalid; "
+                    if existing
+                    else ""
+                )
+                notice += (
+                    "fallback 1 request/second, concurrency 1 applied"
+                    + (f": {reason}" if reason else "")
+                )
+                state.operator_notices.append(
+                    {
+                        "action_id": "calibration.baseline",
+                        "mode": "degraded",
+                        "impact_class": "",
+                        "notice": notice,
+                    }
+                )
+            self._save_state(state)
+        print(
+            f"  [CALIBRATION] {result.state}: samples={len(result.samples)} "
+            f"fallback={fallback} elapsed={result.elapsed_seconds:.2f}s"
+            + (f" ({reason})" if reason else "")
+        )
+
+    def _sync_mandate_state(self, state: MissionState) -> None:
+        if self.gate is None:
+            state.mandate_id = ""
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+            state.mandate_status = "disabled"
+            return
+        if getattr(self.gate, "gate_absent", False):
+            state.mandate_id = ""
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+            state.mandate_status = "absent"
+            return
+        mandate = getattr(self.gate, "mandate", None)
+        if mandate is not None:
+            state.mandate_id = str(getattr(mandate, "mandate_id", "") or "")
+            state.mandate_nonce = str(getattr(mandate, "nonce", "") or "")
+            state.mandate_expires_at = str(getattr(mandate, "expires_at", "") or "")
+        else:
+            state.mandate_nonce = ""
+            state.mandate_expires_at = ""
+        state.mandate_status = str(
+            getattr(self.gate, "mandate_status", "awaiting_mandate")
+        )
+
+    def _ensure_mandate(self, state: MissionState) -> bool:
+        if self.gate is None:
+            self._sync_mandate_state(state)
+            return True
+        if getattr(self.gate, "gate_absent", False):
+            self._sync_mandate_state(state)
+            return True
+        self.gate.refresh_mandate()
+        self._sync_mandate_state(state)
+        if self.gate.mandate is not None:
+            if not state.mandate_id:
+                state.mandate_id = str(self.gate.mandate.mandate_id)
+            return True
+        error = getattr(self.gate, "mandate_error", None)
+        status = "awaiting_mandate"
+        if error is not None and not isinstance(error, MandateMissing):
+            status = "mandate_invalid"
+        state.status = status
+        if isinstance(error, MandateMissing):
+            state.stop_reason = (
+                "awaiting_mandate: mandate is missing; run: "
+                "pentx mandate create --interactive"
+            )
+        elif error is not None:
+            state.stop_reason = f"{status}: {error}"
+        else:
+            state.stop_reason = "awaiting_mandate: mandate is not configured"
+        state.error = state.stop_reason
+        self._save_state(state)
+        print(f"  [MISSION] {state.stop_reason}")
+        return False
+
     def _ensure_plan_approval(self, state: MissionState) -> bool:
         if self.gate is None:
             return True
+        if not self._ensure_mandate(state):
+            return False
         if self.gate.refresh_human_authorization(target=self.target, goal=self.goal):
             authorization = self.gate.human_authorization
             if authorization is not None:
@@ -950,9 +1144,149 @@ class MissionController:
         )
         state.target_profile = profile.to_dict()
         self.profile = profile
+        self._propose_mandate_amendments(state, findings)
         self._sync_coverage(state)
         self._save_state(state)
         return findings
+
+    def _propose_mandate_amendments(
+        self,
+        state: MissionState,
+        findings: List[Dict[str, Any]],
+    ) -> None:
+        """Suggest or auto-apply mandate amendments for discovered hosts."""
+
+        gate = self.gate
+        if gate is None or getattr(gate, "mandate", None) is None:
+            return
+        source = getattr(gate, "_mandate_source_path", None)
+        if source is None:
+            return
+        from mandate import load_mandate
+        from mandate_evolution import (
+            AmendmentStore,
+            apply_amendment,
+            authorize_amendment,
+            auto_approval_decision,
+            propose_from_discovery,
+        )
+
+        mandate_path = Path(source)
+        try:
+            raw = load_mandate(mandate_path)
+            observations: List[Dict[str, Any]] = []
+            for finding in findings or []:
+                host = str(finding.get("host") or "").strip()
+                if not host:
+                    continue
+                observations.append(
+                    {
+                        "host": host,
+                        "justification": (
+                            f"Discovered host {host} while pursuing the "
+                            "authorized mission objective."
+                        ),
+                        "evidence": {
+                            "source": "findings",
+                            "finding_key": str(finding.get("key", "")),
+                        },
+                    }
+                )
+            profile = state.target_profile or {}
+            for host in profile.get("live_hosts", []) or []:
+                host_text = str(host or "").strip()
+                if not host_text:
+                    continue
+                observations.append(
+                    {
+                        "host": host_text,
+                        "justification": (
+                            f"Live host {host_text} discovered during recon "
+                            "cartography."
+                        ),
+                        "evidence": {"source": "live_hosts"},
+                    }
+                )
+            if not observations:
+                return
+            proposals = propose_from_discovery(
+                raw,
+                observations,
+                max_proposals=5,
+                source="mission discovery",
+            )
+            if not proposals:
+                return
+            store = AmendmentStore(mandate_path=mandate_path)
+            existing = store.load()
+            active_targets = {
+                str(item.get("target", ""))
+                for item in existing
+                if item.get("status") in ("proposed", "approved")
+            }
+            material = getattr(gate, "_mandate_key", None)
+            key_path = getattr(gate, "_mandate_key_path", None)
+            for proposal in proposals:
+                target = str(proposal.get("target", ""))
+                if target in active_targets:
+                    continue
+                auto_ok, reason = auto_approval_decision(raw, proposal)
+                if auto_ok:
+                    approved = authorize_amendment(
+                        raw,
+                        proposal,
+                        decided_by="auto",
+                        reason=reason,
+                    )
+                    signed = apply_amendment(
+                        raw,
+                        approved,
+                        key=material,
+                        key_path=None if material is not None else key_path,
+                        persist_path=mandate_path,
+                    )
+                    applied = signed["amendments"][-1]
+                    store.add(applied)
+                    raw = signed
+                    active_targets.add(target)
+                    state.operator_notices.append(
+                        {
+                            "action_id": "mandate.amend",
+                            "mode": "auto_pilot",
+                            "impact_class": "scope",
+                            "notice": (
+                                f"Mandate amendment {applied['amendment_id']} "
+                                f"auto-applied: added {target} ({reason})"
+                            ),
+                        }
+                    )
+                    gate.refresh_mandate()
+                    if gate.mandate is not None:
+                        self._sync_mandate_state(state)
+                else:
+                    store.add(proposal)
+                    active_targets.add(target)
+                    state.operator_notices.append(
+                        {
+                            "action_id": "mandate.amend",
+                            "mode": "co_pilot",
+                            "impact_class": "scope",
+                            "notice": (
+                                f"Mandate amendment {proposal['amendment_id']} "
+                                f"proposed: add {target}. Approve with: "
+                                f"pentx mandate approve {proposal['amendment_id']}"
+                            ),
+                        }
+                    )
+        except (MandateError, OSError, ValueError) as exc:
+            state.operator_notices.append(
+                {
+                    "action_id": "mandate.amend",
+                    "mode": "error",
+                    "impact_class": "scope",
+                    "notice": f"Mandate amendment proposal failed: {exc}",
+                }
+            )
 
     def _sync_coverage(self, state: MissionState) -> None:
         coverage = (
@@ -991,17 +1325,36 @@ class MissionController:
             state.no_new_rounds = 0
         else:
             state.no_new_rounds += 1
-        if result.status == "error":
-            state.error = result.error
+        if result.status in ("error", "Compensation-Failed"):
+            state.error = result.error or result.reason
         if result.resistance:
-            state.resistance_observations.append(
-                {
-                    "action_id": result.action_id,
-                    "status": result.status,
-                    "attempts": result.attempts,
-                    "signal": result.resistance,
+            observation = {
+                "action_id": result.action_id,
+                "status": result.status,
+                "attempts": result.attempts,
+                "signal": result.resistance,
+            }
+            detection = getattr(result, "detection", None)
+            if detection:
+                observation["detection"] = detection
+                observation["graph_signal"] = {
+                    "type": "budget_signal",
+                    "payload": {
+                        "action": detection.get("action", ""),
+                        "target": state.target,
+                        "mission_id": state.mission_id,
+                        "schema_version": (detection.get("detection") or {}).get(
+                            "schema_version", 1
+                        ),
+                        "policy_version": detection.get(
+                            "detection_policy_version", ""
+                        ),
+                        "detection_score": detection.get("detection_score"),
+                        "signals": detection.get("detection_signals", []),
+                        "resistance": bool(detection.get("applied")),
+                    },
                 }
-            )
+            state.resistance_observations.append(observation)
         if result.directive:
             state.adaptive_profile[result.action_id] = result.directive
         notice = getattr(result.decision, "operator_notice", None)
@@ -1014,12 +1367,200 @@ class MissionController:
                     "notice": notice,
                 }
             )
+        self._sync_circuit_state(state)
         self._save_state(state)
         self._trace_result(state, result, state.iteration)
         print(
             f"  [OODA {state.iteration}] {result.action_id}: {result.status} "
             f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
         )
+
+    def _sync_circuit_state(self, state: MissionState) -> bool:
+        if self.gate is None:
+            state.branch_id = state.branch_id or self.branch_id
+            return True
+        snapshot = self.gate.circuit_breaker_status()
+        state.circuit_breaker = dict(snapshot)
+        if snapshot.get("branch_id"):
+            state.branch_id = str(snapshot.get("branch_id"))
+        breaker_state = str(snapshot.get("state", "closed") or "closed")
+        if breaker_state == "integrity_error":
+            state.branch_state = "integrity_error"
+            message = str(
+                snapshot.get("integrity_error")
+                or "circuit breaker integrity error"
+            )
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            if not state.operator_notices or state.operator_notices[-1].get(
+                "notice"
+            ) != message:
+                state.operator_notices.append(
+                    {
+                        "action_id": state.branch_id,
+                        "mode": "safe",
+                        "impact_class": "integrity",
+                        "notice": message,
+                        "reason_code": "circuit_integrity_error",
+                    }
+                )
+            return False
+        if breaker_state not in (
+            "closed",
+            "open",
+            "half_open",
+            "suspended",
+            "stopped",
+        ):
+            state.branch_state = "halted"
+            message = f"Integrity-Error: unknown circuit breaker state {breaker_state}"
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            return False
+        state.branch_state = (
+            "active" if breaker_state == "closed" else breaker_state
+        )
+        if breaker_state == "closed":
+            state.suspension = None
+            return True
+        sequence = snapshot.get("transition_seq")
+        existing = state.suspension if isinstance(state.suspension, dict) else {}
+        changed = (
+            existing.get("transition_seq") != sequence
+            or existing.get("state") != breaker_state
+        )
+        suspension: Dict[str, Any] = {
+            "state": breaker_state,
+            "branch_id": state.branch_id,
+            "reason_code": str(snapshot.get("reason_code", "") or ""),
+            "reason": str(snapshot.get("reason", "") or ""),
+            "budget_remaining": int(snapshot.get("budget_remaining", 0) or 0),
+            "budget_ratio": float(snapshot.get("budget_ratio", 0.0) or 0.0),
+            "budget_committed": int(snapshot.get("budget_committed", 0) or 0),
+            "budget_limit": int(snapshot.get("budget_limit", 0) or 0),
+            "cooldown_remaining_seconds": float(
+                snapshot.get("cooldown_remaining_seconds", 0.0) or 0.0
+            ),
+            "cooldown_until": snapshot.get("cooldown_until"),
+            "detection_score": float(snapshot.get("detection_score", 0.0) or 0.0),
+            "detection_ceiling": float(
+                snapshot.get("detection_ceiling", 0.0) or 0.0
+            ),
+            "probe_in_flight": bool(snapshot.get("probe_in_flight", False)),
+            "operator_action_required": breaker_state in ("suspended", "stopped"),
+            "replan_required": breaker_state in ("open", "half_open"),
+            "scope": str(snapshot.get("scope", "") or ""),
+            "suspended_at": (
+                snapshot.get("suspended_at") or snapshot.get("opened_at")
+            ),
+            "action_required": str(snapshot.get("action_required", "") or ""),
+            "transition_seq": sequence,
+        }
+        state.suspension = suspension
+        if changed:
+            reason = suspension["reason"] or breaker_state
+            if breaker_state == "stopped":
+                notice = f"branch stopped: {reason}"
+                reason_code = "budget_exhausted"
+            elif breaker_state == "suspended":
+                notice = f"branch suspended: {reason}"
+                reason_code = "branch_suspended"
+            elif breaker_state == "half_open":
+                notice = f"branch cooldown elapsed: {reason}"
+                reason_code = "half_open"
+            else:
+                notice = f"branch circuit open: {reason}"
+                reason_code = "circuit_open"
+            state.operator_notices.append(
+                {
+                    "action_id": state.branch_id,
+                    "mode": "co_pilot",
+                    "impact_class": "budget",
+                    "notice": notice,
+                    "reason_code": reason_code,
+                    "state": breaker_state,
+                    "budget_remaining": suspension["budget_remaining"],
+                    "suspension_reason_code": suspension["reason_code"],
+                    "scope": suspension["scope"],
+                    "suspended_at": suspension["suspended_at"],
+                    "action_required": suspension["action_required"],
+                }
+            )
+        if breaker_state == "stopped":
+            state.status = "budget_exhausted"
+            state.stop_reason = (
+                f"branch stopped: {suspension['reason']}"
+                f" ({suspension['budget_remaining']} requests remaining)"
+            )
+            return False
+        if breaker_state == "suspended":
+            state.status = "suspended"
+            state.stop_reason = (
+                f"branch suspended: {suspension['reason']}"
+                f" ({suspension['budget_remaining']} requests remaining)"
+            )
+            return False
+        if breaker_state == "open":
+            remaining = suspension["cooldown_remaining_seconds"]
+            if remaining > 0.0:
+                state.status = "suspended"
+                state.stop_reason = (
+                    f"branch circuit open: {suspension['reason']} "
+                    f"({remaining:.3f}s cooldown remaining)"
+                )
+                return False
+            return True
+        return True
+
+    def resume_branch(
+        self,
+        operator_id: str = "operator",
+        reason: str = "operator_resume",
+        *,
+        state: Optional[MissionState] = None,
+    ) -> MissionState:
+        if self.gate is None:
+            raise ValueError("branch resume requires a risk gate")
+        current = state if state is not None else self._load_state()
+        if state is None:
+            self._ensure_session_scope(current)
+        status = self.gate.resume_branch(
+            operator_id=operator_id,
+            reason=reason,
+        )
+        current.circuit_breaker = dict(status)
+        current.branch_state = (
+            "active"
+            if str(status.get("state", "closed")) == "closed"
+            else str(status.get("state", ""))
+        )
+        current.suspension = None
+        current.pending_approval_id = ""
+        current.pending_action = ""
+        current.status = "running"
+        current.stop_reason = ""
+        current.error = None
+        current.finished_at = None
+        current.operator_notices.append(
+            {
+                "action_id": current.branch_id,
+                "mode": "co_pilot",
+                "impact_class": "budget",
+                "notice": (
+                    f"branch {current.branch_id} resumed by operator "
+                    f"{operator_id}: {reason}"
+                ),
+                "reason_code": "operator_resumed",
+            }
+        )
+        self._save_state(current)
+        return current
 
     def _budget_exceeded(self) -> bool:
         if self._started_monotonic is None:
@@ -1052,12 +1593,14 @@ class MissionController:
         if result.blocked:
             state.action_history.append(result.to_dict())
             self._trace_result(state, result, state.iteration + 1)
+            self._sync_circuit_state(state)
             decision = getattr(result.decision, "status", None)
-            state.status = (
-                "awaiting_approval"
-                if decision == GateStatus.APPROVAL_REQUIRED
-                else "halted"
-            )
+            if state.status not in ("suspended", "budget_exhausted", "halted"):
+                state.status = (
+                    "awaiting_approval"
+                    if decision == GateStatus.APPROVAL_REQUIRED
+                    else "halted"
+                )
             state.pending_approval_id = str(
                 getattr(result.decision, "approval_id", "") or ""
             )
@@ -1066,7 +1609,8 @@ class MissionController:
                 if state.pending_approval_id
                 else ""
             )
-            state.stop_reason = result.reason or result.status
+            if state.status not in ("suspended", "budget_exhausted"):
+                state.stop_reason = result.reason or result.status
             if getattr(result, "journal_error", False):
                 state.safe_mode = True
                 state.error = result.error or result.reason
@@ -1244,12 +1788,34 @@ class MissionController:
             print(f"  [MISSION] existing state is {state.status}: {state.stop_reason}")
             self._write_summary(state)
             return state
+        if state.status in ("awaiting_mandate", "mandate_invalid") and not self.fresh:
+            if not self._ensure_mandate(state):
+                self._write_summary(state)
+                return state
 
+        if not self._ensure_mandate(state):
+            self._write_summary(state)
+            return state
+        branch_available = self._sync_circuit_state(state)
+        if (
+            not self.fresh
+            and not branch_available
+            and state.status in ("suspended", "budget_exhausted", "halted")
+        ):
+            state.stop_reason = state.stop_reason or state.status
+            self._save_state(state)
+            self._write_summary(state)
+            print(
+                f"  [MISSION] {state.status}: {state.stop_reason}; "
+                "operator action required"
+            )
+            return state
         self._save_state(state)
         if not self._ensure_plan_approval(state):
             self._write_summary(state)
             return state
         self._apply_action_approvals(state)
+        self._run_calibration(state)
 
         state.status = "running"
         state.stop_reason = ""
@@ -1258,6 +1824,11 @@ class MissionController:
         self._started_monotonic = time.monotonic()
 
         while state.iteration < self.max_iterations:
+            if not self._sync_circuit_state(state):
+                self._save_state(state)
+                break
+            if state.status not in ("running",):
+                state.status = "running"
             if self._budget_exceeded():
                 state.status = "budget_exhausted"
                 state.stop_reason = f"mission budget of {self.budget_seconds}s exceeded"
@@ -1266,30 +1837,59 @@ class MissionController:
 
             findings = self._observe(state)
             self._refresh_technique_actions()
-            spec = self.planner.next_action(
-                state,
-                findings,
-                self.profile,
-                self.coverage,
-            )
+            budget_status = None
+            detection_status = None
+            if self.gate is not None and not getattr(self.gate, "gate_absent", False):
+                budget_method = getattr(self.gate, "budget_status", None)
+                if callable(budget_method):
+                    try:
+                        budget_status = budget_method()
+                    except Exception:
+                        budget_status = {"state": "unavailable"}
+                detection_method = getattr(self.gate, "detection_status", None)
+                if callable(detection_method):
+                    try:
+                        detection_status = detection_method()
+                    except Exception:
+                        detection_status = {"score": 1.0}
+            plan = None
+            if hasattr(self.planner, "plan"):
+                plan = self.planner.plan(
+                    state,
+                    findings,
+                    self.profile,
+                    self.coverage,
+                    budget=budget_status,
+                    detection_score=detection_status,
+                )
+                spec = plan.action if plan is not None else None
+            else:
+                spec = self.planner.next_action(
+                    state,
+                    findings,
+                    self.profile,
+                    self.coverage,
+                )
             if spec is None:
                 state.status = "done"
                 state.stop_reason = "no remaining actions"
                 break
 
             iteration = state.iteration + 1
-            self._trace_decision(state, findings, spec, iteration)
+            self._trace_decision(state, findings, spec, iteration, plan=plan)
             result = self.executor.execute(spec)
 
             if result.blocked:
                 state.action_history.append(result.to_dict())
                 self._trace_result(state, result, iteration)
+                branch_available = self._sync_circuit_state(state)
                 decision = getattr(result.decision, "status", None)
-                state.status = (
-                    "awaiting_approval"
-                    if decision == GateStatus.APPROVAL_REQUIRED
-                    else "halted"
-                )
+                if branch_available:
+                    state.status = (
+                        "awaiting_approval"
+                        if decision == GateStatus.APPROVAL_REQUIRED
+                        else "halted"
+                    )
                 state.pending_approval_id = str(
                     getattr(result.decision, "approval_id", "") or ""
                 )
@@ -1298,7 +1898,8 @@ class MissionController:
                     if state.pending_approval_id
                     else ""
                 )
-                state.stop_reason = result.reason or result.status
+                if branch_available or not state.stop_reason:
+                    state.stop_reason = result.reason or result.status
                 if getattr(result, "journal_error", False):
                     state.safe_mode = True
                     state.error = result.error or result.reason
@@ -1332,6 +1933,8 @@ class MissionController:
 
             self._feedback(state, result)
 
+            if state.status in ("suspended", "budget_exhausted", "halted"):
+                break
             if result.status == "error":
                 state.status = "error"
                 state.stop_reason = result.error or "action failed"
@@ -1354,8 +1957,9 @@ class MissionController:
             state.stop_reason = "maximum iterations reached"
             self._generate_report(state)
 
-        if not state.finished_at:
-            state.finished_at = _utc_now()
+        if state.status not in ("suspended", "awaiting_approval"):
+            if not state.finished_at:
+                state.finished_at = _utc_now()
         self._save_state(state)
         self._write_summary(state)
         print(

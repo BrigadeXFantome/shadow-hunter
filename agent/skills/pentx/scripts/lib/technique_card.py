@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from action_registry import ActionRegistry, ActionSpec
+from destruction_policy import DestructionPolicyError, profile_for_action
 
 
 CARD_VERSION = 1
@@ -79,6 +80,7 @@ class TechniqueCard:
     executable: bool = True
     tags: Tuple[str, ...] = ()
     version: int = CARD_VERSION
+    destruction_profile: Optional[Any] = None
 
     def __post_init__(self) -> None:
         if not str(self.technique_id).strip():
@@ -97,6 +99,18 @@ class TechniqueCard:
             raise ValueError("phase must be non-negative")
         if self.terminal and phase < 1:
             raise ValueError("terminal cards require a positive phase")
+        if self.destruction_profile is None:
+            try:
+                object.__setattr__(
+                    self, "destruction_profile", profile_for_action(self.risk_action)
+                )
+            except DestructionPolicyError:
+                object.__setattr__(self, "destruction_profile", None)
+
+    def resolve_destruction_profile(self, policy: Any = None) -> Any:
+        if policy is None and self.destruction_profile is not None:
+            return self.destruction_profile
+        return profile_for_action(self.risk_action, policy=policy)
 
     @classmethod
     def from_action(cls, action: ActionSpec) -> "TechniqueCard":
@@ -117,6 +131,7 @@ class TechniqueCard:
             terminal=bool(action.terminal),
             requires_confirmed=bool(action.requires_confirmed),
             tags=("default",) if action.action_id in _DEFAULT_META else ("custom",),
+            destruction_profile=getattr(action, "destruction_profile", None),
         )
 
     def applicable(self, profile: Any = None) -> bool:
@@ -198,7 +213,7 @@ class TechniqueCard:
         return False
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        payload: Dict[str, Any] = {
             "version": int(self.version),
             "technique_id": self.technique_id,
             "name": self.name,
@@ -218,6 +233,9 @@ class TechniqueCard:
             "executable": bool(self.executable),
             "tags": list(self.tags),
         }
+        if self.destruction_profile is not None:
+            payload["destruction_profile"] = self.destruction_profile.to_dict()
+        return payload
 
 
 def catalog_for_registry(registry: Optional[ActionRegistry] = None) -> Tuple[TechniqueCard, ...]:

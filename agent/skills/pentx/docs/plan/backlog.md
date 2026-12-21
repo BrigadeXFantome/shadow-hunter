@@ -32,31 +32,43 @@ un ID et l'ADR associé.
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S1-1 | Module de mandat HMAC | ADR-0001 | todo |
-| S1-2 | Ledger v2 + migration | ADR-0001 | todo |
-| S1-3 | ScopeResolver complet | ADR-0002 | todo |
-| S1-4 | Attestation ephemeral deux signaux | ADR-0002 | todo |
-| S1-5 | Intégration gate/CLI | ADR-0001 | todo |
+| S1-1 | Module de mandat HMAC | ADR-0001 | done |
+| S1-2 | Ledger v2 + migration | ADR-0001 | done |
+| S1-3 | ScopeResolver complet | ADR-0002 | done |
+| S1-4 | Attestation ephemeral deux signaux | ADR-0002 | done |
+| S1-5 | Intégration gate/CLI, wizard et amendements dynamiques | ADR-0001 | done |
 
 ## Sprint 2 — Budget et bruit adaptatif
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S2-1 | RiskBudget réservations/règlements | ADR-0003 | todo |
-| S2-2 | Calibration baseline bornée | ADR-0003 | todo |
-| S2-3 | DetectionScore | ADR-0003 | todo |
-| S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | todo |
-| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | todo |
+| S2-1 | RiskBudget réservations/règlements | ADR-0003 | done |
+| S2-2 | Calibration baseline bornée | ADR-0003 | done |
+| S2-3 | DetectionScore | ADR-0003 | done |
+| S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | done |
+| S2-5 | Planner v1 orienté coût | ADR-0003/0006 | done |
+
+Sprint 2 terminé et fusionné le 2026-12-19 (S2-5 via PR
+[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31), commit
+`105a67c`).
 
 ## Sprint 3 — Destruction et suspension
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S3-1 | Modèle de tiers | ADR-0004 | todo |
-| S3-2 | Fenêtres signées | ADR-0004 | todo |
-| S3-3 | Batch destructif + ephemeral | ADR-0004 | todo |
-| S3-4 | Compensation | ADR-0004 | todo |
-| S3-5 | Suspension de branche | ADR-0004 | todo |
+| S3-1 | Modèle de tiers | ADR-0004 | done |
+| S3-2 | Fenêtres signées | ADR-0004 | done |
+| S3-3 | Batch destructif + ephemeral | ADR-0004 | done |
+| S3-4 | Compensation | ADR-0004 | done |
+| S3-5 | Suspension de branche | ADR-0004 | done |
+
+Sprint 3 terminé et clôturé le 2026-12-21. S3-1 à S3-5 sont fusionnés dans
+`feat/s3-destruction` (S3-5 via PR
+[#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), commit
+`de08f9b`) ; la clôture (revue sécurité, démo contrôlée, documentation,
+correctif des statuts d'action et 816 tests) est fusionnée dans
+`feat/pentx-autonomy` via la PR
+[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39).
 
 ## Sprint 4a — AssetGraph
 

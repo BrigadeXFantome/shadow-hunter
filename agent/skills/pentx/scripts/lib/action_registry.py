@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
+
+from destruction_policy import DestructionPolicyError, profile_for_action
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,23 @@ class ActionSpec:
     requires_confirmed: bool = False
     requires_live_hosts: bool = False
     metadata: Dict[str, str] = field(default_factory=dict)
+    destruction_profile: Optional[Any] = None
+
+    def __post_init__(self) -> None:
+        if self.destruction_profile is None:
+            try:
+                object.__setattr__(
+                    self, "destruction_profile", profile_for_action(self.risk_action)
+                )
+            except DestructionPolicyError:
+                object.__setattr__(self, "destruction_profile", None)
+
+    def profile(self, policy: Any = None) -> Any:
+        if policy is None and self.destruction_profile is not None:
+            return self.destruction_profile
+        return profile_for_action(self.risk_action, policy=policy)
+
+    resolve_destruction_profile = profile
 
 
 DEFAULT_ACTIONS = (
@@ -69,6 +88,16 @@ class ActionRegistry:
 
     def get(self, action_id: str) -> Optional[ActionSpec]:
         return self._actions.get(str(action_id))
+
+    def profile_for(self, action_id: str, policy: Any = None) -> Any:
+        action = self.get(action_id)
+        if action is None:
+            from destruction_policy import UnknownActionProfileError
+
+            raise UnknownActionProfileError(f"unknown action: {action_id}")
+        return action.profile(policy=policy)
+
+    destruction_profile = profile_for
 
     def all(self) -> List[ActionSpec]:
         return sorted(self._actions.values(), key=lambda action: action.phase)

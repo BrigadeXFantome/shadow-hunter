@@ -19,15 +19,21 @@
 
 </div>
 
-> **Status: alpha / Sprint 0 gate.** Sprint 0 hardening is complete and being
-> merged to `main` under tag `pentx-autonomy-s0`. Fail-closed scope, blocking
-> approval checks, an authenticated loopback API, and content-addressed evidence
-> are implemented, but the signed mandate, risk
-> budget, two-signal Tier 3, Co-Pilot default, and full evidence-backed reporting
-> are not yet complete. The target doctrine (signed mandate, fail-closed scope,
-> risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default)
-> is specified in [`docs/`](docs/README.md) and implemented in sprints S0–S5. Do
-> not treat the claims below as already enforced. Start with
+> **Status: alpha / Sprint 3 complete.** Sprint 0 is on `main` under tag
+> `pentx-autonomy-s0`; Sprints 1, 2, and 3 are merged into the program branch
+> `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`.
+> The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates at every
+> gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
+> attestation, authoritative destruction profiles, signed destruction windows,
+> destructive batches, verified compensation, extended branch-local suspension,
+> the authenticated loopback approval API, content-addressed evidence, atomic
+> risk budgets, bounded calibration, DetectionScore adaptation, branch circuit
+> breaking, canonical action outcomes in Mission Control reports, and planner v1
+> with deterministic cost/detection ranking, alternatives, rationale, and a
+> budget-safe degraded fallback. Sprint 3 was closed on 2026-12-21 after S3-5
+> merged via PR #38 and the closure PR #39. AssetGraph, dynamic cost, and full
+> evidence-backed reporting remain target work for Sprints 4a-5. The target
+> doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---
@@ -79,6 +85,13 @@ bash tools_check.sh
 ### 2. Run Default Mission
 
 ```bash
+# First time: create or rotate the signing key, then build the mandate
+python3 pentx.py mandate init
+python3 pentx.py mandate create --interactive
+# Non-interactive equivalent: python3 pentx.py mandate create --answers-file answers.json
+python3 pentx.py mandate status
+
+# Run with the signed mandate (default ~/.pentx/mandate.json)
 python3 pentx.py https://target.com:4280/
 ```
 
@@ -89,12 +102,15 @@ extension, tier increase, 80% budget, destructive batch, or mandate/policy
 change. Auto-Pilot is opt-in and still stops at 100% budget and on integrity
 errors. A plan approval is a strategic decision, not blanket authorization.
 
-**Legacy migration:** the current CLI may still accept `--autonomy assisted`
-and `--autonomy full`, and may operate without a mandate. Do not rely on that for
-safety; it is temporary. Scope, expiry, approval consumption, and ledger
-integrity are enforced at the gate in the target design, not advisory. Tier 3
-requires two ephemeral signals or a signed window; `--approve-plan` or
-`--override` alone is not enough.
+In a TTY, Pentx offers the interactive mandate wizard when the default mandate
+is missing and initializes the signing key if you accept. Non-interactive runs
+without a mandate stop with `awaiting_mandate` and the command to run.
+`--gate-absent` is the only explicit absence mode (mutually exclusive with
+`--mandate`, audited as `GateAbsent`); there is no silent legacy fallback.
+`--autonomy assisted|full` remains a legacy workflow alias for plan approval,
+not an authorization bypass: scope, expiry, mandate, approval consumption, and
+ledger integrity are always enforced. Tier 3 requires two ephemeral signals or a
+signed window; `--approve-plan` or `--override` alone is not enough.
 
 On target resistance (WAF, 403/429/503, auth challenge, latency), reduce the
 rate, publish the resistance signal, and re-plan according to the risk budget.
@@ -168,7 +184,46 @@ actor name. Endpoints: `GET /v1/health` (public liveness),
 `GET /v1/approvals`, `GET /v1/approvals/{id}`,
 `POST /v1/approvals/{id}/decision`, `POST /v1/approvals/{id}/revoke`.
 A rate limit is applied. Expiry, replay, revocation, binding mismatches and
-ledger-chain integrity are enforced fail-closed at the API and gate.
+ledger-chain integrity are enforced fail-closed at the API and gate. The
+approval ledger is versioned (`schema_version: 2`) with canonical `issued_at`,
+`use_limit`, `used_count`, `decision`, and `revoked_at` fields; v1 ledgers are
+rejected until explicitly migrated with `lib.approvals.migrate_v1_to_v2`.
+
+The mandate signing key lives at `~/.pentx/mandate.key` with `0600` permissions
+and is created or rotated without ever printing the key:
+
+```bash
+python3 pentx.py mandate init
+python3 pentx.py mandate init --rotate
+```
+
+The mandate is enforced at every gate/mission/CLI decision. Create it
+interactively (four-phase questionnaire with summary sheet) or from an answers
+JSON file, then inspect or adapt it:
+
+```bash
+python3 pentx.py mandate create --interactive
+python3 pentx.py mandate create --answers-file answers.json
+python3 pentx.py mandate status
+python3 pentx.py mandate amendments --status proposed
+python3 pentx.py mandate propose-extension api.example.com \
+  --justification "discovered during mission"
+python3 pentx.py mandate propose-tier 3 --justification "validated need"
+python3 pentx.py mandate propose-budget --requests 800 --justification "longer recon"
+python3 pentx.py mandate propose-exclude old.example.com \
+  --justification "out of scope after change"
+python3 pentx.py mandate approve <AMENDMENT_ID>
+python3 pentx.py mandate reject <AMENDMENT_ID> --reason "not justified"
+python3 pentx.py mandate history
+```
+
+Pending proposals live in a `0600` sidecar `<mandate>.amendments.json`. Applying
+an amendment re-signs the mandate with a fresh nonce and appends the decision
+and diff to the signed `amendments` history. Co-Pilot requires operator approval.
+Auto-Pilot may auto-apply only the bounded cases enabled by
+`autonomy.auto_approval`: in-root scope extensions, tier escalation within 0-3,
+and budget increases up to 20 %. Exclusions and out-of-root additions always
+require the operator.
 
 Start the mission with `--wait-approval --approval-timeout 600` to resume
 automatically after the API decision. Without `--wait-approval`, decide through
@@ -195,9 +250,8 @@ only; CNAME/CDN vhost with pinned addresses; metadata/link-local/loopback
 excluded). A signed mandate is required; `--operator-scope` may narrow or clarify
 it, not broaden it. Tier 3/destructive classes require two ephemeral signals or
 a signed window plus compensation; `--approve-plan` or `--override` alone is not
-enough. The legacy CLI may still accept those flags during migration. `--no-exploit`
-and `--safe-mode` still apply; in safe mode an active action is routed to the
-human instead of being silently refused.
+enough. `--no-exploit` and `--safe-mode` still apply; in safe mode an active
+action is routed to the human instead of being silently refused.
 
 ### 4. Skill Packs
 
@@ -420,7 +474,7 @@ Remediation: Use parameterized queries / prepared statements.
 | Rule | Description |
 |------|-------------|
 | ⚠️ Authorization | Only run against authorized targets |
-| 🧑 Human Authority | Plan approval is the human authorization; deny/revoke always stops |
+| 🧑 Human Authority | Signed mandate required; plan approval is strategic, not blanket authorization; deny/revoke always stops |
 | 🚫 No Destructive | No autonomous DoS, data destruction or supply-chain action |
 | ⏱️ Timeouts | All probes use short timeouts |
 | 🔐 Safe SQLi | `--batch` mode, limited level/risk |
@@ -434,6 +488,9 @@ python3 pentx.py <target> [output] [options]
 
 Options:
   --goal GOAL         Operational goal (default: RECON)
+  --mandate PATH      Signed mandate JSON (default: ~/.pentx/mandate.json)
+  --mandate-key PATH  Mandate signing key (default: ~/.pentx/mandate.key)
+  --gate-absent       Explicitly declare the mandate gate absent (audited, mutually exclusive with --mandate)
   --phase N           Run single legacy phase (1-5)
   --legacy-pipeline   Use the legacy linear pipeline
   --fresh             Start a new mission/session instead of resuming
@@ -466,13 +523,29 @@ Options:
   --report <dir>      Regenerate report from output dir
   --tools <cmd>       Tool manager: status|install|list|auto
   --owscan <url>      Run owscan standalone
+
+Mandate commands:
+  python3 pentx.py mandate init [--rotate]
+  python3 pentx.py mandate create --interactive | --answers-file FILE
+  python3 pentx.py mandate status
+  python3 pentx.py mandate amendments [--status proposed|approved|rejected|applied]
+  python3 pentx.py mandate history
+  python3 pentx.py mandate approve <AMENDMENT_ID> [--reason TEXT]
+  python3 pentx.py mandate reject <AMENDMENT_ID> --reason TEXT
+  python3 pentx.py mandate propose-extension VALUE [--mode MODE] [--ephemeral] --justification TEXT
+  python3 pentx.py mandate propose-tier MAX_TIER --justification TEXT
+  python3 pentx.py mandate propose-budget [--requests N] [--concurrency N] [--detection-score-max F] --justification TEXT
+  python3 pentx.py mandate propose-exclude VALUE --justification TEXT [--reason TEXT]
+  python3 pentx.py mandate window issue --mandate-file PATH --theme THEME --target TARGET --action ACTION --ttl TTL
+  python3 pentx.py mandate window status [WINDOW_ID]
+  python3 pentx.py mandate window revoke WINDOW_ID --reason TEXT
 ```
 
 `--autonomous` is a legacy profile step-up toggle; it is not an autonomy level.
-`--autonomy assisted|full` is a **legacy migration alias**, not the target
-doctrine. The target is Co-Pilot (default) and Auto-Pilot (opt-in), both bounded
-by a signed mandate, scope, risk budget, and tier checks. Do not treat a plan
-approval as blanket authorization.
+`--autonomy assisted|full` is a **legacy workflow alias** for plan approval, not
+an authorization bypass. The mandate is always enforced; Co-Pilot (default) and
+Auto-Pilot (opt-in) behavior and dynamic amendment auto-approval live in the
+signed mandate's `autonomy` section, bounded by scope, tier, budget, and expiry.
 
 ---
 

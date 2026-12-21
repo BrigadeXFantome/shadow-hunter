@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprint 0 complete — S0 gate in progress (S0-1–S0-8 and S0-T merged).**
+Status: **Sprint 3 complete (S3-5 merged via PR #38, closure via PR #39, 2026-12-21) on `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`; S0 is tagged `pentx-autonomy-s0`.**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,8 +9,9 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation does not yet satisfy this target. See
-> [`VISION.md`](VISION.md) and the accepted ADRs.
+> The current implementation delivers the S0–S3 safety and destruction layers
+> but does not yet satisfy the full target (S4a–S5 remain).
+> See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
 
@@ -42,14 +43,37 @@ only by a new superseding ADR.
 ## Current program status
 
 - Phase 0: documentation bootstrap merged into `feat/pentx-autonomy` via PR #7.
-- Sprint 0: S0-1 through S0-8 and S0-T are merged on `feat/s0-fondations`; the
-  S0 gate merge into `feat/pentx-autonomy` and `main` is in progress.
-- `main` remains the stable baseline until the Sprint 0 gate.
-- The runtime now enforces fail-closed scope, blocking approval expiry/replay
-  and ledger integrity, authenticated loopback approval API, content-addressed
-  evidence, and hard-deny refusal before human authorization or legacy
-  overrides. Signed mandate, dynamic risk budget, two-signal Tier 3, and the
-  Co-Pilot default remain target work for Sprints 1–5.
+- Sprint 0: S0-1 through S0-8 and S0-T are complete (gate merged via PR #19);
+  the milestone was merged into `main` via PR #20 with tag `pentx-autonomy-s0`.
+- Sprint 1: S1-1 through S1-5 are merged into `feat/pentx-autonomy`. The
+  runtime verifies a signed HMAC-SHA256 mandate at every gate/mission/CLI
+  decision, enforces the versioned hash-chained approval ledger v2 with strict
+  v1 refusal and explicit validated migration, resolves the complete fail-closed
+  scope (per-root modes, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost,
+  exclusions, DNS pinning and rebinding checks), supports two-signal ephemeral
+  Tier 3 attestation (`Auto-Approved-Ephemeral`), removes legacy bypasses,
+  keeps explicit `--gate-absent` (`GateAbsent`) audited, and provides the
+  interactive mandate wizard plus signed dynamic amendments.
+- Sprint 2: S2-1 through S2-5 are complete and merged into
+  `feat/pentx-autonomy` (S2-5 via PR #31, commit `105a67c`). The runtime now
+  includes atomic risk budgets, bounded baseline calibration with deterministic
+  fallback, the versioned DetectionScore and adaptive rate reduction, the
+  branch-scoped circuit breaker with 80%/100% suspension and recovery probes,
+  and planner v1 with deterministic budget/detection costs, confidence and
+  capability filters, alternatives, rationale, and a budget-safe degraded
+  fallback.
+- Sprint 3: S3-1 through S3-5 and the closure package are complete on
+  `feat/pentx-autonomy` (S3-5 via PR #38, closure via PR #39, 2026-12-21). The
+  runtime now includes authoritative destruction profiles, signed HMAC windows
+  with atomic single-use consumption, destructive batches with per-action
+  authorization and local suspension, verified compensation with
+  `Compensation-Failed` handling, extended typed branch suspension with explicit
+  resume, and canonical action outcome reporting. The S3 milestone is promoted
+  to `main` under tag `pentx-autonomy-s3`.
+- `main` carries the S0 and S3 milestones (tags `pentx-autonomy-s0` and
+  `pentx-autonomy-s3`); the next promotion gate is S5.
+- AssetGraph, dynamic cost, and full business/UX reporting remain target work
+  for Sprints 4a–5.
 
 ## Who should read what
 

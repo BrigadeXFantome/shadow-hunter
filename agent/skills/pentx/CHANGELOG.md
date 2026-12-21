@@ -12,6 +12,85 @@ All notable changes to the Pentx skill are documented here. The format follows
   diagrams.
 - French operator-facing plan and ADR summaries.
 - Root contribution and security policies, PR template, and CODEOWNERS.
+- S2-1 `RiskBudget` (`scripts/lib/risk_budget.py`): atomic reservations,
+  settlements, releases, idempotent consumption, expiry, branch-scoped
+  concurrency/destructive/request/detection limits, durable hash-chained JSONL
+  ledger, and detection score persistence.
+- S2-2 bounded baseline calibration (`scripts/lib/baseline_calibration.py`):
+  `GET`/`HEAD`-only probes, configurable five-minute default cap, serial
+  low-rate scheduling, timeout clamping, cancellation, strict versioned result
+  validation, and deterministic one-request-per-second/concurrency-one fallback.
+- S2-3 `DetectionScore` (`scripts/lib/detection_score.py`): versioned signal
+  weights for 429/403/503, WAF/challenge, latency, and connection resets,
+  normalized `[0, 1]` scoring, immediate adaptive rate reduction, progressive
+  recovery only after a stable success window, and AssetGraph-ready
+  `budget_signal` draft payloads.
+- S2-4 circuit breaker and branch suspension (`scripts/lib/circuit_breaker.py`):
+  versioned policy, closed/open/half-open/suspended/stopped states, cooldown
+  and re-planification, single half-open recovery probes, sustained 429/503
+  trips, Co-Pilot suspension at 80%, Auto-Pilot/stop at 100%, strict per-branch
+  `0600` persistence, operator resume/reset, audit transitions, mission/report
+  integration, and cache-bypassing gate enforcement.
+- S2-5 cost-aware planner v1 (`scripts/lib/planner.py`): versioned policy,
+  deterministic base/tier/request/destructive/resistance cost model consuming
+  `RiskBudget` status and `DetectionScore`, expected-value and confidence
+  thresholds per action, fail-closed budget/integrity filtering, phase-ordered
+  value/risk/cost ranking, rejected alternatives with reasons, rationale,
+  serializable `Plan`/`PlanAlternative` payloads, and a degraded fallback that
+  still enforces every budget limit. Missions now pass gate budget/detection
+  status into the planner and record the full plan in decision trace events.
+- S3-1 authoritative destruction policy (`scripts/lib/destruction_policy.py`
+  and `config/destruction_policy.json`): schema-versioned profiles for all 21
+  risk actions with strict validation, `authorization_tier` 0–3, reversibility,
+  blast radius, compensation requirements, and allowed themes. `RiskGate`,
+  `Planner`, `execution_policy`, `action_registry`, and `technique_card` now
+  consume profiles; unknown actions and missing/corrupt profiles fail closed,
+  and `compute_policy_hash()` binds the destruction policy into the mandate.
+- S3-2 signed destructive windows (`scripts/lib/destructive_window.py`):
+  domain-separated HMAC-SHA256 windows bound to mandate, nonce, policy, theme,
+  canonical targets/actions, tier, time bounds, and use limit; strict mandate
+  and policy limit validation; append-only hash-chained `0600` window store with
+  locking, no-symlink checks, atomic single-use consumption, replay/limit/
+  revocation denial, and safe audit metadata. `pentx mandate window
+  issue|status|revoke` issues and manages windows, and `RiskGate` verifies and
+  consumes them before hard-deny with source `signed_window`, reason
+  `signed_window_verified`, and label `Signed-Window`.
+- S3-3 destructive batch gate (`scripts/lib/destructive_gate.py`):
+  canonical domain-separated `pentx.destructive-batch.v1` request hashes;
+  strict action/target limits and default-deny validation for wildcards,
+  duplicates, mixed themes, unsupported tiers, missing compensation, and
+  out-of-scope or unresolved targets; one ledger approval per batch bound to
+  its canonical hash, mandate, audit ID, targets, and actions; local branch
+  suspension through `BranchCircuitBreaker.suspend()` with explicit operator
+  approval and fresh gate evaluation; per-action signed-window or two-signal
+  ephemeral verification; atomic single-use approval/window consumption;
+  simulation that never consumes authorization or resumes branches; and safe
+  audit records without raw signatures. CI safety-module coverage now includes
+  `lib/destructive_gate.py`.
+- S3-4 verified compensation (`scripts/lib/compensation.py`): strict
+  `CompensationPlan`/profile validation and authorization-tier elevation for
+  non-restorable Tier 3 plans; timeout-bounded capture, restore, and
+  verification adapters; idempotent result cache and concurrency guards;
+  hash-chained before/after compensation journal events; operator notification
+  and branch suspension on `Compensation-Failed`; and no-op simulation.
+  `ActionExecutor` refuses Tier 2/3 actions with missing or invalid plans
+  before execution, records plan hashes in gate and batch decisions, runs the
+  capture → action → restore/verify sequence, skips destructive tools during
+  simulation, and surfaces compensation status/reason codes on
+  `ActionResult`. `RiskGate` and `DestructiveBatchGate` expose and bind
+  compensation metadata; `MissionController` accepts an optional controller and
+  plan mapping; coverage matrices treat compensation failures as blocked; and
+  CI safety-module coverage now includes `lib/compensation.py`.
+- S3-5 extended branch suspension (`scripts/lib/circuit_breaker.py`,
+  `risk_gate.py`, `mission.py`, `mission_report.py`): typed operator-visible
+  suspension reasons, scope/timestamp/required-action persistence with legacy
+  alias normalization, triggers for scope extension or exclusion changes, tier
+  escalation, budget threshold, destructive batches, mandate or policy changes,
+  compensation failures, and missing or invalid signed windows. `RiskGate`
+  detects mandate and policy changes and invalidates cache; suspended branches
+  fail closed while unrelated branches continue. Mission notices and the
+  dedicated report section expose suspension details, and resume requires an
+  explicit operator action, a verified mandate, and a fresh gate evaluation.
 
 ### Changed
 
@@ -19,11 +98,77 @@ All notable changes to the Pentx skill are documented here. The format follows
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
 - CI will run on the `feat/pentx-autonomy` program branch.
+- `RiskGate` and `RiskManager` estimate and consume risk budget per action,
+  including cache hits, high-risk allows, ephemeral Tier 3, and human-approved
+  decisions; `PLAN` approvals do not consume budget, and feedback updates the
+  persisted detection score. Calibration policy is configured in
+  `config/gate_policy.json`; `RiskGate.apply_calibration()` caps profiles
+  fail-closed and invalidates cache/epoch with audit, while missions run and
+  persist calibration before active actions and include it in the mission
+  summary. Detection feedback persists the versioned score, records signals
+  and policy metadata in audit/result payloads, recognizes reset observations
+  in executor resistance, and exposes mission resistance metadata with a draft
+  AssetGraph `budget_signal`; `config/gate_policy.json` configures the
+  `detection_score` policy. S2-4 adds the `circuit_breaker` policy section,
+  bypasses cached decisions outside `closed`, permits recovery probes to skip
+  only the detection-score ceiling while retaining all other budget limits,
+  blocks resumed missions whose breaker is still unavailable, and exposes
+  breaker/suspension status in mission state and the escaped
+  `Circuit Breaker & Suspension` report section. S2-5 makes
+  `Planner.next_action()` delegate to `plan()` while preserving
+  `pending_core()` and phase progression for existing mission and benchmark
+  flows; decision trace events include an optional `plan` payload.
+
+### Fixed
+
+- Mission Control reports now preserve canonical action outcomes
+  (`Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`,
+  `Compensation-Failed`) through `ActionResult.outcome` and
+  `ActionResult.to_dict()["outcome"]`, an `## Action Outcomes` count table, and
+  the OODA timeline, with deterministic fallback for persisted legacy action
+  history. Action outcomes remain separate from finding statuses
+  (`Suspected`/`Confirmed`).
+- `phase_scan` secret findings now persist a redacted placeholder and match
+  length instead of the raw secret value, and omit the raw response from PoC
+  evidence; raw socket and TLS-check contexts enforce TLS 1.2 minimum; open
+  redirect detection parses the `Location` hostname instead of substring
+  matching. This clears the legacy CodeQL alerts exposed when the S3 promotion
+  branch is compared with `main`.
+- `tool_manager.onex_install()` no longer reports success solely on `rc == 0`;
+  the installed binary must be available in `PATH`, preventing false positives
+  when onex exits cleanly without installing the tool.
+- `pentx.py --tools` now dispatches through `tool_manager.main(argv)` instead
+  of importing the nonexistent `main` symbol, and tool manager CLI errors are
+  propagated as a nonzero exit status.
 
 ### Security
 
 - Documents the remediation plan for advisory scope, approval replay, ledger
   integrity, unauthenticated API, unverified findings, and secret leakage.
+- Risk budget checks and durable consumption fail closed on exceeded limits,
+  malformed reservations, missing ledgers, or hash-chain corruption.
+- Calibration rejects credentials, control characters, invalid ports, and
+  non-HTTP(S) URLs; output samples and error reasons redact sensitive data.
+  Missing, malformed, failed, or cancelled calibration forces one
+  request/second and concurrency one, including missions without a calibrator.
+- Circuit breaker state is branch-scoped, atomically persisted `0600`, strictly
+  validated on restore, and fails closed on corruption, cross-branch data, or
+  invalid policy; recovery probes bypass only the detection-score ceiling.
+- Signed destructive windows use canonical domain-separated HMAC-SHA256,
+  bind every security-relevant field to the verified mandate and policy, keep
+  raw signatures out of gate audit output, reject replay/expiry/revocation and
+  unsafe storage, and consume atomically under lock before execution.
+- Destructive batches fail closed on tampered hashes or approval metadata,
+  policy/mandate mismatches, missing or invalid authorization signals, and
+  approval/window consumption failures; simulation and missing ephemeral
+  signals never execute or resume the suspended branch.
+- S3 closure review found no dangerous execution primitives (`eval`, `exec`,
+  `os.system`, `shell=True`, `subprocess`, `pickle`, `yaml.load`) or network
+  calls in the destruction modules; `WindowStore` uses threading and `fcntl`
+  locking, a hash chain, and `0600` permissions. Residual risk R-21 is tracked:
+  compensation timeouts use a daemon thread that cannot kill a blocked adapter,
+  so timeouts fail closed as `Compensation-Failed` with branch suspension and
+  adapters must honor cancellation.
 
 ### Notes
 

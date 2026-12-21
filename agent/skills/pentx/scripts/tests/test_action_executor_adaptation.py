@@ -116,6 +116,37 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         )
         self.assertEqual(len(calls), 2)
 
+    def test_retry_after_429_reports_observed_resistance_to_gate(self):
+        captured = []
+
+        class CaptureGate:
+            def record_feedback(self, decision, feedback):
+                captured.append(feedback)
+                return {"applied": True, "detection_score": 0.5}
+
+        executor, context = self._executor(retry_budget=1)
+        executor.gate = CaptureGate()
+        calls = []
+
+        def phase(spec):
+            calls.append(spec.action_id)
+            _record_http_observation(
+                method="GET",
+                url="https://example.com",
+                status=429 if len(calls) == 1 else 200,
+                headers={},
+                latency_ms=100,
+            )
+
+        executor._run_phase = phase
+        result = executor.execute(self.spec)
+
+        self.assertEqual(result.status, "adapted")
+        self.assertEqual(result.detection["detection_score"], 0.5)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].status_code, 429)
+        self.assertTrue(captured[0].success)
+
     def test_resistance_is_recorded_when_no_retry_budget_remains(self):
         executor, _ = self._executor(retry_budget=0)
         spec = ActionRegistry().get("report.generate")
@@ -158,6 +189,7 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         result = executor.execute(self.spec)
 
         self.assertEqual(result.status, "completed")
+        self.assertEqual(result.to_dict()["outcome"], EXECUTED)
         events = journal.replay()
         self.assertEqual(
             [event["event_type"] for event in events],
@@ -204,6 +236,7 @@ class ActionExecutorAdaptationTests(unittest.TestCase):
         result = executor.execute(self.spec)
 
         self.assertTrue(result.blocked)
+        self.assertEqual(result.to_dict()["outcome"], "Denied")
         events = journal.replay()
         self.assertEqual(len(events), 2)
         self.assertEqual(events[0]["decision"], "deny")

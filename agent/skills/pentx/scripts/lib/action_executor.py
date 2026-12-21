@@ -7,10 +7,12 @@ import hashlib
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from action_journal import (
     ActionJournal,
+    COMPENSATED,
+    COMPENSATION_FAILED,
     DENIED,
     EXECUTED,
     FAILED,
@@ -52,11 +54,21 @@ class ActionResult:
     impact_class: str = ""
     resistance: Optional[Dict[str, Any]] = None
     directive: Optional[Dict[str, Any]] = None
+    detection: Optional[Dict[str, Any]] = None
     journal_error: bool = False
+    compensation: Optional[Any] = None
+    reason_code: str = ""
+    outcome: str = ""
 
     @property
     def blocked(self) -> bool:
-        return self.status in ("blocked", "awaiting_approval", "halted")
+        return self.status in (
+            "blocked",
+            "awaiting_approval",
+            "halted",
+            COMPENSATION_FAILED,
+            "compensation_failed",
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         payload = {
@@ -73,8 +85,15 @@ class ActionResult:
             "impact_class": self.impact_class,
             "resistance": self.resistance,
             "directive": self.directive,
+            "detection": self.detection,
             "journal_error": self.journal_error,
+            "reason_code": self.reason_code,
+            "outcome": self.outcome or self.status,
         }
+        compensation = getattr(self.compensation, "to_dict", None)
+        payload["compensation"] = (
+            compensation() if callable(compensation) else self.compensation
+        )
         decision = getattr(self.decision, "to_dict", None)
         if callable(decision):
             payload["decision"] = decision()
@@ -98,12 +117,18 @@ class ActionExecutor:
         skip_nuclei: bool = False,
         no_rea: bool = False,
         technique_actions: Optional[Any] = None,
+        compensation_controller: Optional[Any] = None,
+        compensation_plans: Optional[Any] = None,
+        compensation_plan_resolver: Optional[Any] = None,
     ):
         self.target = target
         self.out_dir = Path(out_dir)
         self.base_url = base_url
         self.context = context
         self.gate = gate
+        self.compensation_controller = compensation_controller
+        self.compensation_plans = compensation_plans
+        self.compensation_plan_resolver = compensation_plan_resolver
         self.registry = registry or ActionRegistry()
         self.safe_mode = bool(safe_mode)
         self.no_exploit = bool(no_exploit)
@@ -119,6 +144,12 @@ class ActionExecutor:
 
     def set_journal(self, journal: Optional[ActionJournal]) -> None:
         self.journal = journal
+
+    def set_compensation_controller(self, controller: Optional[Any]) -> None:
+        self.compensation_controller = controller
+
+    def set_compensation_plans(self, plans: Optional[Any]) -> None:
+        self.compensation_plans = plans
 
     def set_technique_actions(self, action_ids: Any = None) -> None:
         self.technique_actions = {
@@ -293,6 +324,7 @@ class ActionExecutor:
                 ),
                 error=str(exc),
                 journal_error=True,
+                outcome=SUSPENDED,
             )
 
     def _journal_finish(
@@ -306,6 +338,7 @@ class ActionExecutor:
         decision: str,
         details: Optional[Dict[str, Any]] = None,
     ) -> Optional[ActionResult]:
+        result.outcome = str(status or "")
         if self.journal is None or decision_event is None:
             return None
         payload = {
@@ -321,6 +354,20 @@ class ActionExecutor:
             "impact_class": str(result.impact_class or ""),
             "error": bool(result.error),
         }
+        if result.compensation is not None:
+            comp_payload = getattr(result.compensation, "to_dict", None)
+            comp_dict = (
+                comp_payload() if callable(comp_payload) else result.compensation
+            )
+            payload["compensation"] = comp_dict
+            if isinstance(comp_dict, Mapping):
+                payload["compensation_status"] = comp_dict.get("status", "")
+                payload["compensation_plan_hash"] = comp_dict.get("plan_hash", "")
+                payload["compensation_reason_code"] = comp_dict.get(
+                    "reason_code", ""
+                )
+        if result.reason_code:
+            payload["reason_code"] = result.reason_code
         payload.update(details or {})
         try:
             self.journal.record_settlement(
@@ -353,12 +400,27 @@ class ActionExecutor:
                 resistance=result.resistance,
                 directive=result.directive,
                 journal_error=True,
+                outcome=result.outcome or str(status or ""),
             )
 
     def _settlement_status(self, result: ActionResult) -> str:
+        if result.status == COMPENSATION_FAILED or result.status == "compensation_failed":
+            return COMPENSATION_FAILED
         if result.status in ("completed", "adapted", "resisted"):
+            comp = result.compensation
+            if comp is not None:
+                comp_status = str(getattr(comp, "status", "") or "")
+                if comp_status == COMPENSATION_FAILED:
+                    return COMPENSATION_FAILED
+                if comp_status == COMPENSATED:
+                    return COMPENSATED
+                if comp_status == SIMULATED:
+                    return SIMULATED
             constraints = (result.directive or {}).get("constraints") or {}
-            dry_run = bool(constraints.get("dry_run"))
+            profile = (result.directive or {}).get("profile") or {}
+            dry_run = bool(constraints.get("dry_run")) or (
+                isinstance(profile, Mapping) and bool(profile.get("dry_run"))
+            )
             return SIMULATED if dry_run else EXECUTED
         if result.status == "error":
             return FAILED
@@ -372,6 +434,159 @@ class ActionExecutor:
     def _decision_text(self, decision: Any, default: str) -> str:
         status = getattr(decision, "status", None)
         return str(getattr(status, "value", status or default))
+
+    def _compensation_plan_for(self, spec: ActionSpec, profile: Any) -> Any:
+        from compensation import CompensationPlanInvalid
+
+        action_id = str(
+            getattr(profile, "action_id", "") or spec.risk_action
+        ).strip().upper()
+        resolver = self.compensation_plan_resolver
+        if resolver is not None:
+            if not callable(resolver):
+                raise CompensationPlanInvalid(
+                    "compensation_plan_resolver must be callable"
+                )
+            try:
+                return resolver(action_id)
+            except KeyError:
+                return None
+        plans = self.compensation_plans
+        if plans is None:
+            return None
+        if not isinstance(plans, Mapping):
+            raise CompensationPlanInvalid(
+                "compensation_plans must be a mapping"
+            )
+        if action_id in plans:
+            return plans[action_id]
+        if spec.action_id in plans:
+            return plans[spec.action_id]
+        for key, value in plans.items():
+            if str(key).strip().upper() == action_id:
+                return value
+        return None
+
+    def _sync_compensation_runtime(self, controller: Any) -> None:
+        if self.journal is not None and getattr(controller, "journal", None) is None:
+            setter = getattr(controller, "set_journal", None)
+            if callable(setter):
+                setter(self.journal)
+        if (
+            getattr(controller, "circuit_breaker", None) is None
+            and self.gate is not None
+        ):
+            try:
+                breaker = getattr(self.gate, "circuit_breaker", None)
+            except Exception:
+                breaker = None
+            if breaker is not None and (
+                callable(getattr(breaker, "suspend", None))
+                or callable(getattr(breaker, "status", None))
+                or hasattr(breaker, "state")
+            ):
+                setter = getattr(controller, "set_circuit_breaker", None)
+                if callable(setter):
+                    setter(breaker)
+
+    def _prepare_compensation(
+        self,
+        spec: ActionSpec,
+        auth: Any,
+        directive: Any,
+    ) -> tuple[Optional[Dict[str, Any]], Optional[tuple[str, str]]]:
+        from compensation import (
+            CompensationError,
+            effective_authorization_tier,
+            require_compensation_plan,
+        )
+
+        profile = (
+            getattr(auth.decision, "destruction_profile", None)
+            or spec.destruction_profile
+        )
+        if profile is None:
+            return None, (
+                "compensation_profile_unavailable",
+                "destructive action has no valid destruction profile",
+            )
+        profile_action = str(
+            getattr(profile, "action_id", "") or spec.risk_action
+        ).strip().upper()
+        try:
+            raw_plan = self._compensation_plan_for(spec, profile)
+            plan = require_compensation_plan(
+                raw_plan,
+                action_id=profile_action,
+                profile=profile,
+            )
+            if plan is not None and getattr(
+                auth.decision, "destruction_profile", None
+            ) is not None:
+                validator = getattr(auth.decision, "validate_compensation", None)
+                if callable(validator):
+                    plan = validator(plan) or plan
+        except CompensationError as exc:
+            return None, (exc.reason_code, str(exc))
+        constraints = getattr(directive, "constraints", None) or {}
+        simulation = bool(
+            (constraints.get("dry_run") if isinstance(constraints, Mapping) else False)
+            or getattr(getattr(directive, "profile", None), "dry_run", False)
+        )
+        if plan is None:
+            return {
+                "enabled": False,
+                "profile": profile,
+                "plan": None,
+                "simulation": simulation,
+                "controller": None,
+            }, None
+        controller = self.compensation_controller
+        if controller is None:
+            return None, (
+                "compensation_controller_missing",
+                "a compensation controller is required for this action",
+            )
+        effective_tier = effective_authorization_tier(profile, plan)
+        auth_tier = getattr(auth.decision, "authorization_tier", None)
+        if (
+            isinstance(auth_tier, int)
+            and not isinstance(auth_tier, bool)
+            and auth_tier < effective_tier
+        ):
+            return None, (
+                "compensation_tier_insufficient",
+                f"effective tier {effective_tier} requires authorization tier "
+                f"{effective_tier}, gate authorized tier {auth_tier}",
+            )
+        self._sync_compensation_runtime(controller)
+        return {
+            "enabled": True,
+            "profile": profile,
+            "plan": plan,
+            "simulation": simulation,
+            "controller": controller,
+        }, None
+
+    def _synthetic_compensation_failure(
+        self,
+        plan: Any,
+        spec: ActionSpec,
+        reason_code: str,
+        reason: str,
+    ) -> Any:
+        from compensation import CompensationResult
+
+        return CompensationResult(
+            status=COMPENSATION_FAILED,
+            compensation_id=str(getattr(plan, "compensation_id", "") or ""),
+            action_id=spec.action_id,
+            target=self.target,
+            possible=bool(getattr(plan, "possible", False)),
+            reason_code=reason_code or "compensation_failed",
+            reason=reason or "compensation failed",
+            plan_hash=str(getattr(plan, "plan_hash", "") or ""),
+        )
 
     def execute(self, spec: ActionSpec) -> ActionResult:
         before = self.findings()
@@ -443,15 +658,6 @@ class ActionExecutor:
 
         decision_text = self._decision_text(auth.decision, "allow")
         tier = self._decision_tier(auth.decision)
-        decision_event, failure = self._journal_start(
-            spec,
-            decision=decision_text,
-            tier=tier,
-            status="pending",
-        )
-        if failure is not None:
-            return failure
-
         directive = getattr(auth.decision, "directive", None)
         if directive is None and auth.decision is not None:
             directive = AdaptiveDirective(
@@ -462,6 +668,128 @@ class ActionExecutor:
                 ) or ImpactClass.DEGRADING,
                 constraints={"apply_profile": True},
             )
+        compensation_state, refusal = self._prepare_compensation(
+            spec, auth, directive
+        )
+        if refusal is not None:
+            reason_code, reason = refusal
+            refusal_details = {
+                "reason_code": reason_code,
+                "compensation_refused": True,
+            }
+            result = ActionResult(
+                action_id=spec.action_id,
+                status="blocked",
+                findings_before=len(before),
+                findings_after=len(before),
+                reason=reason,
+                decision=auth.decision,
+                reason_code=reason_code,
+            )
+            decision_event, failure = self._journal_start(
+                spec,
+                decision="deny",
+                tier=tier,
+                status="denied",
+                details=refusal_details,
+            )
+            if failure is not None:
+                return failure
+            failure = self._journal_finish(
+                spec,
+                decision_event,
+                result,
+                status=DENIED,
+                tier=tier,
+                decision="deny",
+                details=refusal_details,
+            )
+            return failure or result
+
+        state: Dict[str, Any] = dict(compensation_state or {})
+        compensation_enabled = bool(state.get("enabled"))
+        compensation_plan = state.get("plan")
+        pending_details: Dict[str, Any] = {}
+        if compensation_enabled and compensation_plan is not None:
+            pending_details["compensation_plan_hash"] = getattr(
+                compensation_plan, "plan_hash", ""
+            )
+            pending_details["compensation_required"] = True
+        decision_event, failure = self._journal_start(
+            spec,
+            decision=decision_text,
+            tier=tier,
+            status="pending",
+            details=pending_details or None,
+        )
+        if failure is not None:
+            return failure
+
+        current = directive
+        simulation = bool(state.get("simulation"))
+        compensation_result = None
+        compensation_error = ""
+        session = None
+        if compensation_enabled:
+            controller = state["controller"]
+            profile = state["profile"]
+            try:
+                session = controller.begin(
+                    compensation_plan,
+                    target=self.target,
+                    action_id=spec.action_id,
+                    expected_action_id=profile.action_id,
+                    profile=profile,
+                    simulation=simulation,
+                )
+            except Exception as exc:
+                code = str(getattr(exc, "reason_code", "") or "compensation_failed")
+                raw_result = getattr(exc, "result", None)
+                if raw_result is None:
+                    raw_result = self._synthetic_compensation_failure(
+                        compensation_plan, spec, code, str(exc)
+                    )
+                compensation_result = raw_result
+                compensation_error = str(exc) or str(
+                    getattr(raw_result, "reason", "") or "compensation failed"
+                )
+                duration_ms = (time.monotonic() - started) * 1000.0
+                result = ActionResult(
+                    action_id=spec.action_id,
+                    status=COMPENSATION_FAILED,
+                    findings_before=len(before),
+                    findings_after=len(before),
+                    duration_ms=duration_ms,
+                    error=compensation_error,
+                    reason=str(
+                        getattr(compensation_result, "reason", "") or compensation_error
+                    ),
+                    decision=auth.decision,
+                    attempts=0,
+                    mode=getattr(getattr(directive, "mode", None), "value", ""),
+                    impact_class=getattr(
+                        getattr(directive, "impact_class", None), "value", ""
+                    ),
+                    directive=(
+                        directive.to_dict()
+                        if directive is not None and hasattr(directive, "to_dict")
+                        else None
+                    ),
+                    compensation=compensation_result,
+                    reason_code=str(
+                        getattr(compensation_result, "reason_code", "") or code
+                    ),
+                )
+                failure = self._journal_finish(
+                    spec,
+                    decision_event,
+                    result,
+                    status=COMPENSATION_FAILED,
+                    tier=tier,
+                    decision=decision_text,
+                )
+                return failure or result
+
         retry_budget = int(getattr(directive, "retry_budget", 0) or 0)
         impact = getattr(directive, "impact_class", ImpactClass.DEGRADING)
         if (
@@ -471,89 +799,129 @@ class ActionExecutor:
             and not is_irreversible(impact)
         ):
             retry_budget = max(1, retry_budget)
-        current = directive
         error = None
         signal = ResistanceSignal()
         attempts = 0
         had_reduction = False
         last_detected = None
         blocked_decision = None
-        for attempt in range(1 + max(0, retry_budget)):
-            attempts = attempt + 1
-            self.context.set_directive(current)
-            apply_profile = bool(
-                (getattr(current, "constraints", {}) or {}).get("apply_profile")
-            ) if current is not None else False
-            set_http_profile(
-                getattr(current, "profile", None) if apply_profile else None
-            )
-            recorder = http_observation_recorder()
-            try:
-                with recorder:
-                    self._run_phase(spec)
-                error = None
-            except GateBlocked as exc:
-                blocked_decision = exc.decision
-                error = None
-            except Exception as exc:
-                error = f"{type(exc).__name__}: {exc}"
-            finally:
-                clear_http_profile()
-            signal = ResistanceSignal.from_http_observations(
-                recorder.rows,
-                error=error,
-            )
-            if signal.detected:
-                last_detected = signal
-            if blocked_decision is not None:
-                break
-            if signal.requires_reduction:
-                had_reduction = True
-            if error or not signal.requires_reduction:
-                break
-            if attempt >= retry_budget:
-                break
-            reduced = reduce_profile(getattr(current, "profile", None))
-            current = AdaptiveDirective(
-                mode=ExecutionMode.EXECUTE_ADAPTIVE,
-                profile=reduced,
-                impact_class=getattr(
-                    current, "impact_class", ImpactClass.DEGRADING
-                ) or ImpactClass.DEGRADING,
-                constraints={
-                    "phase": spec.phase,
-                    "apply_profile": True,
-                    "max_attempts": 1,
-                    "dry_run": bool(getattr(reduced, "dry_run", False)),
-                },
-                retry_budget=0,
-                reasons=list(getattr(current, "reasons", []))
-                + ["retrying with a reduced profile after target resistance"],
-                operator_notice=(
-                    f"Resistance detected on {spec.action_id}; "
-                    "retry with reduced profile"
-                ),
-                resistance=signal,
-            )
-            print(
-                f"  [ADAPT] {spec.action_id}: resistance detected "
-                f"({', '.join(signal.notes) or 'signal'}); retrying with reduced profile"
-            )
+        if not simulation:
+            for attempt in range(1 + max(0, retry_budget)):
+                attempts = attempt + 1
+                self.context.set_directive(current)
+                apply_profile = bool(
+                    (getattr(current, "constraints", {}) or {}).get("apply_profile")
+                ) if current is not None else False
+                set_http_profile(
+                    getattr(current, "profile", None) if apply_profile else None
+                )
+                recorder = http_observation_recorder()
+                try:
+                    with recorder:
+                        self._run_phase(spec)
+                    error = None
+                except GateBlocked as exc:
+                    blocked_decision = exc.decision
+                    error = None
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}"
+                finally:
+                    clear_http_profile()
+                signal = ResistanceSignal.from_http_observations(
+                    recorder.rows,
+                    error=error,
+                )
+                if signal.detected:
+                    last_detected = signal
+                if blocked_decision is not None:
+                    break
+                if signal.requires_reduction:
+                    had_reduction = True
+                if error or not signal.requires_reduction:
+                    break
+                if attempt >= retry_budget:
+                    break
+                reduced = reduce_profile(getattr(current, "profile", None))
+                current = AdaptiveDirective(
+                    mode=ExecutionMode.EXECUTE_ADAPTIVE,
+                    profile=reduced,
+                    impact_class=getattr(
+                        current, "impact_class", ImpactClass.DEGRADING
+                    ) or ImpactClass.DEGRADING,
+                    constraints={
+                        "phase": spec.phase,
+                        "apply_profile": True,
+                        "max_attempts": 1,
+                        "dry_run": bool(getattr(reduced, "dry_run", False)),
+                    },
+                    retry_budget=0,
+                    reasons=list(getattr(current, "reasons", []))
+                    + ["retrying with a reduced profile after target resistance"],
+                    operator_notice=(
+                        f"Resistance detected on {spec.action_id}; "
+                        "retry with reduced profile"
+                    ),
+                    resistance=signal,
+                )
+                print(
+                    f"  [ADAPT] {spec.action_id}: resistance detected "
+                    f"({', '.join(signal.notes) or 'signal'}); retrying with reduced profile"
+                )
 
         duration_ms = (time.monotonic() - started) * 1000.0
         after = self.findings()
+        after_keys = self._keys(after)
+        new_keys = after_keys - before_keys
+
+        if compensation_enabled and session is not None:
+            controller = state["controller"]
+            try:
+                compensation_result = controller.compensate(session)
+            except Exception as exc:
+                code = str(
+                    getattr(exc, "reason_code", "") or "compensation_failed"
+                )
+                raw_result = getattr(exc, "result", None)
+                if raw_result is None:
+                    raw_result = self._synthetic_compensation_failure(
+                        compensation_plan, spec, code, str(exc)
+                    )
+                compensation_result = raw_result
+                compensation_error = str(exc) or str(
+                    getattr(raw_result, "reason", "") or "compensation failed"
+                )
+
         if blocked_decision is not None:
             blocked_text = self._decision_text(blocked_decision, "deny")
             blocked_tier = self._decision_tier(blocked_decision)
             suspended = blocked_text == "approval_required"
+            blocked_reason = "; ".join(blocked_decision.reasons[-3:])
+            blocked_status = "blocked"
+            blocked_error = None
+            reason_code = ""
+            if compensation_result is not None and getattr(
+                compensation_result, "failed", False
+            ):
+                blocked_status = COMPENSATION_FAILED
+                blocked_error = str(
+                    getattr(compensation_result, "reason", "")
+                    or compensation_error
+                    or "compensation failed"
+                )
+                blocked_reason = f"{blocked_reason}; {blocked_error}"
+                reason_code = str(
+                    getattr(compensation_result, "reason_code", "")
+                    or "compensation_failed"
+                )
             result = ActionResult(
                 action_id=spec.action_id,
-                status="blocked",
+                status=blocked_status,
                 findings_before=len(before),
                 findings_after=len(after),
                 new_findings=0,
                 duration_ms=duration_ms,
-                reason="; ".join(blocked_decision.reasons[-3:]),
+                error=blocked_error,
+                reason=blocked_reason,
                 decision=blocked_decision,
                 attempts=attempts,
                 mode=getattr(
@@ -563,38 +931,82 @@ class ActionExecutor:
                     getattr(blocked_decision, "impact_class", None), "value", ""
                 ),
                 resistance=last_detected.to_dict() if last_detected else None,
+                compensation=compensation_result,
+                reason_code=reason_code,
             )
             failure = self._journal_finish(
                 spec,
                 decision_event,
                 result,
-                status=SUSPENDED if suspended else DENIED,
+                status=(
+                    COMPENSATION_FAILED
+                    if blocked_status == COMPENSATION_FAILED
+                    else SUSPENDED if suspended else DENIED
+                ),
                 tier=blocked_tier,
                 decision=blocked_text,
             )
             return failure or result
-        after_keys = self._keys(after)
-        new_keys = after_keys - before_keys
-        status = "error" if error else ("resisted" if signal.requires_reduction else "completed")
-        if not error and had_reduction and not signal.requires_reduction:
+
+        if simulation:
+            status = "completed"
+        else:
+            status = "error" if error else (
+                "resisted" if signal.requires_reduction else "completed"
+            )
+        if not simulation and not error and had_reduction and not signal.requires_reduction:
             status = "adapted"
         reason = ""
-        if error:
+        if simulation:
+            reason = "simulation mode: destructive action not executed"
+        elif error:
             reason = error
         elif signal.notes:
             reason = "; ".join(signal.notes)
         if status == "adapted":
             reason = "resistance handled with a reduced profile"
+        reason_code = ""
+        if compensation_result is not None:
+            reason_code = str(getattr(compensation_result, "reason_code", "") or "")
+            if getattr(compensation_result, "failed", False):
+                comp_reason = str(
+                    getattr(compensation_result, "reason", "")
+                    or compensation_error
+                    or "compensation failed"
+                )
+                if error:
+                    error = f"{error}; {comp_reason}"
+                else:
+                    error = comp_reason
+                reason = (
+                    f"{reason}; {comp_reason}" if reason else comp_reason
+                )
+                reason_code = (
+                    str(getattr(compensation_result, "reason_code", "") or "")
+                    or "compensation_failed"
+                )
+                status = COMPENSATION_FAILED
 
-        if self.gate is not None and auth.decision is not None:
+        detection = None
+        if (
+            not simulation
+            and self.gate is not None
+            and auth.decision is not None
+        ):
+            observed = last_detected or signal
             feedback = ExecutionFeedback(
                 success=error is None,
                 latency_ms=duration_ms,
-                status_code=signal.status_codes[-1] if signal.status_codes else None,
-                waf_detected=signal.waf_detected,
-                error=error,
+                status_code=(
+                    observed.status_codes[-1]
+                    if observed.status_codes
+                    else None
+                ),
+                waf_detected=observed.waf_detected,
+                connection_reset=observed.connection_reset,
+                error=error or observed.error,
             )
-            self.gate.record_feedback(auth.decision, feedback)
+            detection = self.gate.record_feedback(auth.decision, feedback)
 
         result = ActionResult(
             action_id=spec.action_id,
@@ -619,6 +1031,9 @@ class ActionExecutor:
                 if current is not None and hasattr(current, "to_dict")
                 else None
             ),
+            detection=detection,
+            compensation=compensation_result,
+            reason_code=reason_code,
         )
         failure = self._journal_finish(
             spec,

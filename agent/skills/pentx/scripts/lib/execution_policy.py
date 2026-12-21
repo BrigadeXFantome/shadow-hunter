@@ -7,6 +7,16 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Dict, Iterable, List, Optional
 
+from destruction_policy import (
+    ActionProfile,
+    DestructionPolicy,
+    DestructionPolicyError,
+    authorization_tier_for as _authorization_tier_for,
+    coerce_destruction_policy,
+    profile_for_action,
+)
+from detection_score import is_connection_reset_error
+
 
 class ImpactClass(str, Enum):
     REVERSIBLE = "reversible"
@@ -55,11 +65,25 @@ IMPACT_ORDER = {
 }
 
 
-def impact_for_action(action: Any) -> ImpactClass:
-    return IMPACT_BY_ACTION.get(
-        str(action or "").strip().upper(),
-        ImpactClass.DEGRADING,
-    )
+def impact_for_action(action: Any, policy: Any = None) -> ImpactClass:
+    name = str(action or "").strip().upper()
+    if policy is not None:
+        profile = coerce_destruction_policy(policy).profile_for(name)
+        if profile.authorization_tier <= 1:
+            return ImpactClass.REVERSIBLE
+        if profile.authorization_tier == 2:
+            return ImpactClass.DEGRADING
+        legacy = IMPACT_BY_ACTION.get(name)
+        if legacy in (ImpactClass.IRREVERSIBLE, ImpactClass.CATASTROPHIC):
+            return legacy
+        if profile.blast_radius == "global":
+            return ImpactClass.CATASTROPHIC
+        return ImpactClass.IRREVERSIBLE
+    return IMPACT_BY_ACTION.get(name, ImpactClass.DEGRADING)
+
+
+def authorization_tier_for_action(action: Any, policy: Any = None) -> int:
+    return _authorization_tier_for(action, policy=policy)
 
 
 def is_irreversible(impact: ImpactClass) -> bool:
@@ -91,6 +115,7 @@ class ResistanceSignal:
     waf_detected: bool = False
     rate_limited: bool = False
     auth_challenge: bool = False
+    connection_reset: bool = False
     latency_ms: Optional[float] = None
     error: Optional[str] = None
     notes: List[str] = field(default_factory=list)
@@ -101,6 +126,7 @@ class ResistanceSignal:
             self.waf_detected
             or self.rate_limited
             or self.auth_challenge
+            or self.connection_reset
             or self.error
             or any(code >= 400 for code in self.status_codes)
             or (self.latency_ms is not None and self.latency_ms >= 5000)
@@ -112,6 +138,7 @@ class ResistanceSignal:
             self.waf_detected
             or self.rate_limited
             or self.auth_challenge
+            or self.connection_reset
             or any(code in (403, 429, 503) for code in self.status_codes)
             or (self.latency_ms is not None and self.latency_ms >= 5000)
             or self.error
@@ -129,6 +156,8 @@ class ResistanceSignal:
         waf = False
         rate_limited = False
         auth_challenge = False
+        connection_reset = is_connection_reset_error(error)
+        transport_error: Optional[str] = None
         latency: Optional[float] = None
         waf_tokens = (
             "cloudflare",
@@ -162,6 +191,14 @@ class ResistanceSignal:
                 elif code in (401, 407):
                     auth_challenge = True
                     notes.append(f"target requested authentication ({code})")
+            row_error = row.get("error")
+            if row_error:
+                if is_connection_reset_error(row_error):
+                    connection_reset = True
+                    notes.append("connection reset observed")
+                elif not transport_error:
+                    transport_error = "transport error during request"
+                    notes.append(transport_error)
             headers = row.get("headers") or {}
             if isinstance(headers, dict):
                 normalized = {
@@ -186,6 +223,8 @@ class ResistanceSignal:
                 latency = max(latency or 0.0, observed_latency)
         if waf:
             notes.append("WAF/edge protection signature detected")
+        if connection_reset and is_connection_reset_error(error):
+            notes.append("connection reset observed")
         if latency is not None and latency >= 5000:
             notes.append(f"high latency observed ({latency:.0f} ms)")
         return cls(
@@ -193,8 +232,9 @@ class ResistanceSignal:
             waf_detected=waf,
             rate_limited=rate_limited,
             auth_challenge=auth_challenge,
+            connection_reset=connection_reset,
             latency_ms=latency,
-            error=error,
+            error=error or transport_error,
             notes=list(dict.fromkeys(notes)),
         )
 
@@ -204,6 +244,7 @@ class ResistanceSignal:
             "waf_detected": self.waf_detected,
             "rate_limited": self.rate_limited,
             "auth_challenge": self.auth_challenge,
+            "connection_reset": self.connection_reset,
             "latency_ms": round(self.latency_ms, 3) if self.latency_ms is not None else None,
             "error": self.error,
             "notes": list(self.notes),

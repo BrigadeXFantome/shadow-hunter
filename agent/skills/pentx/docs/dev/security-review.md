@@ -67,7 +67,19 @@ destruction, evidence, storage, reporting, or the approval API.
 
 ## Sign-off
 
-- Reviewer:
-- Date:
-- Residual risks:
-- Follow-up ADR/issue:
+- Reviewer: OpenCode pre-merge review (operator confirmation required in PR #39)
+- Date: 2026-12-21
+- Scope: S3 destruction, signed windows, destructive batches, compensation,
+  extended branch suspension, action-outcome reporting, persistence
+- Result: no dangerous execution primitives (`eval`, `exec`, `os.system`,
+  `shell=True`, `subprocess`, `pickle`, `yaml.load`) or network calls in the
+  reviewed destruction modules; window store uses threading + `fcntl` locking,
+  hash chain, and `0600` permissions. Action outcomes are now preserved as
+  `Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`, or
+  `Compensation-Failed` in results and reports, separate from finding statuses.
+- Residual risks: `compensation._call_with_timeout()` uses a daemon thread, so
+  a blocked adapter cannot be killed after timeout and must honor cancellation;
+  timeouts still fail closed as `Compensation-Failed` with branch suspension
+  (R-21, post-S3 process-isolation hardening).
+- Follow-up ADR/issue: R-21 adapter isolation/cancellation hardening; CI remains
+  the reference for `ruff`, `mypy`, `bandit`, `pip-audit`, and coverage.

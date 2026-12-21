@@ -31,6 +31,58 @@ See [`mandate.schema.json`](../schemas/mandate.schema.json). Key fields:
 Invariants: canonical JSON for signing; `plan_hash` is audit-only; signature and
 expiry are checked at every gate.
 
+## Approval ledger
+
+`mission/approvals.jsonl` is an append-only, versioned, hash-chained ledger. The
+current format is `schema_version: 2`. Each event stores a complete canonical
+request snapshot so replay can verify transitions without trusting prior state:
+
+```json
+{
+  "schema_version": 2,
+  "type": "decision",
+  "at": "2026-12-15T00:02:00Z",
+  "actor": "operator",
+  "prev_hash": "sha256:...",
+  "hash": "sha256:...",
+  "request": {
+    "approval_id": "apr_01",
+    "mandate_id": "mnd_01",
+    "action_fingerprint": "sha256:...",
+    "decision": "approve",
+    "issued_at": "2026-12-15T00:01:00Z",
+    "expires_at": "2026-12-15T00:16:00Z",
+    "use_limit": 1,
+    "used_count": 0,
+    "revoked_at": "",
+    "status": "approved"
+  },
+  "decision": {
+    "approval_id": "apr_01",
+    "decision_id": "dec_01",
+    "decision": "approve",
+    "actor": "operator",
+    "decided_at": "2026-12-15T00:02:00Z"
+  }
+}
+```
+
+Invariants: `hash` is SHA-256 over `prev_hash` plus canonical JSON of the event
+without `hash`; `prev_hash` links to the prior event (empty for genesis);
+`use_limit`, `used_count`, `issued_at`, `decision`, and `revoked_at` are
+canonical v2 fields. Expiry, single/multi-use limits, revocation, binding
+(`mandate_id`, `action_fingerprint`, mission/scope), and hash-chain integrity
+are validated fail-closed on every read, write, and gate decision.
+
+Legacy v1 ledgers (`schema_version: 1`, `record_hash`, `requested_at`,
+`max_uses`, `use_count`) are never interpreted as v2. They are rejected by
+normal reads until explicitly migrated with
+`migrate_ledger_v1_to_v2(path, target_path=None, *, backup=True)` (or
+`ApprovalLedger.migrate_v1_to_v2`). Migration verifies the v1 chain first,
+rewrites canonical v2 events and hashes, validates the result, writes
+atomically with `0600`, and keeps a `.v1.bak` backup for in-place migrations by
+default. Any invalid v1 chain or mixed/unknown schema versions fail closed.
+
 ## Scope root
 
 ```json
@@ -48,22 +100,31 @@ domain, wildcard, URL prefix, or CIDR when explicitly granted.
 ## Action profile
 
 See [`action-profile.schema.json`](../schemas/action-profile.schema.json).
+`config/destruction_policy.json` is the authoritative versioned source for
+every risk action.
 
 ```json
 {
-  "action_id": "http_probe",
-  "tier": 1,
-  "min_confidence": 0.3,
-  "cost_class": "network",
+  "action_id": "EXPLOIT_SQLI",
+  "version": 1,
+  "authorization_tier": 2,
   "reversible": true,
-  "compensation": null,
-  "required_capabilities": ["http"],
-  "destructive": false
+  "destructive": false,
+  "blast_radius": "single_target",
+  "compensation_required": true,
+  "compensation_available": true,
+  "allowed_themes": ["*"],
+  "notes": "Reversible proof-of-impact exploitation with compensation."
 }
 ```
 
-Invariants: every executable action has a tier and a confidence threshold;
-unknown actions are rejected by default.
+Invariants: unknown actions and missing/corrupt profiles are refused
+fail-closed; `authorization_tier` is distinct from the dynamic risk tier;
+tiers 2 and 3 require compensation; tiers 0 and 1 reject destructive or
+irreversible profiles; tier 3 requires destructive or irreversible behavior;
+tier 0 uses `blast_radius: none` while higher tiers require a bounded non-empty
+blast radius. Tier 3 profiles restrict `allowed_themes` to explicitly
+authorized contexts.
 
 ## Risk budget
 

@@ -47,6 +47,25 @@
 - A broken chain invalidates approvals.
 - Do not recreate approvals automatically.
 - Issue new approvals under a valid mandate after recovery.
+- The active ledger format is `schema_version: 2`. A v1 ledger
+  (`schema_version: 1`, `record_hash`, `requested_at`, `max_uses`, `use_count`)
+  is rejected with an integrity error and must never be edited or read as v2.
+- Explicit migration is offline and preserves a backup by default:
+
+  ```python
+  from lib.approvals import migrate_v1_to_v2
+
+  migrate_v1_to_v2("mission/approvals.jsonl")
+  ```
+
+  Migration first verifies the complete v1 hash-chain, converts every event to
+  canonical v2 fields and hashes, validates the migrated chain, writes
+  atomically with `0600`, and keeps `approvals.jsonl.v1.bak` for in-place runs.
+  Use a distinct `target_path` to migrate a copy, or `backup=False` only for an
+  explicit in-place migration without a backup. Corrupt v1 chains, mixed
+  versions, and unknown schema versions fail closed without modifying files.
+- After migration, verify the chain and keep the backup read-only for audit; do
+  not resume until the operator validates the recovered approvals.
 
 ## Graph snapshot
 

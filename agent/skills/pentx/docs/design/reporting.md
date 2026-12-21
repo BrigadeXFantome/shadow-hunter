@@ -21,9 +21,16 @@ Artifacts are content-addressed and stored with restricted permissions.
 
 ## Statuses
 
-`Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`, `Suspected`,
-`Confirmed`. The report must preserve the status; it must not relabel for
-presentation.
+Finding statuses are `Suspected` and `Confirmed`; a `Confirmed` finding still
+requires its replayable artifact. Action outcomes are `Executed`, `Compensated`,
+`Simulated`, `Suspended`, `Denied`, and `Compensation-Failed`. The report must
+preserve both sets of labels; it must not relabel for presentation or collapse
+an action outcome into a finding status.
+
+`ActionResult.to_dict()` exposes the canonical `outcome`, and the Mission
+Control summary renders an `## Action Outcomes` count table plus the outcome in
+the OODA timeline. Persisted legacy action history falls back to deriving the
+outcome from status, compensation, dry-run, and decision metadata.
 
 ## Redaction
 

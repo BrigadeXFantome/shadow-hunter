@@ -29,6 +29,11 @@ from risk_policy import (
     strictest_tier,
     tier_from_score,
 )
+from risk_budget import (
+    BudgetEstimate,
+    estimate_action_budget as _estimate_action_budget,
+    estimate_budget_for_verdict as _estimate_budget_for_verdict,
+)
 
 
 ACTION_ALIASES = {
@@ -247,6 +252,21 @@ class RiskManager:
                 f"unknown goal '{goal}'; expected one of: {', '.join(self.policy.goal_types)}"
             )
         return text
+
+    def estimate_budget(
+        self, action: Any, goal: Any = "RECON"
+    ) -> BudgetEstimate:
+        action_name = self._normalize_action(action)
+        self._normalize_goal(goal)
+        return _estimate_action_budget(action_name, goal)
+
+    def estimate_action_budget(
+        self, action: Any, goal: Any = "RECON"
+    ) -> BudgetEstimate:
+        return self.estimate_budget(action, goal)
+
+    def estimate_budget_for_verdict(self, verdict: Any) -> BudgetEstimate:
+        return _estimate_budget_for_verdict(verdict)
 
     @staticmethod
     def _normalize_findings(findings: Any) -> List[Dict[str, Any]]:

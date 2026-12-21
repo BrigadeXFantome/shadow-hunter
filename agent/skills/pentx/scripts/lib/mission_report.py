@@ -169,6 +169,47 @@ def _coverage_rows(state: Any) -> List[str]:
     return rows
 
 
+def _graph_rows(state: Any) -> List[str]:
+    metadata = getattr(state, "metadata", None) or {}
+    if not isinstance(metadata, dict):
+        return []
+    graph = metadata.get("graph")
+    if not isinstance(graph, dict) or not graph:
+        return []
+    snapshot = graph.get("snapshot")
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    delta = graph.get("last_delta")
+    if not isinstance(delta, dict):
+        delta = {}
+    rows = [
+        "| Field | Value |",
+        "|---|---|",
+        f"| Status | `{graph.get('status', 'ok')}` |",
+        f"| Graph version | {graph.get('graph_version', 0)} |",
+        f"| Nodes | {graph.get('nodes', 0)} |",
+        f"| Edges | {graph.get('edges', 0)} |",
+        f"| Evidence nodes | {graph.get('evidence_nodes', 0)} |",
+        f"| Finding nodes | {graph.get('finding_nodes', 0)} |",
+        f"| Events path | `{graph.get('events_path', '')}` |",
+        f"| Snapshot path | `{snapshot.get('path', graph.get('snapshot_path', ''))}` |",
+        f"| Snapshot status | `{snapshot.get('status', '')}` |",
+        f"| Snapshot version | {snapshot.get('written_version', 0)} |",
+        f"| Snapshot phase | {snapshot.get('phase', 0)} |",
+        f"| Snapshot fallback | `{bool(snapshot.get('fallback', False))}` |",
+        f"| Last sync | `{graph.get('last_sync_at', '')}` |",
+        f"| Last delta events | {delta.get('events_appended', 0)} |",
+        f"| Missing correlations | "
+        f"{len(graph.get('missing_correlations', []) or [])} |",
+        f"| Uncertainties | {len(graph.get('uncertainties', []) or [])} |",
+        f"| Warnings | {len(graph.get('warnings', []) or [])} |",
+    ]
+    error = str(graph.get("error", "") or "")
+    if error:
+        rows.append(f"| Error | {error.replace('|', '/')} |")
+    return rows
+
+
 def _circuit_breaker_rows(state: Any) -> List[str]:
     snapshot = getattr(state, "circuit_breaker", {}) or {}
     suspension = getattr(state, "suspension", None) or {}
@@ -348,6 +389,10 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
     lines.extend(_calibration_rows(state))
     lines.extend(["", "## Coverage Matrix", ""])
     lines.extend(_coverage_rows(state))
+    graph_rows = _graph_rows(state)
+    if graph_rows:
+        lines.extend(["", "## Asset Graph", ""])
+        lines.extend(graph_rows)
     lines.extend(["", "## Circuit Breaker & Suspension", ""])
     lines.extend(_circuit_breaker_rows(state))
     lines.extend(["", "## Human Authorization", ""])

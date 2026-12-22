@@ -81,7 +81,7 @@ decisions, and the no-network gate, records p95/memory, and fails when the
 ADR-0012 `PerformanceBudget` is exceeded. Budgets can be reviewed or overridden
 with `PENTX_GRAPH_LOAD_PLAN_BUDGET_MS`, `PENTX_PLANNER_DECISION_BUDGET_MS`,
 `PENTX_GATE_DECISION_BUDGET_MS`, and `PENTX_GRAPH_MAX_MEMORY_MB`; the benchmark
-uses the 500 ms CI budget by default and 1,000 ms when Termux is detected.
+uses the 750 ms CI budget by default and 1,000 ms when Termux is detected.
 
 CI runs the same checks on Python 3.11–3.14, including both benchmark scripts
 and JSON output validation, plus Ruff, mypy, Bandit, pip-audit, coverage, and

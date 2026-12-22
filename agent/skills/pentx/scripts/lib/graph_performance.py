@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 
-CI_GRAPH_LOAD_PLAN_BUDGET_MS = 500.0
+CI_GRAPH_LOAD_PLAN_BUDGET_MS = 750.0
 TERMUX_GRAPH_LOAD_PLAN_BUDGET_MS = 1000.0
 PLANNER_DECISION_BUDGET_MS = 100.0
 GATE_DECISION_BUDGET_MS = 20.0

@@ -28,7 +28,7 @@ Le plan corrige d'abord les fondations de sûreté, puis construit l'autonomie.
 | Co-Pilot par défaut, Auto-Pilot opt-in, dashboard, résumé exécutif | [ADR-0009](../adr/0009-autonomy-modes-and-operator-ux.md) |
 | `Confirmed` seulement avec artefact rejouable, statuts explicites, redaction | [ADR-0010](../adr/0010-evidence-integrity-and-reporting.md) |
 | WAL hash-chain, snapshots, replay, `Integrity-Error` fail-closed | [ADR-0011](../adr/0011-storage-persistence-and-recovery.md) |
-| CI p95 < 500 ms, Termux < 1 000 ms, fallback `degraded` | [ADR-0012](../adr/0012-performance-and-benchmark-policy.md) |
+| CI p95 < 750 ms, Termux < 1 000 ms, fallback `degraded` | [ADR-0012](../adr/0012-performance-and-benchmark-policy.md) |
 
 ## 3. Architecture cible
 

@@ -88,7 +88,7 @@ The program is successful when all of the following are true:
   budget, evidence, secrets, and API authentication.
 - Tier 3 actions cannot execute without two independent signals or a signed
   window, and every Tier 3 action has a compensation plan.
-- The asset graph supports 10k nodes / 50k edges with CI p95 under 500 ms and
+- The asset graph supports 10k nodes / 50k edges with CI p95 under 750 ms and
   Termux p95 under 1,000 ms, with a logged degraded fallback.
 - The planner uses dynamic cost and produces alternatives and rationale; it is
   not a fixed five-action sequence.

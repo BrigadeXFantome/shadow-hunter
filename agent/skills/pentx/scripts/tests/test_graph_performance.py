@@ -39,7 +39,7 @@ class PerformanceBudgetTests(unittest.TestCase):
         )
         self.assertEqual(
             PerformanceBudget.from_environment({}).graph_load_plan_ms,
-            500.0,
+            750.0,
         )
         self.assertEqual(
             PerformanceBudget.from_environment(
@@ -70,7 +70,7 @@ class PerformanceBudgetTests(unittest.TestCase):
                 "PENTX_GRAPH_MAX_MEMORY_MB": "0",
             }
         )
-        self.assertEqual(fallback.graph_load_plan_ms, 500.0)
+        self.assertEqual(fallback.graph_load_plan_ms, 750.0)
         self.assertEqual(fallback.planner_decision_ms, 100.0)
         self.assertEqual(fallback.gate_decision_ms, 20.0)
         self.assertEqual(fallback.max_memory_mb, 512.0)

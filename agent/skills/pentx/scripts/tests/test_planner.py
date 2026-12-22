@@ -480,6 +480,117 @@ class FakeExecutor:
         )
 
 
+class PlannerDisambiguationTests(unittest.TestCase):
+    def registry(self):
+        return ActionRegistry(
+            [
+                ActionSpec(
+                    "exploit.validate",
+                    1,
+                    "EXPLOIT_SQLI",
+                    "validate SQL injection",
+                    requires_confirmed=True,
+                ),
+                ActionSpec("scan.safe", 2, "SCAN", "safe follow-up scan"),
+            ]
+        )
+
+    def test_graph_confidence_blocks_high_impact_and_marks_disambiguation(self):
+        finding = {
+            "key": "example.com:443:sqli:SQLi",
+            "status": "Confirmed",
+            "confidence": 0.95,
+        }
+        planner = Planner(self.registry())
+
+        low = planner.plan(
+            state(),
+            [finding],
+            graph_confidence={finding["key"]: {"confidence": 0.4}},
+        )
+
+        self.assertIsNotNone(low)
+        self.assertEqual(low.action_id, "scan.safe")
+        self.assertTrue(low.disambiguation)
+        self.assertTrue(low.disambiguation_needed)
+        self.assertEqual(low.disambiguation_reason, "confidence_below_minimum")
+        self.assertIn(
+            "disambiguation_required=confidence_below_minimum", low.rationale
+        )
+        rejected = [
+            item for item in low.alternatives if item.action_id == "exploit.validate"
+        ]
+        self.assertEqual(rejected[0].reason_rejected, "confidence_below_minimum")
+        payload = low.to_dict()
+        self.assertTrue(payload["disambiguation"])
+        self.assertTrue(payload["disambiguation_needed"])
+        self.assertEqual(
+            payload["disambiguation_reason"], "confidence_below_minimum"
+        )
+
+        high = planner.plan(
+            state(),
+            [finding],
+            graph_confidence={finding["key"]: {"confidence": 0.8}},
+        )
+        self.assertIsNotNone(high)
+        self.assertEqual(high.action_id, "exploit.validate")
+        self.assertFalse(high.disambiguation)
+        self.assertEqual(high.disambiguation_reason, "")
+        self.assertNotIn("disambiguation_required", high.rationale)
+
+    def test_invalid_graph_confidence_entry_fails_closed(self):
+        finding = {
+            "key": "example.com:443:sqli:SQLi",
+            "status": "Confirmed",
+            "confidence": 0.95,
+        }
+        plan = Planner(self.registry()).plan(
+            state(),
+            [finding],
+            graph_confidence={finding["key"]: {"confidence": "invalid"}},
+        )
+
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.action_id, "scan.safe")
+        self.assertTrue(plan.disambiguation)
+
+    def test_selected_evidence_action_is_not_disambiguation(self):
+        registry = ActionRegistry(
+            [
+                ActionSpec(
+                    "a.sql",
+                    1,
+                    "EXPLOIT_SQLI",
+                    "sql",
+                    requires_confirmed=True,
+                ),
+                ActionSpec(
+                    "b.rce",
+                    1,
+                    "EXPLOIT_RCE",
+                    "rce",
+                    requires_confirmed=True,
+                ),
+            ]
+        )
+        finding = {
+            "key": "example.com:443:rce:RCE",
+            "status": "Confirmed",
+            "confidence": 0.85,
+        }
+        plan = Planner(registry).plan(state(), [finding])
+
+        self.assertIsNotNone(plan)
+        self.assertEqual(plan.action_id, "a.sql")
+        rejected = [
+            item for item in plan.alternatives if item.action_id == "b.rce"
+        ]
+        self.assertEqual(rejected[0].reason_rejected, "confidence_below_minimum")
+        self.assertFalse(plan.disambiguation)
+        self.assertEqual(plan.disambiguation_reason, "")
+
+
 class PlannerMissionIntegrationTests(unittest.TestCase):
     def test_mission_trace_records_plans_and_alternatives(self):
         with tempfile.TemporaryDirectory() as tmp:

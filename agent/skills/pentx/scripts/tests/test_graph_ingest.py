@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import sys
 import tempfile
@@ -11,9 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from action_executor import ActionResult
 from action_registry import ActionRegistry
+from confidence import ConfidencePolicy
 from graph_events import (
     GRAPH_EVENTS_FILENAME,
     GraphIntegrityError,
+    GraphNotFoundError,
     GraphReadOnlyError,
 )
 from graph_ingest import (
@@ -243,7 +246,7 @@ class GraphIngestTest(unittest.TestCase):
 
         finding_node = graph.get_node(finding_id)
         self.assertEqual(finding_node.properties["status"], "Confirmed")
-        self.assertEqual(finding_node.confidence, 0.92)
+        self.assertEqual(finding_node.confidence, 0.697564)
         self.assertEqual(finding_node.trust, 0.8)
         self.assertEqual(
             finding_node.observed_at, "2026-12-20T10:00:00Z"
@@ -369,7 +372,7 @@ class GraphIngestTest(unittest.TestCase):
         self.assertEqual(
             {item.get("source") for item in shared.provenance}, {"s1", "s2"}
         )
-        self.assertEqual(shared.confidence, 0.92)
+        self.assertEqual(shared.confidence, 0.908532)
         self.assertEqual(len(ingestor.graph.nodes("Evidence")), 1)
         for target_id in (
             finding_node_id(first["key"]),
@@ -446,7 +449,7 @@ class GraphIngestTest(unittest.TestCase):
 
         self.assertEqual(node.properties["status"], "Confirmed")
         self.assertEqual(node.conflict_state, "conflict")
-        self.assertEqual(node.confidence, 0.9)
+        self.assertEqual(node.confidence, 0.547921)
         self.assertEqual(node.trust, 0.8)
         signals = [dict(signal) for signal in node.signals]
         self.assertIn(
@@ -487,7 +490,7 @@ class GraphIngestTest(unittest.TestCase):
         node = ingestor.graph.get_node(finding_id)
         self.assertEqual(node.properties["status"], "Confirmed")
         self.assertEqual(node.conflict_state, "conflict")
-        self.assertEqual(node.confidence, 0.9)
+        self.assertEqual(node.confidence, 0.555582)
         self.assertIn(finding_id, updated.updated_node_ids)
         self.assertGreater(updated.events_appended, 0)
         finding_signals = [
@@ -517,7 +520,7 @@ class GraphIngestTest(unittest.TestCase):
         )
         node = ingestor.graph.get_node(finding_id)
         self.assertEqual(node.properties["status"], "Suspected")
-        self.assertEqual(node.confidence, 0.2)
+        self.assertEqual(node.confidence, 0.1)
 
     def test_live_host_parser_collect_inputs_and_malformed_lines(self):
         phase1 = self.root / "phase1-recon"
@@ -709,6 +712,172 @@ class GraphIngestTest(unittest.TestCase):
         self.assertTrue(self.snapshot_path.exists())
 
 
+class GraphConfidenceAndInvalidationTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.events_path = self.root / "graph" / GRAPH_EVENTS_FILENAME
+        self.snapshot_path = self.root / "graph" / DEFAULT_SNAPSHOT_FILENAME
+
+    def make_loader(self, snapshot_path=None):
+        path = snapshot_path if snapshot_path is not None else self.snapshot_path
+        return GraphLoader(self.events_path, path, mission_id=MISSION)
+
+    def make_ingestor(self):
+        return GraphIngestor(self.make_loader(), clock=lambda: TS)
+
+    def replay(self, name):
+        path = self.root / "graph" / name
+        loader = GraphLoader(self.events_path, path, mission_id=MISSION)
+        return loader.load()
+
+    def test_fallback_confidence_signal_is_persisted_and_idempotent(self):
+        ingestor = self.make_ingestor()
+        finding = sparse_finding()
+        delta = ingestor.sync([finding], timestamp=TS)
+        node = ingestor.graph.get_node(finding_node_id(finding["key"]))
+
+        confidence_signals = [
+            dict(signal)
+            for signal in node.signals
+            if signal.get("type") == "confidence_signal"
+        ]
+        self.assertEqual(len(confidence_signals), 1)
+        self.assertAlmostEqual(confidence_signals[0]["confidence"], 0.2)
+        self.assertAlmostEqual(confidence_signals[0]["trust"], 0.5)
+        self.assertEqual(confidence_signals[0]["observed_at"], TS)
+        self.assertEqual(node.confidence, 0.1)
+        model = node.properties["confidence_model"]
+        self.assertEqual(model["policy_version"], "1.0")
+        self.assertEqual(model["signal_count"], 1)
+        self.assertEqual(model["invalid_signals"], 0)
+        self.assertFalse(model["stale"])
+        self.assertGreater(delta.events_appended, 0)
+
+        repeat = ingestor.sync([finding], timestamp=TS)
+        self.assertEqual(repeat.events_appended, 0)
+
+    def test_refresh_confidence_decays_marks_stale_and_policy_change_replays(
+        self,
+    ):
+        ingestor = self.make_ingestor()
+        finding = rich_finding()
+        ingestor.sync([finding], timestamp=TS)
+        finding_id = finding_node_id(finding["key"])
+        original = ingestor.graph.get_node(finding_id)
+
+        unchanged = ingestor.refresh_confidence(timestamp=TS)
+        self.assertEqual(unchanged["events_appended"], 0)
+
+        later = "2027-01-03T10:00:00Z"
+        refreshed = ingestor.refresh_confidence(timestamp=later)
+        self.assertGreater(refreshed["events_appended"], 0)
+        node = ingestor.graph.get_node(finding_id)
+        self.assertTrue(node.properties["confidence_model"]["stale"])
+        self.assertAlmostEqual(node.confidence, 0.368, places=6)
+        self.assertLess(node.confidence, original.confidence)
+        self.assertIn(finding_id, refreshed["stale_node_ids"])
+        self.assertIn(
+            finding_id, ingestor.stale_fact_ids(timestamp=later)["nodes"]
+        )
+
+        policy = ConfidencePolicy.from_value({"version": "2.0"})
+        changed = ingestor.record_policy_change(
+            "2.0",
+            reason="policy update",
+            timestamp=later,
+            policy=policy,
+        )
+        self.assertGreater(changed["events_appended"], 1)
+        self.assertEqual(ingestor.graph.policy_version, "2.0")
+        node = ingestor.graph.get_node(finding_id)
+        self.assertEqual(
+            node.properties["confidence_model"]["policy_version"], "2.0"
+        )
+        self.assertEqual(
+            ingestor.last_invalidation["kind"], "policy_changed"
+        )
+
+        stable = ingestor.refresh_confidence(timestamp=later, policy=policy)
+        self.assertEqual(stable["events_appended"], 0)
+        self.assertEqual(
+            self.replay("replay-policy.sqlite3").to_dict(),
+            ingestor.graph.to_dict(),
+        )
+
+    def test_invalidate_evidence_updates_dependents_and_replays(self):
+        ingestor = self.make_ingestor()
+        finding = rich_finding()
+        ingestor.sync([finding], timestamp=TS)
+        evidence_id = evidence_node_id(DIGEST)
+        finding_id = finding_node_id(finding["key"])
+        self.assertGreater(ingestor.graph.get_node(finding_id).confidence, 0.0)
+
+        result = ingestor.invalidate_evidence(
+            evidence_id, reason="forged artifact", timestamp=TS
+        )
+
+        self.assertEqual(result["target_id"], evidence_id)
+        self.assertEqual(result["evidence_id"], evidence_id)
+        self.assertIn(finding_id, result["updated_node_ids"])
+        self.assertEqual(
+            result["events_appended"],
+            1
+            + len(result["updated_node_ids"])
+            + len(result["updated_edge_ids"]),
+        )
+        with self.assertRaises(GraphNotFoundError):
+            ingestor.graph.get_node(evidence_id)
+        node = ingestor.graph.get_node(finding_id)
+        self.assertEqual(node.confidence, 0.0)
+        self.assertTrue(node.properties["confidence_model"]["stale"])
+        marked = [
+            dict(signal)
+            for signal in node.signals
+            if signal.get("type") == "confidence_signal"
+            and signal.get("invalidated") is True
+        ]
+        self.assertEqual(len(marked), 1)
+        self.assertEqual(marked[0]["invalidated_by"], evidence_id)
+        self.assertEqual(
+            ingestor.last_invalidation["kind"], "evidence_invalidated"
+        )
+        self.assertEqual(
+            self.replay("replay-invalidate.sqlite3").to_dict(),
+            ingestor.graph.to_dict(),
+        )
+
+    def test_supersede_and_generic_invalidation_are_journaled(self):
+        ingestor = self.make_ingestor()
+        ingestor.sync([rich_finding()], timestamp=TS)
+        ingestor.ingest_live_hosts(["replacement.test"], timestamp=TS)
+        host_id = host_node_id("example.com")
+        edge = ingestor.graph.edges()[0]
+
+        superseded = ingestor.supersede_fact(
+            host_id,
+            superseded_by=host_node_id("replacement.test"),
+            reason="replaced",
+            timestamp=TS,
+        )
+        self.assertEqual(superseded["target_id"], host_id)
+        self.assertEqual(superseded["target_type"], "node")
+        self.assertEqual(ingestor.last_invalidation["kind"], "fact_superseded")
+        with self.assertRaises(GraphNotFoundError):
+            ingestor.graph.get_node(host_id)
+
+        invalidated = ingestor.invalidate_edge(
+            edge.id, reason="stale link", timestamp=TS
+        )
+        self.assertEqual(invalidated["target_id"], edge.id)
+        self.assertEqual(invalidated["target_type"], "edge")
+        self.assertEqual(ingestor.last_invalidation["kind"], "edge_invalidated")
+        with self.assertRaises(GraphNotFoundError):
+            ingestor.graph.get_edge(edge.id)
+        self.assertGreater(ingestor.graph.graph_version, 0)
+
+
 class GraphMissionIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -726,12 +895,12 @@ class GraphMissionIntegrationTest(unittest.TestCase):
             mandate_key=FIXTURE_KEY,
         )
 
-    def controller(self, executor=None):
+    def controller(self, executor=None, goal="RECON"):
         executor = executor or GraphMissionExecutor()
         controller = MissionController(
             target="https://example.com",
             out_dir=self.out,
-            goal="RECON",
+            goal=goal,
             gate=self.gate(),
             planner=Planner(ActionRegistry()),
             executor=executor,
@@ -761,6 +930,19 @@ class GraphMissionIntegrationTest(unittest.TestCase):
         self.assertTrue(controller.graph_snapshot_path.exists())
         self.assertEqual(graph_meta["snapshot"]["status"], "written")
         self.assertGreaterEqual(graph_meta["snapshot"]["phase"], 3)
+        confidence_meta = graph_meta["confidence"]
+        self.assertEqual(confidence_meta["policy_version"], "1.0")
+        self.assertEqual(confidence_meta["policy_versions"], ["1.0"])
+        self.assertGreaterEqual(confidence_meta["node_count"], 1)
+        self.assertIn("stale_nodes", confidence_meta)
+        self.assertIn("stale_node_ids", confidence_meta)
+        self.assertIn("conflict_nodes", confidence_meta)
+        self.assertEqual(state.metadata["confidence_policy_version"], "1.0")
+        self.assertEqual(controller.graph_loader.graph.policy_version, "1.0")
+        self.assertEqual(
+            state.metadata["disambiguation"],
+            {"required": True, "reason": "confidence_below_minimum"},
+        )
 
         execution = json.loads(controller.execution_path.read_text())
         self.assertEqual(execution["graph"]["graph_version"],
@@ -782,6 +964,78 @@ class GraphMissionIntegrationTest(unittest.TestCase):
         self.assertIsNotNone(
             loader.graph.get_node(finding_node_id(rich_finding()["key"]))
         )
+
+    def test_mission_blocks_low_graph_confidence_exploit_and_marks_disambiguation(
+        self,
+    ):
+        controller = self.controller(goal="FOOTHOLD")
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        self.assertIn("vuln.assess", controller.executor.calls)
+        self.assertNotIn("exploit.validate", controller.executor.calls)
+        disambiguation = state.metadata["disambiguation"]
+        self.assertTrue(disambiguation["required"])
+        self.assertEqual(
+            disambiguation["reason"], "confidence_below_minimum"
+        )
+        graph = controller.graph_loader.graph
+        node = graph.get_node(finding_node_id(rich_finding()["key"]))
+        self.assertLess(node.confidence, 0.8)
+
+    def test_mission_invalidates_on_policy_scope_and_mandate_changes(self):
+        controller = self.controller()
+        state = controller.run()
+        gate = controller.gate
+        calls = []
+        gate.invalidate_policy = lambda reason: calls.append(("policy", reason))
+        gate.invalidate_scope = lambda reason: calls.append(("scope", reason))
+        gate.invalidate_mandate = lambda reason: calls.append(
+            ("mandate", reason)
+        )
+
+        controller.context._action_cache["seed"] = True
+        policy_ts = (
+            datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+        controller.graph_ingestor.record_policy_change(
+            "2.0", reason="external", timestamp=policy_ts
+        )
+        controller._sync_graph_invalidation(state)
+        invalidation = state.metadata["invalidation"]
+        self.assertEqual(invalidation["previous_policy_version"], "1.0")
+        self.assertEqual(invalidation["policy_version"], "2.0")
+        self.assertIn(("policy", "confidence_policy_changed"), calls)
+        self.assertEqual(controller.context._action_cache, {})
+
+        controller._sync_graph(
+            state, list(controller.executor.findings()), snapshot=False
+        )
+        self.assertEqual(controller.graph_loader.graph.policy_version, "1.0")
+        node = controller.graph_loader.graph.get_node(
+            finding_node_id(rich_finding()["key"])
+        )
+        self.assertEqual(
+            node.properties["confidence_model"]["policy_version"], "1.0"
+        )
+
+        controller.context._action_cache["seed"] = True
+        controller.scope = ["other.example.com"]
+        controller._sync_scope_invalidation(state)
+        self.assertEqual(state.metadata["invalidation"]["kind"], "scope_changed")
+        self.assertIn(("scope", "scope_changed"), calls)
+        self.assertEqual(controller.context._action_cache, {})
+
+        controller.context._action_cache["seed"] = True
+        state.mandate_nonce = f"{state.mandate_nonce}-changed"
+        controller._record_mandate_invalidation(state)
+        self.assertEqual(
+            state.metadata["invalidation"]["kind"], "mandate_changed"
+        )
+        self.assertIn(("mandate", "mandate_changed"), calls)
+        self.assertEqual(controller.context._action_cache, {})
 
     def test_corrupt_graph_halts_mission_before_executor_runs(self):
         executor = GraphMissionExecutor()

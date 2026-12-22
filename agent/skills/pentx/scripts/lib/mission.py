@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import sys
@@ -12,7 +13,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
 from action_executor import ActionExecutor, ActionResult
 from action_journal import (
@@ -24,6 +25,11 @@ from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from baseline_calibration import CalibrationResult
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
+from confidence import (
+    ConfidencePolicy,
+    confidence_map_from_graph,
+    stale_fact_ids,
+)
 from coverage_matrix import CoverageMatrix
 from graph_events import (
     GRAPH_EVENTS_FILENAME,
@@ -306,8 +312,10 @@ class MissionController:
         calibrator: Optional[Any] = None,
         compensation_controller: Optional[Any] = None,
         compensation_plans: Optional[Any] = None,
+        confidence_policy: Optional[Any] = None,
     ):
         self.target = str(target)
+        self.confidence_policy = ConfidencePolicy.from_value(confidence_policy)
         self.target_port = int(target_port) if target_port else None
         self.goal = str(goal or "RECON").upper()
         self.fresh = bool(fresh)
@@ -484,12 +492,217 @@ class MissionController:
         self._graph_last_snapshot_phase = 0
         self._graph_last_snapshot_version = -1
         self._graph_snapshot_written_at = ""
+        self._graph_gate_version = ""
+        self._graph_policy_version_seen = ""
+        self._graph_invalidation_initialized = False
+        self._last_mandate_fingerprint: Optional[str] = None
+        self._last_scope_fingerprint: Optional[str] = None
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
 
     @property
     def last_graph_delta(self) -> Optional[GraphDelta]:
         return self.graph_delta
+
+    def _graph_confidence_summary(
+        self,
+        graph: Any,
+        *,
+        now: Any = None,
+        policy: Any = None,
+    ) -> Dict[str, Any]:
+        active_policy = ConfidencePolicy.from_value(
+            policy if policy is not None else self.confidence_policy
+        )
+        stale = stale_fact_ids(graph, now=now, policy=active_policy)
+        stale_node_ids = sorted(str(item) for item in stale.get("nodes", ()))
+        stale_edge_ids = sorted(str(item) for item in stale.get("edges", ()))
+        conflict_nodes = 0
+        conflict_edges = 0
+        total_nodes = 0
+        total_edges = 0
+        versions = set()
+        confidences: List[float] = []
+        for node in graph.nodes():
+            total_nodes += 1
+            confidences.append(float(node.confidence))
+            if node.conflict_state == "conflict":
+                conflict_nodes += 1
+            props = node.properties if isinstance(node.properties, Mapping) else {}
+            model = props.get("confidence_model")
+            if isinstance(model, Mapping) and model.get("policy_version"):
+                versions.add(str(model.get("policy_version")))
+        for edge in graph.edges():
+            total_edges += 1
+            confidences.append(float(edge.confidence))
+            if edge.conflict_state == "conflict":
+                conflict_edges += 1
+            props = edge.properties if isinstance(edge.properties, Mapping) else {}
+            model = props.get("confidence_model")
+            if isinstance(model, Mapping) and model.get("policy_version"):
+                versions.add(str(model.get("policy_version")))
+        if getattr(graph, "policy_version", ""):
+            policy_version = str(graph.policy_version)
+        elif versions:
+            policy_version = sorted(versions)[-1]
+        else:
+            policy_version = str(active_policy.version)
+        return {
+            "policy_version": policy_version,
+            "policy_versions": sorted(versions),
+            "stale_nodes": len(stale_node_ids),
+            "stale_edges": len(stale_edge_ids),
+            "stale_node_ids": stale_node_ids,
+            "stale_edge_ids": stale_edge_ids,
+            "conflict_nodes": conflict_nodes,
+            "conflict_edges": conflict_edges,
+            "node_count": total_nodes,
+            "edge_count": total_edges,
+            "min_confidence": (
+                round(min(confidences), 6) if confidences else 0.0
+            ),
+            "max_confidence": (
+                round(max(confidences), 6) if confidences else 0.0
+            ),
+        }
+
+    @staticmethod
+    def _node_model(node: Any) -> Dict[str, Any]:
+        props = node.properties if isinstance(node.properties, Mapping) else {}
+        model = props.get("confidence_model")
+        return dict(model) if isinstance(model, Mapping) else {}
+
+    @staticmethod
+    def _edge_model(edge: Any) -> Dict[str, Any]:
+        props = edge.properties if isinstance(edge.properties, Mapping) else {}
+        model = props.get("confidence_model")
+        return dict(model) if isinstance(model, Mapping) else {}
+
+    def _graph_confidence_map(
+        self,
+        state: MissionState,
+        findings: Iterable[Dict[str, Any]],
+        *,
+        now: Any = None,
+        policy: Any = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        if self._graph_unavailable or self.graph_loader is None:
+            return {}
+        findings_list = list(findings or [])
+        mapping = confidence_map_from_graph(
+            self.graph_loader.graph,
+            findings_list,
+            now=now if now is not None else _utc_now(),
+            policy=policy if policy is not None else self.confidence_policy,
+        )
+        explicit_keys = {
+            str(item.get("key"))
+            for item in findings_list
+            if isinstance(item, Mapping)
+            and item.get("key")
+            and ("confidence" in item or "trust" in item)
+        }
+        if not explicit_keys:
+            return {}
+        return {
+            key: value
+            for key, value in mapping.items()
+            if key in explicit_keys
+        }
+
+    @staticmethod
+    def _planner_accepts(method: Any, name: str) -> bool:
+        try:
+            signature = inspect.signature(method)
+        except (TypeError, ValueError):
+            return False
+        if name in signature.parameters:
+            return True
+        return any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in signature.parameters.values()
+        )
+
+    def _sync_graph_invalidation(self, state: MissionState) -> None:
+        loader = self.graph_loader
+        if loader is None:
+            return
+        graph = loader.graph
+        version = str(int(graph.graph_version))
+        policy_version = str(
+            getattr(graph, "policy_version", "")
+            or self.confidence_policy.version
+        )
+        previous_version = self._graph_gate_version
+        previous_policy = self._graph_policy_version_seen
+        first = not self._graph_invalidation_initialized
+        graph_changed = not first and version != previous_version
+        policy_changed = not first and policy_version != previous_policy
+        if self.gate is not None:
+            try:
+                self.gate.graph_version = version
+                self.gate.asset_graph_version = version
+            except Exception:
+                pass
+            if graph_changed:
+                invalidate = getattr(self.gate, "invalidate_graph", None)
+                if callable(invalidate):
+                    invalidate("graph_version_changed")
+            if policy_changed:
+                invalidate = getattr(self.gate, "invalidate_policy", None)
+                if callable(invalidate):
+                    invalidate("confidence_policy_changed")
+        if graph_changed or policy_changed:
+            self.context.clear_authorization_cache()
+            metadata = self._update_graph_metadata(state)
+            invalidation = {
+                "kind": (
+                    "graph_version_changed"
+                    if graph_changed
+                    else "confidence_policy_changed"
+                ),
+                "previous_graph_version": previous_version,
+                "graph_version": version,
+                "previous_policy_version": previous_policy,
+                "policy_version": policy_version,
+                "at": _utc_now(),
+            }
+            metadata["last_invalidation"] = invalidation
+            state.metadata["invalidation"] = invalidation
+        self._graph_gate_version = version
+        self._graph_policy_version_seen = policy_version
+        self._graph_invalidation_initialized = True
+
+    def _sync_scope_invalidation(self, state: MissionState) -> None:
+        data = {
+            "scope_context": state.scope_context,
+            "scope": self.scope,
+            "excluded": self.excluded,
+            "ports": self.ports,
+        }
+        try:
+            fingerprint = json.dumps(
+                data, sort_keys=True, separators=(",", ":"), default=str
+            )
+        except Exception:
+            fingerprint = repr(data)
+        if (
+            self._last_scope_fingerprint is not None
+            and fingerprint != self._last_scope_fingerprint
+        ):
+            if self.gate is not None:
+                invalidate = getattr(self.gate, "invalidate_scope", None)
+                if callable(invalidate):
+                    invalidate("scope_changed")
+            self.context.clear_authorization_cache()
+            invalidation = {
+                "kind": "scope_changed",
+                "at": _utc_now(),
+            }
+            state.metadata["invalidation"] = invalidation
+            if state.metadata.get("graph") is not None:
+                self._graph_metadata(state)["last_invalidation"] = invalidation
+        self._last_scope_fingerprint = fingerprint
 
     def _graph_metadata(self, state: MissionState) -> Dict[str, Any]:
         metadata = state.metadata.get("graph")
@@ -547,6 +760,14 @@ class MissionController:
             snapshot_status = (
                 "written" if written else loader.snapshot_status
             )
+            graph_now = _utc_now()
+            confidence_summary = self._graph_confidence_summary(
+                graph, now=graph_now, policy=self.confidence_policy
+            )
+            policy_version = str(
+                getattr(graph, "policy_version", "")
+                or self.confidence_policy.version
+            )
             metadata.update(
                 {
                     "graph_version": int(graph.graph_version),
@@ -555,6 +776,9 @@ class MissionController:
                     "evidence_nodes": len(graph.nodes("Evidence")),
                     "finding_nodes": len(graph.nodes("Finding")),
                     "event_count": len(loader.events),
+                    "policy_version": policy_version,
+                    "confidence_policy_version": policy_version,
+                    "confidence": confidence_summary,
                     "snapshot": {
                         "path": str(snapshot_path),
                         "status": snapshot_status,
@@ -568,6 +792,12 @@ class MissionController:
                     },
                 }
             )
+            ingestor = self.graph_ingestor
+            if ingestor is not None and ingestor.last_invalidation:
+                metadata["last_invalidation"] = dict(
+                    ingestor.last_invalidation
+                )
+            state.metadata["confidence_policy_version"] = policy_version
         if status is not None:
             metadata["status"] = status
         elif not metadata.get("status"):
@@ -658,6 +888,7 @@ class MissionController:
             self._mark_graph_failure(state, exc, status="read_only")
             return None
         self.graph_ingestor = GraphIngestor(loader, actor="mission-graph")
+        self._sync_graph_invalidation(state)
         if loader.snapshot_fallback:
             self._record_graph_degraded(
                 state,
@@ -678,6 +909,40 @@ class MissionController:
         self._update_graph_metadata(state)
         return loader
 
+    def _reconcile_graph_policy(
+        self,
+        ingestor: GraphIngestor,
+        event_time: str,
+    ) -> None:
+        loader = self.graph_loader
+        if loader is None:
+            return
+        desired = str(self.confidence_policy.version)
+        current = str(getattr(loader.graph, "policy_version", "") or "")
+        if current == desired:
+            return
+        ingestor.record_policy_change(
+            desired,
+            reason="confidence_policy_changed",
+            timestamp=event_time,
+            policy=self.confidence_policy,
+            refresh=False,
+        )
+
+    @staticmethod
+    def _merge_confidence_delta(
+        delta: GraphDelta,
+        refresh: Mapping[str, Any],
+    ) -> None:
+        for node_id in refresh.get("changed_node_ids", ()) or ():
+            text = str(node_id)
+            if text not in delta.updated_node_ids:
+                delta.updated_node_ids.append(text)
+        for edge_id in refresh.get("changed_edge_ids", ()) or ():
+            text = str(edge_id)
+            if text not in delta.updated_edge_ids:
+                delta.updated_edge_ids.append(text)
+
     def _sync_graph(
         self,
         state: MissionState,
@@ -690,8 +955,10 @@ class MissionController:
         loader = self._ensure_graph(state)
         if loader is None or self.graph_ingestor is None:
             return False
+        self._sync_graph_invalidation(state)
         ingestor = self.graph_ingestor
         version_before = int(loader.graph.graph_version)
+        graph_now = _utc_now()
         previous_status = str(
             self._graph_metadata(state).get("status", "ok") or "ok"
         )
@@ -700,7 +967,15 @@ class MissionController:
                 findings=list(findings or []),
                 live_hosts=self._live_hosts(),
                 snapshot=False,
+                timestamp=graph_now,
             )
+            self._reconcile_graph_policy(ingestor, graph_now)
+            refresh = ingestor.refresh_confidence(
+                timestamp=graph_now,
+                policy=self.confidence_policy,
+            )
+            self._merge_confidence_delta(delta, refresh)
+            delta.ending_version = int(loader.graph.graph_version)
         except (GraphReadOnlyError, GraphIntegrityError) as exc:
             self._mark_graph_failure(state, exc, status="read_only")
             return False
@@ -743,7 +1018,7 @@ class MissionController:
             return False
         self.graph_delta = delta
         metadata = self._update_graph_metadata(state)
-        metadata["last_sync_at"] = _utc_now()
+        metadata["last_sync_at"] = graph_now
         metadata["last_delta"] = delta.summary()
         metadata["warnings"] = list(delta.warnings)
         metadata["missing_correlations"] = list(delta.missing_correlations)
@@ -753,6 +1028,8 @@ class MissionController:
         else:
             status = "ok"
         self._update_graph_metadata(state, status=status)
+        self._sync_graph_invalidation(state)
+        self._update_graph_metadata(state)
         if snapshot:
             self._snapshot_graph(state, phase=self._graph_current_phase(state))
         return True
@@ -1347,18 +1624,50 @@ class MissionController:
             + (f" ({reason})" if reason else "")
         )
 
+    def _record_mandate_invalidation(self, state: MissionState) -> None:
+        fingerprint = "|".join(
+            (
+                str(state.mandate_id or ""),
+                str(state.mandate_nonce or ""),
+                str(state.mandate_expires_at or ""),
+                str(state.mandate_status or ""),
+            )
+        )
+        if self._last_mandate_fingerprint is None:
+            self._last_mandate_fingerprint = fingerprint
+            return
+        if fingerprint == self._last_mandate_fingerprint:
+            return
+        if self.gate is not None:
+            invalidate = getattr(self.gate, "invalidate_mandate", None)
+            if callable(invalidate):
+                invalidate("mandate_changed")
+        clear = getattr(self.context, "clear_authorization_cache", None)
+        if callable(clear):
+            clear()
+        invalidation = {
+            "kind": "mandate_changed",
+            "at": _utc_now(),
+        }
+        state.metadata["invalidation"] = invalidation
+        if state.metadata.get("graph") is not None:
+            self._graph_metadata(state)["last_invalidation"] = invalidation
+        self._last_mandate_fingerprint = fingerprint
+
     def _sync_mandate_state(self, state: MissionState) -> None:
         if self.gate is None:
             state.mandate_id = ""
             state.mandate_nonce = ""
             state.mandate_expires_at = ""
             state.mandate_status = "disabled"
+            self._record_mandate_invalidation(state)
             return
         if getattr(self.gate, "gate_absent", False):
             state.mandate_id = ""
             state.mandate_nonce = ""
             state.mandate_expires_at = ""
             state.mandate_status = "absent"
+            self._record_mandate_invalidation(state)
             return
         mandate = getattr(self.gate, "mandate", None)
         if mandate is not None:
@@ -1371,6 +1680,7 @@ class MissionController:
         state.mandate_status = str(
             getattr(self.gate, "mandate_status", "awaiting_mandate")
         )
+        self._record_mandate_invalidation(state)
 
     def _ensure_mandate(self, state: MissionState) -> bool:
         if self.gate is None:
@@ -1519,6 +1829,7 @@ class MissionController:
         self.profile = profile
         self._propose_mandate_amendments(state, findings)
         self._sync_coverage(state)
+        self._sync_scope_invalidation(state)
         if not self._graph_unavailable:
             self._sync_graph(state, findings)
         self._save_state(state)
@@ -2247,7 +2558,23 @@ class MissionController:
                     except Exception:
                         detection_status = {"score": 1.0}
             plan = None
+            confidence_now = _utc_now()
+            graph_confidence = self._graph_confidence_map(
+                state,
+                findings,
+                now=confidence_now,
+                policy=self.confidence_policy,
+            )
             if hasattr(self.planner, "plan"):
+                plan_kwargs: Dict[str, Any] = {}
+                planner_values = (
+                    ("graph_confidence", graph_confidence),
+                    ("now", confidence_now),
+                    ("confidence_policy", self.confidence_policy),
+                )
+                for name, value in planner_values:
+                    if self._planner_accepts(self.planner.plan, name):
+                        plan_kwargs[name] = value
                 plan = self.planner.plan(
                     state,
                     findings,
@@ -2255,14 +2582,47 @@ class MissionController:
                     self.coverage,
                     budget=budget_status,
                     detection_score=detection_status,
+                    **plan_kwargs,
                 )
                 spec = plan.action if plan is not None else None
+                if plan is not None:
+                    state.metadata["disambiguation"] = {
+                        "required": bool(
+                            getattr(
+                                plan,
+                                "disambiguation",
+                                getattr(plan, "disambiguation_needed", False),
+                            )
+                        ),
+                        "reason": str(
+                            getattr(plan, "disambiguation_reason", "") or ""
+                        ),
+                    }
+                elif spec is None:
+                    state.metadata["disambiguation"] = {
+                        "required": bool(graph_confidence),
+                        "reason": (
+                            "confidence_below_minimum"
+                            if graph_confidence
+                            else "no_feasible_action"
+                        ),
+                    }
             else:
+                action_kwargs: Dict[str, Any] = {}
+                planner_values = (
+                    ("graph_confidence", graph_confidence),
+                    ("now", confidence_now),
+                    ("confidence_policy", self.confidence_policy),
+                )
+                for name, value in planner_values:
+                    if self._planner_accepts(self.planner.next_action, name):
+                        action_kwargs[name] = value
                 spec = self.planner.next_action(
                     state,
                     findings,
                     self.profile,
                     self.coverage,
+                    **action_kwargs,
                 )
             if spec is None:
                 state.status = "done"

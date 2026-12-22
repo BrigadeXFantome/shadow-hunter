@@ -3,13 +3,16 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
-Dernière mise à jour : 2026-12-21.
+Dernière mise à jour : 2026-12-22.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
-inclus dans la promotion S3. Sprints 4a, 4b et 5 : `todo`, non démarrés ; aucune
-tâche n'est `in-progress`. Prochaine étape : cadrage/ouverture de S4a. Seule la
-porte S5 promeut vers `main` avec le tag `pentx-autonomy-s5`.
+inclus dans la promotion S3. Sprint 4a `in-progress` : S4a-1 à S4a-3 `done` et
+fusionnés dans `feat/pentx-autonomy` (PR #44 et #45), S4a-4 `review` sur
+`feat/s4a-4-confidence-invalidation`, S4a-5 `todo`. Sprints 4b et 5 : `todo`,
+non démarrés ; aucune tâche n'est `in-progress`. Prochaine étape : revue/merge
+de S4a-4 puis finalisation de S4a-5. Seule la porte S5 promeut vers `main` avec
+le tag `pentx-autonomy-s5`.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -103,18 +106,19 @@ le tag `pentx-autonomy-s3`.
 
 ## Sprint 4a — AssetGraph
 
-**Statut : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S0–S3.
-Branche prévue : `feat/s4a-asset-graph-core` depuis `feat/pentx-autonomy`. Pas de
-porte `main` : livraison dans le programme comme prérequis de S4b/S5. Critères
-d'acceptation :
+**Statut : `in-progress` ; aucune tâche `in-progress`.** Dépend de S0–S3.
+S4a-1 à S4a-3 fusionnés dans `feat/pentx-autonomy` via
+`feat/s4a-asset-graph-core` (PR #44 et #45) ; S4a-4 en `review` sur
+`feat/s4a-4-confidence-invalidation` ; S4a-5 `todo`. Pas de porte `main` :
+livraison dans le programme comme prérequis de S4b/S5. Critères d'acceptation :
 [`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S4a-1 | Modèle de graphe | ADR-0005 | todo |
-| S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | todo |
-| S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | todo |
-| S4a-4 | Confiance et invalidation | ADR-0007 | todo |
+| S4a-1 | Modèle de graphe | ADR-0005 | done |
+| S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | done |
+| S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | done |
+| S4a-4 | Confiance et invalidation | ADR-0007 | review |
 | S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | todo |
 
 ## Sprint 4b — Coût dynamique et planner

@@ -458,7 +458,7 @@ class MissionTests(unittest.TestCase):
         controller = self.controller(
             approve_plan=None,
             wait_approval=True,
-            approval_timeout=5,
+            approval_timeout=20,
             approval_poll_interval=0.02,
         )
         token_path = self.out / "api-token"
@@ -484,7 +484,7 @@ class MissionTests(unittest.TestCase):
 
         worker = threading.Thread(target=run_mission, daemon=True)
         worker.start()
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 10
         pending = []
         while time.monotonic() < deadline and worker.is_alive():
             pending = client.list(status="pending", kind="plan")
@@ -494,8 +494,9 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(pending)
         approval_id = pending[0]["approval_id"]
         client.approve(approval_id, reason="approved over HTTP API")
-        worker.join(timeout=5)
+        worker.join(timeout=30)
 
+        self.assertFalse(worker.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].status, "done")

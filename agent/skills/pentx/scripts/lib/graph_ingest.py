@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
+import confidence
 import findings_schema
 from asset_graph import (
     EDGE_DIMENSION_BY_TYPE,
@@ -49,7 +50,7 @@ DEFAULT_ACTOR = "graph-ingest"
 LIVE_SOURCE = "recon.live"
 LIVE_CONFIDENCE = 0.7
 LIVE_TRUST = 0.6
-DEFAULT_TRUST = 0.5
+DEFAULT_TRUST = confidence.DEFAULT_TRUST
 DEFAULT_SOURCE = "findings"
 DELTA_SUMMARY_LIMIT = 100
 MAX_PROPERTY_STRING = 512
@@ -1313,10 +1314,11 @@ class _DraftBuilder:
 
 
 def _meta_from_finding(item: _NormalizedFinding) -> _FactMeta:
+    artifact = f"sha256:{item.evidence_digest}"
     provenance_item: Dict[str, Any] = {
         "source": item.source,
         "finding_key": item.finding_key,
-        "artifact": f"sha256:{item.evidence_digest}",
+        "artifact": artifact,
     }
     if item.source_action:
         provenance_item["action"] = item.source_action
@@ -1329,13 +1331,20 @@ def _meta_from_finding(item: _NormalizedFinding) -> _FactMeta:
         "source": item.source,
         "finding_key": item.finding_key,
     }
+    confidence_signal = confidence.build_confidence_signal(
+        item.source,
+        item.confidence,
+        item.trust,
+        item.observed_at,
+        artifact=artifact,
+    )
     return _FactMeta(
         confidence=item.confidence,
         trust=item.trust,
         source=item.source,
         observed_at=item.observed_at,
         provenance=(provenance_item,),
-        signals=(derived_signal,),
+        signals=(derived_signal, confidence_signal),
     )
 
 
@@ -1343,14 +1352,138 @@ def _meta_from_live(target: _LiveTarget, observed_at: str) -> _FactMeta:
     provenance_item: Dict[str, Any] = {"source": LIVE_SOURCE}
     if observed_at:
         provenance_item["observed_at"] = observed_at
+    confidence_signal = confidence.build_confidence_signal(
+        LIVE_SOURCE,
+        LIVE_CONFIDENCE,
+        LIVE_TRUST,
+        observed_at,
+    )
     return _FactMeta(
         confidence=LIVE_CONFIDENCE,
         trust=LIVE_TRUST,
         source=LIVE_SOURCE,
         observed_at=observed_at,
         provenance=(provenance_item,),
-        signals=({"type": "live_host", "source": LIVE_SOURCE},),
+        signals=({"type": "live_host", "source": LIVE_SOURCE}, confidence_signal),
     )
+
+
+def _meta_confidence_signal(meta: _FactMeta) -> Dict[str, Any]:
+    for signal in meta.signals:
+        if isinstance(signal, Mapping) and signal.get("type") == "confidence_signal":
+            return copy.deepcopy(dict(signal))
+    return {}
+
+
+def _artifact_from_provenance(provenance: Iterable[Any]) -> str:
+    for item in provenance or ():
+        if not isinstance(item, Mapping):
+            continue
+        for key in ("artifact", "artifact_sha256", "sha256", "digest"):
+            value = item.get(key)
+            if value:
+                return str(value)
+    return ""
+
+
+_CONFIDENCE_MODEL_KEYS = (
+    "policy_version",
+    "fact_type",
+    "confidence",
+    "raw_confidence",
+    "combined_confidence",
+    "conflict_state",
+    "conflict_penalty",
+    "stale",
+    "signal_count",
+    "invalid_signals",
+    "truncated",
+)
+
+
+def _confidence_model_changed(existing_model: Any, model: Mapping[str, Any]) -> bool:
+    if not isinstance(existing_model, Mapping):
+        return True
+    for key in _CONFIDENCE_MODEL_KEYS:
+        old = existing_model.get(key)
+        new = model.get(key)
+        if key in ("confidence", "raw_confidence", "combined_confidence"):
+            try:
+                old_number = float(old) if old is not None else None
+                new_number = float(new) if new is not None else None
+                if (
+                    old_number is not None
+                    and new_number is not None
+                    and abs(old_number - new_number) <= 1e-4
+                ):
+                    continue
+            except (TypeError, ValueError):
+                pass
+        if old != new:
+            return True
+    return False
+
+
+def _confidence_result_for_entity(
+    *,
+    signals: Iterable[Any],
+    fact_type: str,
+    source: str,
+    confidence_value: float,
+    trust: float,
+    observed_at: str,
+    provenance: Iterable[Any],
+    event_time: str,
+    conflict_state: str,
+    policy: Any = None,
+    allow_fallback: bool = True,
+) -> Tuple[confidence.ConfidenceResult, List[Any]]:
+    raw_signals = copy.deepcopy(list(signals or ()))
+    has_confidence_signal = any(
+        isinstance(signal, Mapping)
+        and signal.get("type") == "confidence_signal"
+        for signal in raw_signals
+    )
+    if allow_fallback and not has_confidence_signal:
+        artifact = _artifact_from_provenance(provenance)
+        raw_signals.append(
+            confidence.build_confidence_signal(
+                source,
+                confidence_value,
+                trust,
+                observed_at or event_time,
+                artifact=artifact,
+            )
+        )
+    inputs = confidence.extract_confidence_signals(raw_signals)
+    result = confidence.compute_confidence(
+        inputs,
+        fact_type=fact_type,
+        now=event_time,
+        conflict_state=conflict_state,
+        policy=policy,
+    )
+    return result, raw_signals
+
+
+def _primary_confidence_fields(
+    result: confidence.ConfidenceResult,
+    *,
+    default_source: str,
+    default_trust: float,
+) -> Tuple[str, float]:
+    if not result.contributions:
+        return default_source, default_trust
+    primary = max(
+        result.contributions,
+        key=lambda item: (
+            item.effective_confidence,
+            item.confidence,
+            item.source,
+            item.artifact,
+        ),
+    )
+    return primary.source or default_source, primary.trust
 
 
 def _ensure_host(builder: _DraftBuilder, meta: _FactMeta, host: str) -> str:
@@ -1547,6 +1680,7 @@ def _build_finding_contribution(
         "category": item.category,
         "source": item.source,
     }
+    confidence_signal = _meta_confidence_signal(meta)
     builder.add_node(
         node_id=item.finding_id,
         node_type="Finding",
@@ -1556,7 +1690,7 @@ def _build_finding_contribution(
         observed_at=item.observed_at,
         properties=finding_props,
         provenance=(finding_prov,),
-        signals=(finding_signal,),
+        signals=(finding_signal, confidence_signal),
     )
     _add_fact_edge(
         builder,
@@ -1596,7 +1730,7 @@ def _build_finding_contribution(
         observed_at=item.observed_at,
         properties=evidence_props,
         provenance=(evidence_prov,),
-        signals=(evidence_signal,),
+        signals=(evidence_signal, confidence_signal),
     )
     builder.add_evidence_target(evidence_id, item.finding_id)
     builder.add_evidence_target(evidence_id, primary_id)
@@ -1618,7 +1752,7 @@ def _build_finding_contribution(
             observed_at=item.observed_at,
             properties={"name": identity},
             provenance=(finding_prov,),
-            signals=(dict(meta.signals[0]),),
+            signals=copy.deepcopy(list(meta.signals)),
         )
         _add_fact_edge(
             builder,
@@ -1645,7 +1779,7 @@ def _build_finding_contribution(
             observed_at=item.observed_at,
             properties={"name": data_term},
             provenance=(finding_prov,),
-            signals=(dict(meta.signals[0]),),
+            signals=copy.deepcopy(list(meta.signals)),
         )
         _add_fact_edge(
             builder,
@@ -1685,7 +1819,7 @@ def _build_finding_contribution(
             observed_at=item.observed_at,
             properties={"name": asset},
             provenance=(finding_prov,),
-            signals=(dict(meta.signals[0]),),
+            signals=copy.deepcopy(list(meta.signals)),
         )
         _add_fact_edge(
             builder,
@@ -1833,6 +1967,7 @@ class GraphIngestor:
         self.actor = _safe_text(actor, 128) or DEFAULT_ACTOR
         self.clock = clock or utc_now
         self.last_delta: Optional[GraphDelta] = None
+        self.last_invalidation: Optional[Dict[str, Any]] = None
 
     @property
     def mission_id(self) -> str:
@@ -2045,6 +2180,495 @@ class GraphIngestor:
         self.last_delta = delta
         return delta
 
+    def _ensure_writable_graph(self) -> Any:
+        graph = self.ensure_loaded()
+        if graph.read_only:
+            reason = graph.read_only_reason or "graph is read-only"
+            if "Integrity-Error" not in reason:
+                reason = f"Integrity-Error: {reason}"
+            raise GraphReadOnlyError(reason)
+        return graph
+
+    def _append_raw_event(
+        self,
+        event_type: str,
+        payload: Mapping[str, Any],
+        event_time: str,
+        *,
+        prefix: str,
+    ) -> int:
+        validate_json_value(payload)
+        ensure_no_secrets(payload)
+        next_version = int(self.graph.graph_version) + 1
+        event_id = f"{prefix}:{next_version}:{event_type}"
+        self.loader.append_event(
+            event_type,
+            dict(payload),
+            actor=self.actor,
+            event_id=event_id,
+            timestamp=event_time,
+        )
+        return int(self.graph.graph_version)
+
+    def _confidence_update_for_entity(
+        self,
+        entity: Any,
+        *,
+        is_edge: bool,
+        event_time: str,
+        policy: Any = None,
+        signals: Optional[Sequence[Any]] = None,
+        allow_fallback: bool = True,
+    ) -> Tuple[Optional[Dict[str, Any]], confidence.ConfidenceResult, List[Any]]:
+        existing_signals = thaw_json(entity.signals)
+        if not isinstance(existing_signals, list):
+            existing_signals = []
+        if signals is None:
+            base_signals = existing_signals
+        else:
+            base_signals = list(signals)
+        existing_props = thaw_json(entity.properties)
+        if not isinstance(existing_props, dict):
+            existing_props = {}
+        merged_observed = entity.observed_at or event_time
+        result, merged_signals = _confidence_result_for_entity(
+            signals=base_signals,
+            fact_type=entity.type,
+            source=entity.source,
+            confidence_value=entity.confidence,
+            trust=entity.trust,
+            observed_at=merged_observed,
+            provenance=thaw_json(entity.provenance),
+            event_time=event_time,
+            conflict_state=entity.conflict_state,
+            policy=policy,
+            allow_fallback=allow_fallback,
+        )
+        signals_changed = merged_signals != existing_signals
+        source, trust = _primary_confidence_fields(
+            result,
+            default_source=entity.source or DEFAULT_SOURCE,
+            default_trust=entity.trust,
+        )
+        new_confidence = round(result.confidence, 6)
+        model = result.to_dict()
+        changed = (
+            abs(new_confidence - float(entity.confidence)) > 1e-4
+            or source != entity.source
+            or trust != round(float(entity.trust), 6)
+            or signals_changed
+            or _confidence_model_changed(
+                existing_props.get("confidence_model"), model
+            )
+        )
+        if not changed:
+            return None, result, merged_signals
+        payload: Dict[str, Any] = {
+            "edge_id" if is_edge else "node_id": entity.id,
+            "confidence": new_confidence,
+            "source": source,
+            "trust": trust,
+            "observed_at": merged_observed,
+            "conflict_state": entity.conflict_state,
+            "properties": {"confidence_model": model},
+        }
+        if signals_changed:
+            payload["signals"] = copy.deepcopy(merged_signals)
+        package = {
+            "kind": "updated_edge" if is_edge else "updated_node",
+            "event_type": "confidence_updated",
+            "payload": payload,
+            "id": entity.id,
+        }
+        return package, result, merged_signals
+
+    def _collect_confidence_updates(
+        self,
+        *,
+        event_time: str,
+        policy: Any = None,
+        allow_fallback: bool = True,
+        node_filter: Optional[Callable[[Any], bool]] = None,
+        edge_filter: Optional[Callable[[Any], bool]] = None,
+        signals_for: Optional[Callable[[Any], Sequence[Any]]] = None,
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        packages: List[Dict[str, Any]] = []
+        stale_nodes: List[str] = []
+        stale_edges: List[str] = []
+        for node in self.graph.nodes():
+            if node_filter is not None and not node_filter(node):
+                continue
+            node_signals = signals_for(node) if signals_for is not None else None
+            package, result, _ = self._confidence_update_for_entity(
+                node,
+                is_edge=False,
+                event_time=event_time,
+                policy=policy,
+                signals=node_signals,
+                allow_fallback=allow_fallback,
+            )
+            if result.stale:
+                stale_nodes.append(str(node.id))
+            if package is not None:
+                packages.append(package)
+        for edge in self.graph.edges():
+            if edge_filter is not None and not edge_filter(edge):
+                continue
+            edge_signals = signals_for(edge) if signals_for is not None else None
+            package, result, _ = self._confidence_update_for_entity(
+                edge,
+                is_edge=True,
+                event_time=event_time,
+                policy=policy,
+                signals=edge_signals,
+                allow_fallback=allow_fallback,
+            )
+            if result.stale:
+                stale_edges.append(str(edge.id))
+            if package is not None:
+                packages.append(package)
+        packages.sort(key=lambda item: (item["event_type"], item["id"]))
+        summary = {
+            "stale_node_ids": sorted(set(stale_nodes)),
+            "stale_edge_ids": sorted(set(stale_edges)),
+        }
+        return packages, summary
+
+    def refresh_confidence(
+        self,
+        *,
+        timestamp: Optional[str] = None,
+        policy: Any = None,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        active_policy = confidence.ConfidencePolicy.from_value(policy)
+        packages, summary = self._collect_confidence_updates(
+            event_time=event_time,
+            policy=active_policy,
+            allow_fallback=True,
+        )
+        self._preflight(packages, event_time, graph)
+        changed_nodes: List[str] = []
+        changed_edges: List[str] = []
+        for package in packages:
+            self._append_raw_event(
+                package["event_type"],
+                package["payload"],
+                event_time,
+                prefix="confidence",
+            )
+            if package["kind"] == "updated_edge":
+                changed_edges.append(str(package["id"]))
+            else:
+                changed_nodes.append(str(package["id"]))
+        return {
+            "events_appended": len(packages),
+            "changed_node_ids": changed_nodes,
+            "changed_edge_ids": changed_edges,
+            "stale_node_ids": summary["stale_node_ids"],
+            "stale_edge_ids": summary["stale_edge_ids"],
+            "policy_version": active_policy.version,
+            "timestamp": event_time,
+        }
+
+    def record_policy_change(
+        self,
+        policy_version: str,
+        *,
+        reason: str = "policy_changed",
+        timestamp: Optional[str] = None,
+        policy: Any = None,
+        refresh: bool = True,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        version = require_text(
+            policy_version,
+            "policy_version",
+            max_length=MAX_SOURCE_LENGTH,
+        )
+        safe_reason = _safe_text(reason or "policy_changed", 512) or "policy_changed"
+        payload: Dict[str, Any] = {
+            "policy_version": version,
+            "reason": safe_reason,
+        }
+        self._append_raw_event(
+            "policy_changed", payload, event_time, prefix="policy"
+        )
+        self.last_invalidation = {
+            "kind": "policy_changed",
+            "policy_version": version,
+            "reason": safe_reason,
+            "timestamp": event_time,
+        }
+        result: Dict[str, Any] = {
+            "policy_version": version,
+            "timestamp": event_time,
+            "events_appended": 1,
+        }
+        if refresh:
+            active_policy = confidence.ConfidencePolicy.from_value(policy)
+            if active_policy.version != version:
+                policy_data = active_policy.to_dict()
+                policy_data["version"] = version
+                active_policy = confidence.ConfidencePolicy.from_value(
+                    policy_data
+                )
+            refreshed = self.refresh_confidence(
+                timestamp=event_time, policy=active_policy
+            )
+            result.update(refreshed)
+            result["events_appended"] = int(result["events_appended"]) + 1
+            result["policy_version"] = version
+        return result
+
+    def supersede_fact(
+        self,
+        target_id: Optional[str] = None,
+        *,
+        node_id: Optional[str] = None,
+        edge_id: Optional[str] = None,
+        superseded_by: str = "",
+        reason: str = "superseded",
+        timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        target_type = ""
+        resolved_id = node_id or edge_id or target_id
+        if node_id is not None:
+            target_type = "node"
+        elif edge_id is not None:
+            target_type = "edge"
+        elif resolved_id is not None:
+            try:
+                graph.get_node(resolved_id)
+                target_type = "node"
+            except GraphNotFoundError:
+                try:
+                    graph.get_edge(resolved_id)
+                    target_type = "edge"
+                except GraphNotFoundError as exc:
+                    raise GraphNotFoundError("fact not found") from exc
+        if not resolved_id:
+            raise GraphValidationError("target fact id is required")
+        if target_type == "node":
+            graph.get_node(resolved_id)
+            payload: Dict[str, Any] = {"node_id": resolved_id}
+        else:
+            graph.get_edge(resolved_id)
+            payload = {"edge_id": resolved_id}
+        safe_reason = _safe_text(reason or "superseded", 512) or "superseded"
+        payload["reason"] = safe_reason
+        if superseded_by:
+            payload["superseded_by"] = require_text(
+                superseded_by,
+                "superseded_by",
+                max_length=MAX_ID_LENGTH,
+            )
+        self._append_raw_event(
+            "fact_superseded", payload, event_time, prefix="supersede"
+        )
+        self.last_invalidation = {
+            "kind": "fact_superseded",
+            "target_id": resolved_id,
+            "target_type": target_type,
+            "superseded_by": superseded_by or "",
+            "reason": safe_reason,
+            "timestamp": event_time,
+        }
+        return {
+            "events_appended": 1,
+            "target_id": resolved_id,
+            "target_type": target_type,
+            "superseded_by": superseded_by or "",
+            "timestamp": event_time,
+        }
+
+    def invalidate_node(
+        self,
+        node_id: str,
+        *,
+        reason: str = "invalidated",
+        timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        target = require_text(node_id, "node_id", max_length=MAX_ID_LENGTH)
+        graph.get_node(target)
+        safe_reason = _safe_text(reason or "invalidated", 512) or "invalidated"
+        payload = {"node_id": target, "reason": safe_reason}
+        self._append_raw_event(
+            "node_invalidated", payload, event_time, prefix="invalidate"
+        )
+        self.last_invalidation = {
+            "kind": "node_invalidated",
+            "target_id": target,
+            "target_type": "node",
+            "reason": safe_reason,
+            "timestamp": event_time,
+        }
+        return {
+            "events_appended": 1,
+            "target_id": target,
+            "target_type": "node",
+            "timestamp": event_time,
+        }
+
+    def invalidate_edge(
+        self,
+        edge_id: str,
+        *,
+        reason: str = "invalidated",
+        timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        target = require_text(edge_id, "edge_id", max_length=MAX_ID_LENGTH)
+        graph.get_edge(target)
+        safe_reason = _safe_text(reason or "invalidated", 512) or "invalidated"
+        payload = {"edge_id": target, "reason": safe_reason}
+        self._append_raw_event(
+            "edge_invalidated", payload, event_time, prefix="invalidate"
+        )
+        self.last_invalidation = {
+            "kind": "edge_invalidated",
+            "target_id": target,
+            "target_type": "edge",
+            "reason": safe_reason,
+            "timestamp": event_time,
+        }
+        return {
+            "events_appended": 1,
+            "target_id": target,
+            "target_type": "edge",
+            "timestamp": event_time,
+        }
+
+    def invalidate_evidence(
+        self,
+        evidence_id: str,
+        *,
+        reason: str = "evidence_invalidated",
+        timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        graph = self._ensure_writable_graph()
+        event_time = self._sync_clock(timestamp)
+        target = require_text(
+            evidence_id, "evidence_id", max_length=MAX_ID_LENGTH
+        )
+        evidence = graph.get_node(target)
+        if evidence.type != "Evidence":
+            raise GraphValidationError("target node is not an Evidence node")
+        evidence_props = thaw_json(evidence.properties)
+        digest = ""
+        if isinstance(evidence_props, Mapping):
+            digest = str(
+                evidence_props.get("sha256")
+                or evidence_props.get("digest")
+                or ""
+            ).strip()
+        tokens = {target}
+        if digest:
+            tokens.update({digest, f"sha256:{digest}"})
+        safe_reason = (
+            _safe_text(reason or "evidence_invalidated", 512)
+            or "evidence_invalidated"
+        )
+        payload = {"node_id": target, "reason": safe_reason}
+        self._append_raw_event(
+            "node_invalidated", payload, event_time, prefix="invalidate"
+        )
+
+        def artifact_matches(entity: Any) -> bool:
+            if target in getattr(entity, "evidence_ids", ()):
+                return True
+            for signal in thaw_json(entity.signals) or []:
+                if not isinstance(signal, Mapping):
+                    continue
+                if signal.get("type") != "confidence_signal":
+                    continue
+                artifact = str(signal.get("artifact") or "").strip()
+                if artifact and artifact in tokens:
+                    return True
+            return False
+
+        def filtered_signals(entity: Any) -> List[Any]:
+            raw_signals = thaw_json(entity.signals)
+            if not isinstance(raw_signals, list):
+                return []
+            updated: List[Any] = []
+            for signal in raw_signals:
+                if not isinstance(signal, Mapping):
+                    updated.append(copy.deepcopy(signal))
+                    continue
+                signal_copy = copy.deepcopy(dict(signal))
+                if signal_copy.get("type") == "confidence_signal":
+                    artifact = str(signal_copy.get("artifact") or "").strip()
+                    if artifact and artifact in tokens:
+                        signal_copy["invalidated"] = True
+                        signal_copy["invalidated_by"] = target
+                updated.append(signal_copy)
+            return updated
+
+        packages, _ = self._collect_confidence_updates(
+            event_time=event_time,
+            allow_fallback=False,
+            node_filter=lambda item: item.id != target and artifact_matches(item),
+            edge_filter=artifact_matches,
+            signals_for=filtered_signals,
+        )
+        self._preflight(packages, event_time, graph)
+        updated_nodes: List[str] = []
+        updated_edges: List[str] = []
+        for package in packages:
+            self._append_raw_event(
+                package["event_type"],
+                package["payload"],
+                event_time,
+                prefix="confidence",
+            )
+            if package["kind"] == "updated_edge":
+                updated_edges.append(str(package["id"]))
+            else:
+                updated_nodes.append(str(package["id"]))
+        self.last_invalidation = {
+            "kind": "evidence_invalidated",
+            "target_id": target,
+            "target_type": "node",
+            "evidence_id": target,
+            "reason": safe_reason,
+            "timestamp": event_time,
+            "updated_node_ids": updated_nodes,
+            "updated_edge_ids": updated_edges,
+        }
+        return {
+            "events_appended": 1 + len(packages),
+            "target_id": target,
+            "target_type": "node",
+            "evidence_id": target,
+            "updated_node_ids": updated_nodes,
+            "updated_edge_ids": updated_edges,
+            "timestamp": event_time,
+        }
+
+    def confidence_map(self) -> Dict[str, Dict[str, Any]]:
+        self.ensure_loaded()
+        return confidence.confidence_map_from_graph(self.graph)
+
+    def stale_fact_ids(
+        self,
+        *,
+        timestamp: Optional[str] = None,
+        policy: Any = None,
+    ) -> Dict[str, List[str]]:
+        self.ensure_loaded()
+        now = timestamp if timestamp not in (None, "") else self.clock()
+        return confidence.stale_fact_ids(
+            self.graph, now=now, policy=policy
+        )
+
     def _merge_node_draft(
         self,
         draft: _NodeDraft,
@@ -2052,18 +2676,36 @@ class GraphIngestor:
         event_time: str,
     ) -> Optional[Dict[str, Any]]:
         if existing is None:
+            result, effective_signals = _confidence_result_for_entity(
+                signals=draft.signals,
+                fact_type=draft.type,
+                source=draft.source,
+                confidence_value=draft.confidence,
+                trust=draft.trust,
+                observed_at=draft.observed_at or event_time,
+                provenance=draft.provenance,
+                event_time=event_time,
+                conflict_state=draft.conflict_state,
+            )
+            source, trust = _primary_confidence_fields(
+                result,
+                default_source=draft.source,
+                default_trust=draft.trust,
+            )
+            properties = copy.deepcopy(draft.properties)
+            properties["confidence_model"] = result.to_dict()
             return {
                 "id": draft.id,
                 "type": draft.type,
-                "confidence": draft.confidence,
-                "source": draft.source,
+                "confidence": round(result.confidence, 6),
+                "source": source,
                 "labels": list(draft.labels),
-                "properties": copy.deepcopy(draft.properties),
+                "properties": properties,
                 "created_at": event_time,
                 "observed_at": draft.observed_at or event_time,
-                "trust": draft.trust,
+                "trust": trust,
                 "provenance": copy.deepcopy(draft.provenance),
-                "signals": copy.deepcopy(draft.signals),
+                "signals": effective_signals,
                 "conflict_state": draft.conflict_state,
             }
         if existing.type != draft.type:
@@ -2098,12 +2740,6 @@ class GraphIngestor:
             merged_conflict = "resolved"
         else:
             merged_conflict = "none"
-        merged_confidence = max(existing.confidence, draft.confidence)
-        if draft.confidence > existing.confidence:
-            merged_source = draft.source
-        else:
-            merged_source = existing.source
-        merged_trust = max(existing.trust, draft.trust)
         merged_labels = sorted(set(existing.labels) | set(draft.labels))[
             :MAX_LABEL_COUNT
         ]
@@ -2114,6 +2750,42 @@ class GraphIngestor:
         merged_observed = _latest_timestamp(
             existing.observed_at, draft.observed_at or event_time
         )
+        result, merged_signals = _confidence_result_for_entity(
+            signals=merged_signals,
+            fact_type=draft.type,
+            source=existing.source if existing.source else draft.source,
+            confidence_value=max(existing.confidence, draft.confidence),
+            trust=max(existing.trust, draft.trust),
+            observed_at=merged_observed,
+            provenance=merged_prov,
+            event_time=event_time,
+            conflict_state=merged_conflict,
+        )
+        existing_model = existing_props.get("confidence_model")
+        model = result.to_dict()
+        new_source, new_trust = _primary_confidence_fields(
+            result,
+            default_source=existing.source if existing.source else draft.source,
+            default_trust=max(existing.trust, draft.trust),
+        )
+        confidence_changed = (
+            merged_signals != existing_signals
+            or merged_conflict != existing.conflict_state
+            or _confidence_model_changed(existing_model, model)
+            or new_source != existing.source
+            or new_trust != existing.trust
+            or abs(float(result.confidence) - float(existing.confidence))
+            > 1e-4
+        )
+        if confidence_changed:
+            merged_confidence = round(result.confidence, 6)
+            merged_source = new_source
+            merged_trust = new_trust
+            merged_props["confidence_model"] = model
+        else:
+            merged_confidence = existing.confidence
+            merged_source = existing.source
+            merged_trust = existing.trust
         changed = (
             merged_confidence != existing.confidence
             or merged_source != existing.source
@@ -2149,20 +2821,38 @@ class GraphIngestor:
         event_time: str,
     ) -> Optional[Dict[str, Any]]:
         if existing is None:
+            result, effective_signals = _confidence_result_for_entity(
+                signals=draft.signals,
+                fact_type=draft.type,
+                source=draft.source,
+                confidence_value=draft.confidence,
+                trust=draft.trust,
+                observed_at=draft.observed_at or event_time,
+                provenance=draft.provenance,
+                event_time=event_time,
+                conflict_state=draft.conflict_state,
+            )
+            source, trust = _primary_confidence_fields(
+                result,
+                default_source=draft.source,
+                default_trust=draft.trust,
+            )
+            properties = copy.deepcopy(draft.properties)
+            properties["confidence_model"] = result.to_dict()
             return {
                 "id": draft.id,
                 "from": draft.from_id,
                 "to": draft.to_id,
                 "type": draft.type,
-                "confidence": draft.confidence,
-                "source": draft.source,
+                "confidence": round(result.confidence, 6),
+                "source": source,
                 "labels": list(draft.labels),
-                "properties": copy.deepcopy(draft.properties),
+                "properties": properties,
                 "created_at": event_time,
                 "observed_at": draft.observed_at or event_time,
-                "trust": draft.trust,
+                "trust": trust,
                 "provenance": copy.deepcopy(draft.provenance),
-                "signals": copy.deepcopy(draft.signals),
+                "signals": effective_signals,
                 "conflict_state": draft.conflict_state,
             }
         if (
@@ -2187,18 +2877,48 @@ class GraphIngestor:
             merged_conflict = "resolved"
         else:
             merged_conflict = "none"
-        merged_confidence = max(existing.confidence, draft.confidence)
-        if draft.confidence > existing.confidence:
-            merged_source = draft.source
-        else:
-            merged_source = existing.source
-        merged_trust = max(existing.trust, draft.trust)
         merged_labels = sorted(set(existing.labels) | set(draft.labels))[
             :MAX_LABEL_COUNT
         ]
         merged_observed = _latest_timestamp(
             existing.observed_at, draft.observed_at or event_time
         )
+        result, merged_signals = _confidence_result_for_entity(
+            signals=merged_signals,
+            fact_type=draft.type,
+            source=existing.source if existing.source else draft.source,
+            confidence_value=max(existing.confidence, draft.confidence),
+            trust=max(existing.trust, draft.trust),
+            observed_at=merged_observed,
+            provenance=merged_prov,
+            event_time=event_time,
+            conflict_state=merged_conflict,
+        )
+        existing_model = existing_props.get("confidence_model")
+        model = result.to_dict()
+        new_source, new_trust = _primary_confidence_fields(
+            result,
+            default_source=existing.source if existing.source else draft.source,
+            default_trust=max(existing.trust, draft.trust),
+        )
+        confidence_changed = (
+            merged_signals != existing_signals
+            or merged_conflict != existing.conflict_state
+            or _confidence_model_changed(existing_model, model)
+            or new_source != existing.source
+            or new_trust != existing.trust
+            or abs(float(result.confidence) - float(existing.confidence))
+            > 1e-4
+        )
+        if confidence_changed:
+            merged_confidence = round(result.confidence, 6)
+            merged_source = new_source
+            merged_trust = new_trust
+            merged_props["confidence_model"] = model
+        else:
+            merged_confidence = existing.confidence
+            merged_source = existing.source
+            merged_trust = existing.trust
         changed = (
             merged_confidence != existing.confidence
             or merged_source != existing.source
@@ -2458,6 +3178,22 @@ class GraphIngestor:
                     "node_id",
                     max_length=MAX_ID_LENGTH,
                 )
+            elif event_type == "confidence_updated":
+                target_id = payload.get("node_id") or payload.get("edge_id")
+                require_text(
+                    target_id,
+                    "target_id",
+                    max_length=MAX_ID_LENGTH,
+                )
+                conf_value = payload.get("confidence")
+                if (
+                    isinstance(conf_value, bool)
+                    or not isinstance(conf_value, (int, float))
+                    or not (0.0 <= float(conf_value) <= 1.0)
+                ):
+                    raise GraphValidationError(
+                        "confidence_updated confidence must be between 0 and 1"
+                    )
             else:
                 raise GraphValidationError("unsupported graph ingest event")
             if graph.read_only:

@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–3 complete. S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 and S2 shipped in the S3 milestone. S3 closure PR #39, CodeQL hardening PR #41, sync PR #42, and S3 promotion squash PR #40 (`d08bfbd`, 2026-12-21, 818 tests green). Sprints S4a, S4b, and S5 remain `todo`; no task is in progress, the next step is opening S4a, and the only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5`.**
+Status: **Sprints 0–3 complete. S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 and S2 shipped in the S3 milestone. Sprint 4a is in progress: S4a-1 through S4a-3 are merged into `feat/pentx-autonomy` via PR #44 and #45 (`545935f`); S4a-4 (confidence and invalidation) is in review on `feat/s4a-4-confidence-invalidation`; S4a-5, S4b, and S5 remain `todo`. No task is in progress; the next step is reviewing/merging S4a-4 and completing S4a-5, and the only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-22).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -10,7 +10,8 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
 > The current implementation delivers the S0–S3 safety and destruction layers
-> but does not yet satisfy the full target (S4a–S5 remain).
+> plus partial S4a AssetGraph/confidence work on the programme branch, but does
+> not yet satisfy the full target (S4a-5, S4b, and S5 remain).
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -74,13 +75,24 @@ only by a new superseding ADR.
   authorization and local suspension, verified compensation with
   `Compensation-Failed` handling, extended typed branch suspension with explicit
   resume, and canonical action outcome reporting.
+- Sprint 4a (AssetGraph): S4a-1 through S4a-3 are complete and merged into
+  `feat/pentx-autonomy` via PR #44 and #45 (`545935f`, 2026-12-22). The runtime
+  includes the event-sourced AssetGraph model, hash-chained graph events,
+  SQLite snapshots with fail-closed replay/loader, discovery/scan/vuln ingestion,
+  multi-level correlation, and mission/report graph lifecycle. S4a-4 adds the
+  versioned noisy-OR confidence model (source/artifact deduplication, family cap,
+  freshness decay, conflict penalty, fail-closed invalid signals, and
+  `min_confidence` thresholds), graph persistence/idempotency, policy
+  reconciliation, stale-fact refresh, and evidence/dependent invalidation; it is
+  in review on `feat/s4a-4-confidence-invalidation`. S4a-5 (10k/50k benchmark
+  and privacy) remains `todo`.
 - `main` carries the S0 and S3 milestones (tags `pentx-autonomy-s0` and
-  `pentx-autonomy-s3`); no sprint is in progress. The next step is cadrage and
-  opening of S4a; the only remaining promotion gate is S5
-  (`pentx-autonomy-s5`).
-- Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5 (business/UX)
-  remain `todo`; AssetGraph, dynamic cost, and full business/UX reporting are
-  not yet delivered. Only S5 produces the next program → `main` promotion.
+  `pentx-autonomy-s3`); no sprint is in progress. The next step is
+  reviewing/merging S4a-4 and completing S4a-5; the only remaining promotion
+  gate is S5 (`pentx-autonomy-s5`).
+- S4a-5, S4b (dynamic cost/planner), and S5 (business/UX) remain `todo`; full
+  AssetGraph performance/privacy, dynamic cost, and full business/UX reporting
+  are not yet delivered. Only S5 produces the next program → `main` promotion.
 
 ## Who should read what
 

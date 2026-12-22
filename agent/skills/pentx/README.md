@@ -19,25 +19,30 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–3 complete (2026-12-21).** S0 (`a1df4e7`, PR #20)
-> and S3 (`d08bfbd`, PR #40) are on `main` under tags `pentx-autonomy-s0` and
-> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
-> milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
-> 818 tests green), and sync PR #42 (`88cacd0`, identical tree) preceded the S3
-> promotion. The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates
-> at every gate/mission/CLI decision, approval ledger v2, two-signal ephemeral
-> Tier 3 attestation, authoritative destruction profiles, signed destruction
-> windows, destructive batches, verified compensation, extended branch-local
-> suspension, the authenticated loopback approval API, content-addressed
-> evidence, atomic risk budgets, bounded calibration, DetectionScore adaptation,
-> branch circuit breaking, canonical action outcomes in Mission Control reports,
-> and planner v1 with deterministic cost/detection ranking, alternatives,
-> rationale, and a budget-safe degraded fallback. Sprints S4a (AssetGraph), S4b
-> (dynamic cost/planner), and S5 (business impact/UX) remain `todo`; no task is
-> in progress, the next step is opening S4a, and the only remaining promotion
-> gate to `main` is S5 with tag `pentx-autonomy-s5`. AssetGraph, dynamic cost,
-> and full evidence-backed reporting are not yet delivered. The target doctrine
-> is specified in [`docs/`](docs/README.md). Start with
+> **Status: alpha / Sprints 0–3 complete, Sprint 4a in progress (2026-12-22).**
+> S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
+> `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
+> shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
+> SQLite snapshots/replay, discovery/correlation ingestion, and mission graph
+> lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
+> (`545935f`). S4a-4 (versioned noisy-OR confidence, freshness/dedup/conflict
+> handling, `min_confidence`, stale facts, and policy/scope/evidence
+> invalidation) is in review on `feat/s4a-4-confidence-invalidation`. S4a-5
+> (10k/50k benchmark and privacy), S4b (dynamic cost/planner), and S5 (business
+> impact/UX) remain `todo`; no task is in progress, the next step is
+> reviewing/merging S4a-4 and completing S4a-5, and the only remaining promotion
+> gate to `main` is S5 with tag `pentx-autonomy-s5`. Full AssetGraph
+> performance/privacy, dynamic cost, and full evidence-backed reporting are not
+> yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
+> ephemeral Tier 3 attestation, authoritative destruction profiles, signed
+> destruction windows, destructive batches, verified compensation, extended
+> branch-local suspension, the authenticated loopback approval API,
+> content-addressed evidence, atomic risk budgets, bounded calibration,
+> DetectionScore adaptation, branch circuit breaking, canonical action outcomes
+> in Mission Control reports, and planner v1 with deterministic cost/detection
+> ranking, alternatives, rationale, and a budget-safe degraded fallback. The
+> target doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---

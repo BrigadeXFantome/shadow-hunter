@@ -104,7 +104,9 @@ Rules:
 
 - [`../design/asset-graph.md`](../design/asset-graph.md)
 - ADR-0005, ADR-0006, ADR-0008
-- Code: `risk_engine.py`, `findings_schema.py`,
-  `scripts/lib/asset_graph.py` (planned)
+- Code: `risk_engine.py`, `findings_schema.py`, `scripts/lib/confidence.py`,
+  `scripts/lib/asset_graph.py`, `scripts/lib/graph_ingest.py`,
+  `scripts/lib/planner.py`, `scripts/lib/mission.py`
 - Tests: `test_risk_engine.py`, `test_findings_schema.py`,
-  `scripts/tests/test_confidence.py` (planned)
+  `scripts/tests/test_confidence.py`, `scripts/tests/test_graph_ingest.py`,
+  `scripts/tests/test_planner.py`

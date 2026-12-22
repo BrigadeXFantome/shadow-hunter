@@ -1251,6 +1251,7 @@ class AssetGraph:
                         "provenance",
                         "observed_at",
                         "conflict_state",
+                        "properties",
                     }
                 ),
                 event_type=event_type,
@@ -1259,6 +1260,14 @@ class AssetGraph:
             new_confidence = _validate_confidence(payload.get("confidence"))
             if target_type == "node":
                 target_node = self._active_node(target_id)
+                properties = target_node.properties
+                if "properties" in payload:
+                    incoming_props = thaw_json(
+                        _normalize_properties(payload["properties"])
+                    )
+                    merged_props = thaw_json(target_node.properties)
+                    merged_props.update(incoming_props)
+                    properties = _normalize_properties(merged_props)
                 source = (
                     require_text(
                         payload["source"],
@@ -1305,10 +1314,19 @@ class AssetGraph:
                     provenance=provenance,
                     observed_at=observed_at,
                     conflict_state=conflict_state,
+                    properties=properties,
                     updated_at=event_time,
                 )
                 return _Plan(kind="update_node", node=updated_node)
             target_edge = self._active_edge(target_id)
+            properties = target_edge.properties
+            if "properties" in payload:
+                incoming_props = thaw_json(
+                    _normalize_properties(payload["properties"])
+                )
+                merged_props = thaw_json(target_edge.properties)
+                merged_props.update(incoming_props)
+                properties = _normalize_properties(merged_props)
             source = (
                 require_text(
                     payload["source"],
@@ -1353,6 +1371,7 @@ class AssetGraph:
                 provenance=provenance,
                 observed_at=observed_at,
                 conflict_state=conflict_state,
+                properties=properties,
                 updated_at=event_time,
             )
             return _Plan(kind="update_edge", edge=updated_edge)

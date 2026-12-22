@@ -2821,7 +2821,12 @@ class MissionController:
 
             iteration = state.iteration + 1
             self._trace_decision(state, findings, spec, iteration, plan=plan)
-            result = self.executor.execute(spec)
+            executor_kwargs: Dict[str, Any] = {}
+            if plan is not None and self._planner_accepts(
+                self.executor.execute, "plan"
+            ):
+                executor_kwargs["plan"] = plan
+            result = self.executor.execute(spec, **executor_kwargs)
 
             if result.blocked:
                 state.action_history.append(result.to_dict())

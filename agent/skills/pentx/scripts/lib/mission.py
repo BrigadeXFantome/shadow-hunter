@@ -25,6 +25,17 @@ from baseline_calibration import CalibrationResult
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from coverage_matrix import CoverageMatrix
+from graph_events import (
+    GRAPH_EVENTS_FILENAME,
+    GraphError,
+    GraphIntegrityError,
+    GraphReadOnlyError,
+    GraphSecretError,
+    GraphValidationError,
+    GraphWriteError,
+)
+from graph_ingest import GraphDelta, GraphIngestor
+from graph_loader import DEFAULT_SNAPSHOT_FILENAME, GraphLoader
 from mission_trace import TRACE_FILENAME, MissionTrace
 from pentx_common import FindingsStore, PHASE_DIRECTORIES
 from planner import Planner
@@ -463,8 +474,369 @@ class MissionController:
         self.trace: Optional[MissionTrace] = None
         self.journal_path = self.mission_dir / JOURNAL_FILENAME
         self.journal: Optional[ActionJournal] = None
+        self.graph_dir = self.mission_dir / "graph"
+        self.graph_events_path = self.graph_dir / GRAPH_EVENTS_FILENAME
+        self.graph_snapshot_path = self.graph_dir / DEFAULT_SNAPSHOT_FILENAME
+        self.graph_loader: Optional[GraphLoader] = None
+        self.graph_ingestor: Optional[GraphIngestor] = None
+        self.graph_delta: Optional[GraphDelta] = None
+        self._graph_unavailable = False
+        self._graph_last_snapshot_phase = 0
+        self._graph_last_snapshot_version = -1
+        self._graph_snapshot_written_at = ""
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
+
+    @property
+    def last_graph_delta(self) -> Optional[GraphDelta]:
+        return self.graph_delta
+
+    def _graph_metadata(self, state: MissionState) -> Dict[str, Any]:
+        metadata = state.metadata.get("graph")
+        if not isinstance(metadata, dict):
+            metadata = {}
+            state.metadata["graph"] = metadata
+        return metadata
+
+    def _append_graph_notice(
+        self,
+        state: MissionState,
+        reason_code: str,
+        notice: str,
+        *,
+        mode: str = "observe",
+        impact_class: str = "",
+    ) -> bool:
+        text = str(notice or "").strip()
+        if not text:
+            return False
+        for existing in state.operator_notices:
+            if (
+                isinstance(existing, dict)
+                and existing.get("reason_code") == reason_code
+                and existing.get("notice") == text
+            ):
+                return False
+        state.operator_notices.append(
+            {
+                "action_id": "asset_graph",
+                "mode": mode,
+                "impact_class": impact_class,
+                "notice": text,
+                "reason_code": reason_code,
+            }
+        )
+        return True
+
+    def _update_graph_metadata(
+        self,
+        state: MissionState,
+        *,
+        status: Optional[str] = None,
+        error: str = "",
+    ) -> Dict[str, Any]:
+        metadata = self._graph_metadata(state)
+        metadata.setdefault("events_path", str(self.graph_events_path))
+        metadata.setdefault("snapshot_path", str(self.graph_snapshot_path))
+        metadata.setdefault("warnings", [])
+        loader = self.graph_loader
+        if loader is not None:
+            graph = loader.graph
+            snapshot_path = self.graph_snapshot_path
+            written = self._graph_last_snapshot_version >= 0
+            snapshot_status = (
+                "written" if written else loader.snapshot_status
+            )
+            metadata.update(
+                {
+                    "graph_version": int(graph.graph_version),
+                    "nodes": len(graph.nodes()),
+                    "edges": len(graph.edges()),
+                    "evidence_nodes": len(graph.nodes("Evidence")),
+                    "finding_nodes": len(graph.nodes("Finding")),
+                    "event_count": len(loader.events),
+                    "snapshot": {
+                        "path": str(snapshot_path),
+                        "status": snapshot_status,
+                        "load_status": loader.snapshot_status,
+                        "fallback": bool(loader.snapshot_fallback),
+                        "error": str(loader.snapshot_error or ""),
+                        "loaded_version": int(loader.snapshot_loaded_version),
+                        "written_version": int(self._graph_last_snapshot_version),
+                        "written_at": self._graph_snapshot_written_at,
+                        "phase": int(self._graph_last_snapshot_phase),
+                    },
+                }
+            )
+        if status is not None:
+            metadata["status"] = status
+        elif not metadata.get("status"):
+            metadata["status"] = "ok"
+        if error:
+            metadata["error"] = error
+        snapshot = metadata.get("snapshot")
+        fallback = bool(
+            isinstance(snapshot, dict) and snapshot.get("fallback")
+        )
+        metadata["degraded"] = bool(
+            metadata.get("status") != "ok"
+            or error
+            or fallback
+        )
+        return metadata
+
+    def _record_graph_degraded(
+        self,
+        state: MissionState,
+        reason_code: str,
+        notice: str,
+        *,
+        impact_class: str = "",
+    ) -> None:
+        metadata = self._update_graph_metadata(state)
+        if metadata.get("status") != "read_only":
+            metadata["status"] = "degraded"
+            metadata["degraded"] = True
+        metadata["last_warning"] = str(notice or "")
+        if self._append_graph_notice(
+            state,
+            reason_code,
+            notice,
+            mode="observe",
+            impact_class=impact_class,
+        ):
+            print(f"  [GRAPH] {notice}")
+
+    def _mark_graph_failure(
+        self,
+        state: MissionState,
+        exc: BaseException,
+        *,
+        status: str = "read_only",
+    ) -> None:
+        message = str(exc) or "asset graph integrity failure"
+        if "Integrity-Error" not in message:
+            message = f"Integrity-Error: {message}"
+        self._graph_unavailable = True
+        state.status = "halted"
+        state.safe_mode = True
+        state.stop_reason = message
+        state.error = message
+        metadata = self._update_graph_metadata(
+            state, status=status, error=message
+        )
+        metadata["last_failure_at"] = _utc_now()
+        if self._append_graph_notice(
+            state,
+            "graph_integrity_error",
+            message,
+            mode="safe",
+            impact_class="integrity",
+        ):
+            print(f"  [GRAPH] {message}")
+
+    def _ensure_graph(
+        self, state: MissionState
+    ) -> Optional[GraphLoader]:
+        if self._graph_unavailable:
+            return None
+        if self.graph_loader is not None:
+            return self.graph_loader
+        loader = GraphLoader(
+            self.graph_events_path,
+            self.graph_snapshot_path,
+            mission_id=state.mission_id,
+            actor="mission-graph",
+        )
+        self.graph_loader = loader
+        try:
+            loader.load()
+        except GraphError as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return None
+        except Exception as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return None
+        self.graph_ingestor = GraphIngestor(loader, actor="mission-graph")
+        if loader.snapshot_fallback:
+            self._record_graph_degraded(
+                state,
+                "graph_snapshot_fallback",
+                "asset graph snapshot fallback: "
+                f"{loader.snapshot_error or 'invalid snapshot'}",
+            )
+        if loader.truncated_tail or loader.graph.read_only:
+            reason = loader.graph.read_only_reason or (
+                "event log has a truncated tail; explicit repair is required"
+            )
+            if "Integrity-Error" not in reason:
+                reason = f"Integrity-Error: {reason}"
+            self._mark_graph_failure(
+                state, GraphIntegrityError(reason), status="read_only"
+            )
+            return None
+        self._update_graph_metadata(state)
+        return loader
+
+    def _sync_graph(
+        self,
+        state: MissionState,
+        findings: Iterable[Dict[str, Any]],
+        *,
+        snapshot: bool = False,
+    ) -> bool:
+        if self._graph_unavailable:
+            return False
+        loader = self._ensure_graph(state)
+        if loader is None or self.graph_ingestor is None:
+            return False
+        ingestor = self.graph_ingestor
+        version_before = int(loader.graph.graph_version)
+        previous_status = str(
+            self._graph_metadata(state).get("status", "ok") or "ok"
+        )
+        try:
+            delta = ingestor.sync(
+                findings=list(findings or []),
+                live_hosts=self._live_hosts(),
+                snapshot=False,
+            )
+        except (GraphReadOnlyError, GraphIntegrityError) as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return False
+        except GraphWriteError as exc:
+            message = str(exc) or "graph write failed"
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            self._graph_unavailable = True
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            self._update_graph_metadata(
+                state, status="degraded", error=message
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_write_error",
+                message,
+                mode="safe",
+                impact_class="integrity",
+            ):
+                print(f"  [GRAPH] {message}")
+            return False
+        except (GraphSecretError, GraphValidationError, GraphError, OSError) as exc:
+            if int(loader.graph.graph_version) != version_before:
+                message = str(exc) or "graph ingest failed"
+                if "Integrity-Error" not in message:
+                    message = f"Integrity-Error: {message}"
+                self._mark_graph_failure(
+                    state, GraphIntegrityError(message), status="read_only"
+                )
+            else:
+                self._record_graph_degraded(
+                    state,
+                    "graph_ingest_error",
+                    f"asset graph ingest rejected: "
+                    f"{type(exc).__name__}: {exc}",
+                )
+            return False
+        self.graph_delta = delta
+        metadata = self._update_graph_metadata(state)
+        metadata["last_sync_at"] = _utc_now()
+        metadata["last_delta"] = delta.summary()
+        metadata["warnings"] = list(delta.warnings)
+        metadata["missing_correlations"] = list(delta.missing_correlations)
+        metadata["uncertainties"] = list(delta.uncertainties)
+        if loader.snapshot_fallback or previous_status == "degraded":
+            status = "degraded"
+        else:
+            status = "ok"
+        self._update_graph_metadata(state, status=status)
+        if snapshot:
+            self._snapshot_graph(state, phase=self._graph_current_phase(state))
+        return True
+
+    def _snapshot_graph(
+        self,
+        state: MissionState,
+        *,
+        phase: int = 0,
+    ) -> bool:
+        if self._graph_unavailable:
+            return False
+        loader = self._ensure_graph(state)
+        if loader is None:
+            return False
+        try:
+            result = loader.write_snapshot()
+        except (GraphReadOnlyError, GraphIntegrityError) as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return False
+        except (GraphWriteError, GraphError, OSError) as exc:
+            self._record_graph_degraded(
+                state,
+                "graph_snapshot_failed",
+                f"asset graph snapshot failed: {type(exc).__name__}: {exc}",
+            )
+            return False
+        version = int(loader.graph.graph_version)
+        self._graph_last_snapshot_version = version
+        self._graph_last_snapshot_phase = max(
+            self._graph_last_snapshot_phase, int(phase)
+        )
+        self._graph_snapshot_written_at = str(
+            result.get("written_at", "") if isinstance(result, dict) else ""
+        ) or _utc_now()
+        previous_status = str(
+            self._graph_metadata(state).get("status", "ok") or "ok"
+        )
+        status = (
+            "degraded"
+            if loader.snapshot_fallback or previous_status == "degraded"
+            else "ok"
+        )
+        metadata = self._update_graph_metadata(state, status=status)
+        metadata["last_snapshot_at"] = self._graph_snapshot_written_at
+        return True
+
+    def _graph_action_phase(self, action_id: str) -> int:
+        spec = self.registry.get(action_id) if self.registry is not None else None
+        if spec is None:
+            return 0
+        try:
+            return int(spec.phase)
+        except (TypeError, ValueError):
+            return 0
+
+    def _graph_current_phase(self, state: MissionState) -> int:
+        phases = [
+            self._graph_action_phase(action_id)
+            for action_id in state.completed_actions
+        ]
+        return max(phases) if phases else 0
+
+    def _finalize_graph(self, state: MissionState) -> None:
+        if self._graph_unavailable:
+            return
+        loader = self._ensure_graph(state)
+        if loader is None:
+            return
+        if not self._sync_graph(state, self._findings()):
+            return
+        if self._graph_unavailable:
+            return
+        needs_snapshot = (
+            not self.graph_snapshot_path.exists()
+            or int(loader.graph.graph_version)
+            != self._graph_last_snapshot_version
+            or self._graph_last_snapshot_version < 0
+            or loader.snapshot_status in ("missing", "fallback")
+        )
+        if needs_snapshot:
+            self._snapshot_graph(
+                state, phase=self._graph_current_phase(state)
+            )
 
     def _open_or_create_session(
         self,
@@ -678,6 +1050,7 @@ class MissionController:
             "suspension": (
                 dict(state.suspension) if state.suspension is not None else None
             ),
+            "graph": dict(state.metadata.get("graph", {}) or {}),
         }
         self.mission_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.execution_path.with_name(self.execution_path.name + ".tmp")
@@ -1146,6 +1519,8 @@ class MissionController:
         self.profile = profile
         self._propose_mandate_amendments(state, findings)
         self._sync_coverage(state)
+        if not self._graph_unavailable:
+            self._sync_graph(state, findings)
         self._save_state(state)
         return findings
 
@@ -1368,6 +1743,23 @@ class MissionController:
                 }
             )
         self._sync_circuit_state(state)
+        if not self._graph_unavailable:
+            self._sync_graph(state, self._findings())
+            if not self._graph_unavailable:
+                phase = self._graph_action_phase(result.action_id)
+                loader = self.graph_loader
+                if (
+                    loader is not None
+                    and loader.loaded
+                    and phase > self._graph_last_snapshot_phase
+                    and (
+                        self._graph_last_snapshot_version < 0
+                        or not self.graph_snapshot_path.exists()
+                        or int(loader.graph.graph_version)
+                        != self._graph_last_snapshot_version
+                    )
+                ):
+                    self._snapshot_graph(state, phase=phase)
         self._save_state(state)
         self._trace_result(state, result, state.iteration)
         print(
@@ -1836,6 +2228,8 @@ class MissionController:
                 break
 
             findings = self._observe(state)
+            if self._graph_unavailable or state.status != "running":
+                break
             self._refresh_technique_actions()
             budget_status = None
             detection_status = None
@@ -1956,6 +2350,9 @@ class MissionController:
             state.status = "done"
             state.stop_reason = "maximum iterations reached"
             self._generate_report(state)
+
+        if not self._graph_unavailable:
+            self._finalize_graph(state)
 
         if state.status not in ("suspended", "awaiting_approval"):
             if not state.finished_at:

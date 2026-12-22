@@ -101,9 +101,9 @@ logged and reviewable:
 `scripts/lib/goal_selectors.py` provides `GoalKind`, `GoalSelector`,
 `GoalSelectorSet`, `GoalSelection`, `GoalRejection`, and `select_goals`, with
 strict fail-closed parsing and deterministic JSON-compatible serialization.
-Tests live in `scripts/tests/test_goal_selectors.py`. Planner integration of
-goal selectors is completed with the path-search work in S4b-3/S4b-4; the
-existing greedy planner remains the active execution baseline until then.
+Tests live in `scripts/tests/test_goal_selectors.py`. S4b-4 wires the optional
+goal/path context into `Planner.plan`; the existing greedy planner remains the
+active execution baseline.
 
 ## Search
 
@@ -214,6 +214,40 @@ sorted by `(edge_id, reason)`.
 }
 ```
 
+Every planner result also serializes `decision_rationale` (see below), while
+the legacy `alternatives` and `rationale` fields remain available for
+compatibility.
+
+### Decision rationale (S4b-4)
+
+`scripts/lib/decision_rationale.py` defines the versioned, fail-closed
+`DecisionRationale` and `RejectedAlternative` records. A rationale contains the
+selected action, target, cost, value, tier, minimum confidence, reservation,
+goal selector, selected path, full path-search result, rejected action/path
+alternatives with closed reason codes, planner/path policy versions, graph
+version, scope fingerprint, and `degraded`. Unknown fields, unsupported
+versions or reasons, invalid ranges, secrets, non-finite numbers, and
+inconsistent alternatives fail closed with `DecisionRationaleError`.
+Serialization (`to_dict()` / `to_json()`) is deterministic and sorted.
+
+`Planner.plan` accepts optional `goal`, `source_id`, `cost_provider`,
+`path_limits`, `path_algorithm`, `path_k` (default `2`), `path_heuristic`, and
+`path_engine`. When `goal` is supplied, `search_path(k>1)` is called and the
+selected path plus rejected path alternatives are attached to the rationale and
+summarized in `rationale` (`path_status`, `path_cost`, `path_hops`,
+`path_alternatives`). Missing inputs and malformed searches fail closed;
+`no_path` preserves the greedy plan with `path=null`, and `limit_exceeded`
+propagates `degraded=true`. Path search enriches the record only: action
+selection stays on the deterministic greedy baseline and gate, scope, budget,
+and evidence checks are unchanged.
+
+`MissionTrace.decision` serializes the complete plan including
+`decision_rationale`. `ActionExecutor.execute(spec, plan=...)` validates and
+adds the rationale to hash-chained `decision` and `settlement` journal event
+details; `ActionJournal.verify()` and `replay()` remain compatible, and invalid
+rationale input halts before journaling or execution. Tests live in
+`scripts/tests/test_decision_rationale.py`.
+
 ## Fallback
 
 On timeout, missing costs, or graph size beyond the limit:
@@ -244,9 +278,8 @@ ceiling. Feasible candidates are ordered by phase, then expected value
 descending, risk tier ascending, expected cost ascending, and action ID.
 The result includes rejected alternatives, rationale, reservation, policy
 version, and `degraded`; invalid policy/detection/value metadata triggers a
-safe fallback that remains subject to budget and gate checks. S4b-1 adds
-`scripts/lib/dynamic_cost.py`, S4b-2 adds `scripts/lib/goal_selectors.py`, and
-S4b-3 adds `scripts/lib/path_search.py` with deterministic Dijkstra, A*, and
-bounded k-shortest path search; these modules are not yet wired into the active
-planner. Planner integration, alternatives/rationale, and degraded fallback
-remain in S4b-4/S4b-5.
+safe fallback that remains subject to budget and gate checks. S4b-1 adds `scripts/lib/dynamic_cost.py`, S4b-2 adds
+`scripts/lib/goal_selectors.py`, S4b-3 adds `scripts/lib/path_search.py` with
+deterministic Dijkstra, A*, and bounded k-shortest path search, and S4b-4 adds
+`scripts/lib/decision_rationale.py` with optional plan-time path context and
+journaled rationales. Degraded greedy fallback remains in S4b-5.

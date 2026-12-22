@@ -11,8 +11,10 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import confidence
 from action_registry import ActionRegistry, ActionSpec
+from decision_rationale import DecisionRationale, RejectedAlternative
 from destruction_policy import DestructionPolicyError
 from execution_policy import authorization_tier_for_action, coerce_destruction_policy
+from path_search import PathSearchError, PathSearchResult, search_path
 from risk_budget import estimate_action_budget
 from skill_router import SkillRouter
 from technique_card import TechniqueCard, catalog_for_registry
@@ -380,6 +382,7 @@ class Plan:
     detection_score: float = 0.0
     disambiguation: bool = False
     disambiguation_reason: str = ""
+    decision_rationale: Optional[DecisionRationale] = None
 
     @property
     def action_id(self) -> str:
@@ -412,6 +415,11 @@ class Plan:
             "disambiguation": bool(self.disambiguation),
             "disambiguation_needed": bool(self.disambiguation),
             "disambiguation_reason": str(self.disambiguation_reason),
+            "decision_rationale": (
+                None
+                if self.decision_rationale is None
+                else self.decision_rationale.to_dict()
+            ),
         }
 
 
@@ -995,6 +1003,14 @@ class Planner:
         graph_version: Any = None,
         scope_fingerprint: Any = None,
         degraded_mode: bool = False,
+        goal: Any = None,
+        source_id: Any = None,
+        cost_provider: Optional[Callable[[Any], Any]] = None,
+        path_limits: Any = None,
+        path_algorithm: str = "auto",
+        path_k: int = 2,
+        path_heuristic: Optional[Callable[[str], Any]] = None,
+        path_engine: Any = None,
     ) -> Optional[Plan]:
         degraded = bool(degraded_mode)
         cache_graph_version = (
@@ -1191,21 +1207,25 @@ class Planner:
             else ""
         )
         alternatives: List[PlanAlternative] = []
+        selected_value = round(selected.expected_value, 6)
+        selected_cost = round(selected.expected_cost, 6)
         for candidate in candidates:
             if candidate is selected:
                 continue
             reason = candidate.rejection
+            candidate_value = round(candidate.expected_value, 6)
+            candidate_cost = round(candidate.expected_cost, 6)
             if not reason:
                 if int(candidate.action.phase) > first_phase:
                     reason = "later_phase"
-                elif candidate.expected_value < selected.expected_value:
+                elif candidate_value < selected_value:
                     reason = "lower_expected_value"
                 elif (
-                    candidate.expected_value == selected.expected_value
+                    candidate_value == selected_value
                     and candidate.tier > selected.tier
                 ):
                     reason = "higher_risk_at_equal_value"
-                elif candidate.expected_cost > selected.expected_cost:
+                elif candidate_cost > selected_cost:
                     reason = "higher_expected_cost"
                 else:
                     reason = "action_id_tie_break"
@@ -1236,6 +1256,88 @@ class Planner:
                 )
             )
 
+        path_result: Optional[PathSearchResult] = None
+        if goal is not None:
+            if graph is None:
+                raise PathSearchError("goal requires graph")
+            if source_id is None:
+                raise PathSearchError("goal requires source_id")
+            if not callable(cost_provider):
+                raise PathSearchError("goal requires cost_provider")
+            path_result = search_path(
+                graph,
+                goal=goal,
+                source_id=source_id,
+                cost_provider=cost_provider,
+                engine=path_engine,
+                algorithm=path_algorithm,
+                k=path_k,
+                limits=path_limits,
+                heuristic=path_heuristic,
+            )
+            if path_result.degraded:
+                degraded = True
+
+        target = self._target_for(state, profile)
+        decision_alternatives: List[RejectedAlternative] = []
+        for alternative in alternatives:
+            reason = alternative.reason_rejected
+            if reason == "no other executable alternative was feasible":
+                reason = "no_alternative_feasible"
+            decision_alternatives.append(
+                RejectedAlternative(
+                    action_id=alternative.action_id,
+                    reason=reason,
+                    target="" if alternative.action_id == "halt" else target,
+                    expected_cost=alternative.expected_cost,
+                    expected_value=alternative.expected_value,
+                    tier=alternative.tier,
+                    min_confidence=alternative.min_confidence,
+                    reservation=dict(alternative.reservation),
+                )
+            )
+        if path_result is not None and path_result.path is not None:
+            selected_path = path_result.path
+            for path_alternative in path_result.alternatives:
+                if round(path_alternative.total_cost, 6) > round(
+                    selected_path.total_cost, 6
+                ):
+                    reason = "higher_path_cost"
+                elif path_alternative.hops > selected_path.hops:
+                    reason = "more_hops_at_equal_cost"
+                else:
+                    reason = "path_id_tie_break"
+                first_step = (
+                    path_alternative.steps[0] if path_alternative.steps else None
+                )
+                decision_alternatives.append(
+                    RejectedAlternative(
+                        action_id=(
+                            first_step.action_id
+                            if first_step is not None
+                            else "path"
+                        ),
+                        reason=reason,
+                        expected_cost=round(path_alternative.total_cost, 6),
+                        tier=(
+                            max(
+                                step.tier for step in path_alternative.steps
+                            )
+                            if path_alternative.steps
+                            else None
+                        ),
+                        min_confidence=(
+                            min(
+                                step.confidence
+                                for step in path_alternative.steps
+                            )
+                            if path_alternative.steps
+                            else None
+                        ),
+                        path=path_alternative,
+                    )
+                )
+
         parts = [
             f"selected {selected.action.action_id} at phase {first_phase}",
             f"cost={selected.expected_cost:.6f}",
@@ -1255,12 +1357,49 @@ class Planner:
             parts.append(f"budget_requests_remaining={remaining}")
         if disambiguation_reason:
             parts.append(f"disambiguation_required={disambiguation_reason}")
+        if path_result is not None:
+            if path_result.found and path_result.path is not None:
+                parts.append("path_status=found")
+                parts.append(f"path_cost={path_result.path.total_cost:.6f}")
+                parts.append(f"path_hops={path_result.path.hops}")
+                if path_result.alternatives:
+                    parts.append(
+                        f"path_alternatives={len(path_result.alternatives)}"
+                    )
+            else:
+                parts.append(f"path_status={path_result.status}")
         if degraded:
             parts.append("degraded_fallback")
         rationale = "; ".join(parts)
+        decision_rationale = DecisionRationale(
+            action_id=selected.action.action_id,
+            target=target,
+            expected_cost=selected.expected_cost,
+            expected_value=selected.expected_value,
+            tier=selected.tier,
+            min_confidence=selected.min_confidence,
+            reservation=dict(selected.reservation),
+            alternatives=tuple(decision_alternatives),
+            rationale=rationale,
+            goal=None if path_result is None else path_result.goal,
+            path=None if path_result is None else path_result.path,
+            path_search=path_result,
+            degraded=degraded,
+            policy_version=resolved_policy.version,
+            graph_version=(
+                path_result.graph_version
+                if path_result is not None
+                else cache_graph_version
+            ),
+            scope_fingerprint=(
+                (path_result.scope_fingerprint or cache_scope_fingerprint)
+                if path_result is not None
+                else cache_scope_fingerprint
+            ),
+        )
         return Plan(
             action=selected.action,
-            target=self._target_for(state, profile),
+            target=target,
             expected_cost=selected.expected_cost,
             expected_value=selected.expected_value,
             tier=selected.tier,
@@ -1273,4 +1412,5 @@ class Planner:
             detection_score=detection,
             disambiguation=bool(disambiguation_reason),
             disambiguation_reason=disambiguation_reason,
+            decision_rationale=decision_rationale,
         )

@@ -20,7 +20,7 @@ from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Union
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Tuple, Union
 
 from findings_schema import _configured_patterns_present, find_secret_patterns
 
@@ -217,6 +217,10 @@ def require_text(
         if allow_empty:
             return value
         raise GraphValidationError(f"{name} must be non-empty")
+    if value.isalnum():
+        if len(value) > max_length:
+            raise GraphValidationError(f"{name} is too long")
+        return value
     if value[0].isspace() or value[-1].isspace():
         stripped = value.strip()
         if not allow_empty and not stripped:
@@ -225,7 +229,12 @@ def require_text(
             raise GraphValidationError(f"{name} must not have surrounding whitespace")
     if len(value) > max_length:
         raise GraphValidationError(f"{name} is too long")
-    if _CONTROL_CHAR_RE.search(value) is not None:
+    if value.isascii():
+        if not value.isprintable():
+            raise GraphValidationError(
+                f"{name} must not contain control characters"
+            )
+    elif _CONTROL_CHAR_RE.search(value) is not None:
         raise GraphValidationError(f"{name} must not contain control characters")
     return value
 
@@ -394,6 +403,24 @@ def _scan_secrets(
         return
     if kind is dict:
         mapping: Any = value
+    elif kind is set or kind is frozenset:
+        for item in value:
+            if type(item) is str:
+                if item:
+                    _check_text_secret(
+                        item,
+                        "text value",
+                        default_only=default_only,
+                    )
+            else:
+                _scan_secrets(
+                    item,
+                    depth=depth + 1,
+                    lookup=lookup,
+                    validated_keys=validated_keys,
+                    default_only=default_only,
+                )
+        return
     elif kind is list or kind is tuple:
         for item in value:
             _scan_secrets(
@@ -408,7 +435,7 @@ def _scan_secrets(
         return
     elif isinstance(value, MappingABC):
         mapping = value
-    elif isinstance(value, (list, tuple)):
+    elif isinstance(value, (list, tuple, set, frozenset)):
         for item in value:
             _scan_secrets(
                 item,

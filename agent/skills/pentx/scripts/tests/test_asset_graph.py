@@ -1014,6 +1014,8 @@ class AssetGraphModelTest(unittest.TestCase):
                     {"properties": {"token": "abc"}}
                 )
             ),
+            mutate(lambda data: data["nodes"][0].update({"id": "token=abc"})),
+            mutate(lambda data: data["edges"][0].update({"id": "token=edge"})),
             mutate(
                 lambda data: data.update(
                     {

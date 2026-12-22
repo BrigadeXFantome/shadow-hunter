@@ -379,6 +379,7 @@ def find_secret_patterns(
         extra_patterns is None
         and (_configured_checked or not _configured_patterns_present())
     )
+    patterns: Sequence[Tuple[str, Pattern[str], str]]
     if default_only:
         if _SECRET_PREFILTER_RE.search(value.casefold()) is None:
             return []

@@ -37,8 +37,12 @@ def _env_number(
 
 
 def is_termux(environ: Optional[Mapping[str, str]] = None) -> bool:
-    auto = environ is None or environ is os.environ
-    active = os.environ if auto else environ
+    if environ is None or environ is os.environ:
+        active: Mapping[str, str] = os.environ
+        auto = True
+    else:
+        active = environ
+        auto = False
     prefix = str(active.get("PREFIX", "") or "")
     if (
         active.get("TERMUX_VERSION")

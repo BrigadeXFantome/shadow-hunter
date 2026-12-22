@@ -123,16 +123,18 @@ d'acceptation : [`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
 
 ## Sprint 4b — Coût dynamique et planner
 
-**Statut : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S4a
-(AssetGraph) et de la baseline S2 (budget, détection, planner v1). Branche
-prévue : `feat/s4b-dynamic-cost-planner` depuis `feat/pentx-autonomy`. Pas de
-porte `main` : livraison dans le programme avant S5. Critères d'acceptation :
-[`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-planner.md).
+**Statut : `in-progress` — S4b-1 `done` et fusionné via PR
+[#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48) (`85adba5`) ;
+S4b-2 `in-progress` sur `feat/s4b-2-goal-selectors` ; S4b-3 à S4b-5 `todo`.**
+Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
+Branche prévue : `feat/s4b-dynamic-cost-planner` depuis `feat/pentx-autonomy`.
+Pas de porte `main` : livraison dans le programme avant S5. Critères
+d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-planner.md).
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S4b-1 | DynamicCostEngine | ADR-0006 | todo |
-| S4b-2 | Goal selectors | ADR-0006 | todo |
+| S4b-1 | DynamicCostEngine | ADR-0006 | done |
+| S4b-2 | Goal selectors | ADR-0006 | in-progress |
 | S4b-3 | Dijkstra/A*/k-shortest | ADR-0006 | todo |
 | S4b-4 | Alternatives et rationale | ADR-0006 | todo |
 | S4b-5 | Fallback greedy dégradé | ADR-0012 | todo |

@@ -108,7 +108,8 @@ Rules:
 - ADR-0003, ADR-0005, ADR-0007
 - Code: `planner.py` (`PlannerCostCache` borné/invalidable, mode dégradé),
   `action_registry.py`, `execution_policy.py`,
-  `scripts/lib/dynamic_cost.py` (planned for S4b)
+  `scripts/lib/dynamic_cost.py`, `scripts/lib/goal_selectors.py`
 - Tests: `test_mission.py`, `test_planner.py`, `test_graph_performance.py`,
   `benchmark_planner.py`, `benchmark_graph.py`,
-  `scripts/tests/test_dynamic_cost.py` (planned for S4b)
+  `scripts/tests/test_dynamic_cost.py`,
+  `scripts/tests/test_goal_selectors.py`

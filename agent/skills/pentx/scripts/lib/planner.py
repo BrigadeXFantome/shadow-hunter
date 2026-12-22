@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+import confidence
 from action_registry import ActionRegistry, ActionSpec
 from destruction_policy import DestructionPolicyError
 from execution_policy import authorization_tier_for_action, coerce_destruction_policy
@@ -184,10 +185,16 @@ class Plan:
     degraded: bool = False
     policy_version: str = PLANNER_POLICY_VERSION
     detection_score: float = 0.0
+    disambiguation: bool = False
+    disambiguation_reason: str = ""
 
     @property
     def action_id(self) -> str:
         return self.action.action_id
+
+    @property
+    def disambiguation_needed(self) -> bool:
+        return bool(self.disambiguation)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -209,6 +216,9 @@ class Plan:
             "degraded": bool(self.degraded),
             "policy_version": str(self.policy_version),
             "detection_score": round(float(self.detection_score), 4),
+            "disambiguation": bool(self.disambiguation),
+            "disambiguation_needed": bool(self.disambiguation),
+            "disambiguation_reason": str(self.disambiguation_reason),
         }
 
 
@@ -322,6 +332,10 @@ class Planner:
         budget: Any = None,
         detection_score: Any = None,
         policy: Any = None,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
     ) -> Optional[ActionSpec]:
         current = self.plan(
             state,
@@ -331,6 +345,10 @@ class Planner:
             budget=budget,
             detection_score=detection_score,
             policy=policy,
+            graph_confidence=graph_confidence,
+            graph=graph,
+            now=now,
+            confidence_policy=confidence_policy,
         )
         return current.action if current is not None else None
 
@@ -355,11 +373,7 @@ class Planner:
             except ValueError:
                 return 1.0, True
         name = cls._risk_action(action)
-        if name in _CONFIDENCE_BY_RISK_ACTION:
-            return float(_CONFIDENCE_BY_RISK_ACTION[name]), False
-        if name.startswith("EXPLOIT_"):
-            return 0.80, False
-        return 0.30, False
+        return float(confidence.min_confidence_for_action(name)), False
 
     @classmethod
     def _expected_value_for_action(
@@ -403,24 +417,85 @@ class Planner:
             or name in _EVIDENCE_RISK_ACTIONS
         )
 
+    @staticmethod
+    def _graph_confidence_lookup(
+        graph_confidence: Any,
+        finding: Mapping[str, Any],
+    ) -> Tuple[bool, Any]:
+        if not isinstance(graph_confidence, Mapping):
+            return False, None
+        for key_name in ("key", "finding_key", "node_id", "id"):
+            raw_key = finding.get(key_name)
+            if raw_key in (None, ""):
+                continue
+            key = str(raw_key)
+            if key in graph_confidence:
+                return True, graph_confidence.get(key)
+        return False, None
+
     @classmethod
-    def _actual_confidence(cls, action: ActionSpec, findings: Iterable[Any]) -> float:
+    def _confidence_entry_value(
+        cls,
+        entry: Any,
+        fallback: float,
+    ) -> float:
+        if isinstance(entry, Mapping):
+            if "confidence" not in entry:
+                return 0.0
+            raw = entry.get("confidence")
+        elif hasattr(entry, "confidence") and not callable(
+            getattr(entry, "confidence")
+        ):
+            raw = getattr(entry, "confidence")
+        else:
+            raw = entry
+        try:
+            return _number(raw, "graph confidence", 0.0, 1.0)
+        except ValueError:
+            return 0.0 if entry is not None else fallback
+
+    @classmethod
+    def _actual_confidence(
+        cls,
+        action: ActionSpec,
+        findings: Iterable[Any],
+        *,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
+    ) -> float:
         if not cls._requires_evidence(action):
             return 1.0
+        findings_list = list(findings or [])
+        mapping: Any = graph_confidence
+        if mapping is not None and not isinstance(mapping, Mapping):
+            if hasattr(mapping, "nodes") and hasattr(mapping, "edges"):
+                graph = mapping
+                mapping = None
+        if mapping is None and graph is not None:
+            mapping = confidence.confidence_map_from_graph(
+                graph, findings_list, now=now, policy=confidence_policy
+            )
         best = 0.0
-        for finding in findings or []:
+        for finding in findings_list:
             if not isinstance(finding, Mapping):
                 continue
             if str(finding.get("status", "")) != "Confirmed":
                 continue
             raw = finding.get("confidence")
             if raw is None:
-                value = 1.0
+                raw_value = 1.0
             else:
                 try:
-                    value = _number(raw, "finding confidence", 0.0, 1.0)
+                    raw_value = _number(raw, "finding confidence", 0.0, 1.0)
                 except ValueError:
-                    value = 0.0
+                    raw_value = 0.0
+            has_graph, entry = cls._graph_confidence_lookup(mapping, finding)
+            if has_graph:
+                value = cls._confidence_entry_value(entry, raw_value)
+            else:
+                value = raw_value
             if value > best:
                 best = value
         return best
@@ -697,6 +772,10 @@ class Planner:
         budget: Any = None,
         detection_score: Any = None,
         policy: Any = None,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
     ) -> Optional[Plan]:
         degraded = False
         try:
@@ -798,7 +877,14 @@ class Planner:
             elif confidence_config_degraded:
                 rejection = "invalid_min_confidence"
             else:
-                actual_confidence = self._actual_confidence(action, findings_list)
+                actual_confidence = self._actual_confidence(
+                    action,
+                    findings_list,
+                    graph_confidence=graph_confidence,
+                    graph=graph,
+                    now=now,
+                    confidence_policy=confidence_policy,
+                )
                 if actual_confidence + 1e-9 < min_confidence:
                     rejection = "confidence_below_minimum"
             if not rejection:
@@ -823,6 +909,14 @@ class Planner:
                 )
             )
 
+        confidence_blocked = [
+            candidate
+            for candidate in candidates
+            if candidate.rejection == "confidence_below_minimum"
+        ]
+        disambiguation_reason = (
+            "confidence_below_minimum" if confidence_blocked else ""
+        )
         feasible = [candidate for candidate in candidates if not candidate.rejection]
         if not feasible:
             return None
@@ -905,6 +999,8 @@ class Planner:
                 else str(snapshot.requests_remaining)
             )
             parts.append(f"budget_requests_remaining={remaining}")
+        if disambiguation_reason:
+            parts.append(f"disambiguation_required={disambiguation_reason}")
         if degraded:
             parts.append("degraded_fallback")
         rationale = "; ".join(parts)
@@ -921,4 +1017,6 @@ class Planner:
             degraded=degraded,
             policy_version=resolved_policy.version,
             detection_score=detection,
+            disambiguation=bool(disambiguation_reason),
+            disambiguation_reason=disambiguation_reason,
         )

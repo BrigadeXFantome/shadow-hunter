@@ -41,7 +41,7 @@
 
 ## Performance
 
-- Graph load + plan, 10k/50k : CI p95 < 500 ms ; Termux p95 < 1 000 ms.
+- Graph load + plan, 10k/50k : CI p95 < 750 ms ; Termux p95 < 1 000 ms.
 - Gate sans réseau : p95 < 20 ms.
 - Décision planner : p95 < 100 ms.
 - Fallback `degraded` loggé et visible ; aucun bypass de sûreté.

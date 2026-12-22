@@ -53,14 +53,23 @@ Invalidation removes cached costs and gate allows; it does not delete history.
 
 - Loading: snapshot + replay delta.
 - Query: indexed by node id/type, edge endpoints/dimension.
-- Target: 10k nodes / 50k edges within ADR-0012.
-- Degraded mode may skip non-essential annotations; never safety checks.
+- Target: 10k nodes / 50k edges within ADR-0012, verified by
+  `benchmark_graph.py` (cold/warm load+plan, planner decision, no-network gate,
+  p95 and memory).
+- Snapshot builders validate directly without secret-check bypass; timestamp and
+  validation caches are bounded and explicitly clearable for cold benchmarks.
+- Planner cost caches are bounded LRU/TTL and invalidated on policy, scope, or
+  graph-version changes.
+- Performance budget exceedance sets `degraded` mode with metadata, a notice,
+  and dashboard rows; it may skip non-essential annotations, never safety checks.
 
 ## Privacy
 
 - No secrets, credentials, tokens, or raw personal data.
 - Evidence nodes reference content-addressed artifacts.
-- Exports are local and redacted.
+- Exports (`export_snapshot`, `export_json`, `write_export`) are local,
+  canonical, secret-scanned, written atomically with `0600`, and exposed in
+  mission metadata/dashboard (`graph-export.json`).
 
 ## Tests
 

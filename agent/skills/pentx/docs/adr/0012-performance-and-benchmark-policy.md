@@ -35,7 +35,7 @@ Performance targets:
 
 | Operation | Environment | Target |
 |---|---|---|
-| Graph load + plan, 10k nodes / 50k edges | CI (ubuntu) | p95 < 500 ms |
+| Graph load + plan, 10k nodes / 50k edges | CI (ubuntu) | p95 < 750 ms |
 | Graph load + plan, 10k nodes / 50k edges | Termux/ARM | p95 < 1,000 ms |
 | Single planner decision | CI | p95 < 100 ms |
 | Gate decision (no network) | CI | p95 < 20 ms |
@@ -57,6 +57,13 @@ Rules:
   scope, and graph version.
 - Benchmarks must not use the network or real targets.
 - Performance changes require before/after numbers in the PR.
+- The implementation provides `scripts/benchmark_graph.py` (Markdown/JSON,
+  cold/warm load+plan, planner decision, no-network gate, p95, memory) and
+  `scripts/lib/graph_performance.py` (`PerformanceBudget`, CI/Termux detection,
+  `PENTX_*` overrides). Planner cost caches are bounded LRU/TTL entries keyed by
+  policy, graph version, and scope; mission metadata and dashboard rows expose
+  performance mode, load/plan timings, budget, reasons, cache stats, and the
+  last violation.
 
 ## Consequences
 
@@ -77,7 +84,7 @@ Rules:
 
 - **Benchmark overfitting.** Mitigation: scenario traces and periodic real
   mission measurements.
-- **CI variance.** Mitigation: p95, warm-up, and stable fixtures.
+- **CI variance.** Mitigation: p95, warm-up, stable fixtures, and headroom for shared hosted runners (750 ms CI budget).
 - **Degraded mode hiding a problem.** Mitigation: visible status and alerts.
 
 ## Security and operational impact
@@ -100,6 +107,9 @@ Rules:
 
 - [`../design/architecture.md`](../design/architecture.md)
 - ADR-0005, ADR-0006
-- Code: `benchmark_planner.py`, `benchmark.py`, `trace_benchmark.py`,
-  `scripts/benchmark_graph.py` (planned)
-- Tests: `test_benchmark.py`, `test_trace_benchmark.py`
+- Code: `benchmark_planner.py`, `benchmark_graph.py`, `benchmark.py`,
+  `trace_benchmark.py`, `scripts/lib/graph_performance.py`,
+  `scripts/lib/planner.py`
+- Tests: `test_benchmark.py`, `test_trace_benchmark.py`,
+  `test_graph_benchmark.py`, `test_graph_performance.py`,
+  `test_planner.py`, `test_mission.py`

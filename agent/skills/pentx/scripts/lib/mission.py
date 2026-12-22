@@ -42,6 +42,7 @@ from graph_events import (
 )
 from graph_ingest import GraphDelta, GraphIngestor
 from graph_loader import DEFAULT_SNAPSHOT_FILENAME, GraphLoader
+from graph_performance import PerformanceBudget
 from mission_trace import TRACE_FILENAME, MissionTrace
 from pentx_common import FindingsStore, PHASE_DIRECTORIES
 from planner import Planner
@@ -485,6 +486,7 @@ class MissionController:
         self.graph_dir = self.mission_dir / "graph"
         self.graph_events_path = self.graph_dir / GRAPH_EVENTS_FILENAME
         self.graph_snapshot_path = self.graph_dir / DEFAULT_SNAPSHOT_FILENAME
+        self.graph_export_path = self.graph_dir / "graph-export.json"
         self.graph_loader: Optional[GraphLoader] = None
         self.graph_ingestor: Optional[GraphIngestor] = None
         self.graph_delta: Optional[GraphDelta] = None
@@ -497,6 +499,12 @@ class MissionController:
         self._graph_invalidation_initialized = False
         self._last_mandate_fingerprint: Optional[str] = None
         self._last_scope_fingerprint: Optional[str] = None
+        self._graph_scope_fingerprint = ""
+        self._performance_budget = PerformanceBudget.from_environment()
+        self._graph_load_ms = 0.0
+        self._graph_last_plan_ms = 0.0
+        self._graph_performance_degraded = False
+        self._graph_performance_reasons: List[str] = []
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
 
@@ -654,13 +662,15 @@ class MissionController:
                     invalidate("confidence_policy_changed")
         if graph_changed or policy_changed:
             self.context.clear_authorization_cache()
+            reason = (
+                "graph_version_changed"
+                if graph_changed
+                else "confidence_policy_changed"
+            )
+            self._invalidate_planner_cost_cache(reason)
             metadata = self._update_graph_metadata(state)
             invalidation = {
-                "kind": (
-                    "graph_version_changed"
-                    if graph_changed
-                    else "confidence_policy_changed"
-                ),
+                "kind": reason,
                 "previous_graph_version": previous_version,
                 "graph_version": version,
                 "previous_policy_version": previous_policy,
@@ -674,18 +684,8 @@ class MissionController:
         self._graph_invalidation_initialized = True
 
     def _sync_scope_invalidation(self, state: MissionState) -> None:
-        data = {
-            "scope_context": state.scope_context,
-            "scope": self.scope,
-            "excluded": self.excluded,
-            "ports": self.ports,
-        }
-        try:
-            fingerprint = json.dumps(
-                data, sort_keys=True, separators=(",", ":"), default=str
-            )
-        except Exception:
-            fingerprint = repr(data)
+        fingerprint = self._scope_fingerprint_value(state)
+        self._graph_scope_fingerprint = fingerprint
         if (
             self._last_scope_fingerprint is not None
             and fingerprint != self._last_scope_fingerprint
@@ -695,6 +695,7 @@ class MissionController:
                 if callable(invalidate):
                     invalidate("scope_changed")
             self.context.clear_authorization_cache()
+            self._invalidate_planner_cost_cache("scope_changed")
             invalidation = {
                 "kind": "scope_changed",
                 "at": _utc_now(),
@@ -710,6 +711,139 @@ class MissionController:
             metadata = {}
             state.metadata["graph"] = metadata
         return metadata
+
+    def _invalidate_planner_cost_cache(self, reason: str) -> None:
+        invalidate = getattr(self.planner, "invalidate_cost_cache", None)
+        if callable(invalidate):
+            try:
+                invalidate(reason)
+            except Exception:
+                pass
+
+    def _planner_cost_cache_stats(self) -> Dict[str, Any]:
+        stats = getattr(self.planner, "cost_cache_stats", None)
+        if not callable(stats):
+            return {}
+        try:
+            value = stats()
+        except Exception:
+            return {}
+        return dict(value) if isinstance(value, Mapping) else {}
+
+    def _performance_metadata(
+        self, metadata: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        performance = metadata.get("performance")
+        if not isinstance(performance, dict):
+            performance = {}
+            metadata["performance"] = performance
+        performance["mode"] = (
+            "degraded" if self._graph_performance_degraded else "normal"
+        )
+        performance["budget"] = self._performance_budget.to_dict()
+        performance["graph_load_ms"] = round(float(self._graph_load_ms), 3)
+        performance["last_plan_ms"] = round(
+            float(self._graph_last_plan_ms), 3
+        )
+        performance["reasons"] = list(self._graph_performance_reasons)
+        cache_stats = self._planner_cost_cache_stats()
+        if cache_stats:
+            performance["cost_cache"] = cache_stats
+        performance.setdefault("last_benchmark", None)
+        return performance
+
+    def _set_performance_degraded(
+        self,
+        state: MissionState,
+        reason_code: str,
+        message: str = "",
+        *,
+        notice: bool = True,
+    ) -> None:
+        self._graph_performance_degraded = True
+        if reason_code and reason_code not in self._graph_performance_reasons:
+            self._graph_performance_reasons.append(reason_code)
+        metadata = self._update_graph_metadata(state)
+        performance = self._performance_metadata(metadata)
+        if message or reason_code:
+            performance["last_violation"] = {
+                "reason_code": str(reason_code or ""),
+                "message": str(message or reason_code or ""),
+                "at": _utc_now(),
+            }
+        metadata["degraded"] = True
+        if notice:
+            text = (
+                "performance budget exceeded; using cached plan costs and "
+                "greedy selection while preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_performance_degraded",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [GRAPH] {text}")
+
+    def _record_graph_load_performance(
+        self, state: MissionState, load_ms: float
+    ) -> None:
+        self._graph_load_ms = max(0.0, float(load_ms))
+        exceeded, message = self._performance_budget.graph_exceeded(
+            self._graph_load_ms, 0.0
+        )
+        if exceeded:
+            self._set_performance_degraded(
+                state,
+                "graph_load_plan_budget",
+                message,
+            )
+        else:
+            self._update_graph_metadata(state)
+
+    def _record_plan_performance(
+        self, state: MissionState, plan_ms: float
+    ) -> None:
+        self._graph_last_plan_ms = max(0.0, float(plan_ms))
+        graph_exceeded, graph_message = (
+            self._performance_budget.graph_exceeded(
+                self._graph_load_ms, self._graph_last_plan_ms
+            )
+        )
+        plan_exceeded, plan_message = (
+            self._performance_budget.planner_exceeded(
+                self._graph_last_plan_ms
+            )
+        )
+        if graph_exceeded:
+            self._set_performance_degraded(
+                state,
+                "graph_load_plan_budget",
+                graph_message,
+            )
+        elif plan_exceeded:
+            self._set_performance_degraded(
+                state,
+                "planner_decision_budget",
+                plan_message,
+            )
+        else:
+            self._update_graph_metadata(state)
+
+    def _scope_fingerprint_value(self, state: MissionState) -> str:
+        data = {
+            "scope_context": state.scope_context,
+            "scope": self.scope,
+            "excluded": self.excluded,
+            "ports": self.ports,
+        }
+        try:
+            return json.dumps(
+                data, sort_keys=True, separators=(",", ":"), default=str
+            )
+        except Exception:
+            return repr(data)
 
     def _append_graph_notice(
         self,
@@ -804,14 +938,28 @@ class MissionController:
             metadata["status"] = "ok"
         if error:
             metadata["error"] = error
+        self._performance_metadata(metadata)
+        metadata.setdefault(
+            "export",
+            {
+                "path": str(self.graph_export_path),
+                "status": "pending",
+            },
+        )
         snapshot = metadata.get("snapshot")
         fallback = bool(
             isinstance(snapshot, dict) and snapshot.get("fallback")
+        )
+        performance = metadata.get("performance")
+        performance_degraded = bool(
+            isinstance(performance, dict)
+            and performance.get("mode") == "degraded"
         )
         metadata["degraded"] = bool(
             metadata.get("status") != "ok"
             or error
             or fallback
+            or performance_degraded
         )
         return metadata
 
@@ -879,6 +1027,7 @@ class MissionController:
             actor="mission-graph",
         )
         self.graph_loader = loader
+        load_started = time.monotonic()
         try:
             loader.load()
         except GraphError as exc:
@@ -887,15 +1036,23 @@ class MissionController:
         except Exception as exc:
             self._mark_graph_failure(state, exc, status="read_only")
             return None
+        load_ms = (time.monotonic() - load_started) * 1000.0
         self.graph_ingestor = GraphIngestor(loader, actor="mission-graph")
         self._sync_graph_invalidation(state)
         if loader.snapshot_fallback:
+            self._set_performance_degraded(
+                state,
+                "snapshot_fallback",
+                "snapshot fallback active",
+                notice=False,
+            )
             self._record_graph_degraded(
                 state,
                 "graph_snapshot_fallback",
                 "asset graph snapshot fallback: "
                 f"{loader.snapshot_error or 'invalid snapshot'}",
             )
+        self._record_graph_load_performance(state, load_ms)
         if loader.truncated_tail or loader.graph.read_only:
             reason = loader.graph.read_only_reason or (
                 "event log has a truncated tail; explicit repair is required"
@@ -1114,6 +1271,32 @@ class MissionController:
             self._snapshot_graph(
                 state, phase=self._graph_current_phase(state)
             )
+        try:
+            exported = loader.export(self.graph_export_path)
+        except (GraphError, OSError) as exc:
+            self._record_graph_degraded(
+                state,
+                "graph_export_failed",
+                f"asset graph export failed: {type(exc).__name__}: {exc}",
+                impact_class="confidentiality",
+            )
+            return
+        metadata = self._update_graph_metadata(state)
+        export_meta = metadata.get("export")
+        if not isinstance(export_meta, dict):
+            export_meta = {}
+            metadata["export"] = export_meta
+        export_meta.update(
+            {
+                "path": str(exported.get("path", self.graph_export_path)),
+                "status": "written",
+                "format": str(exported.get("format", "canonical-json")),
+                "graph_version": int(exported.get("graph_version", 0)),
+                "nodes": int(exported.get("nodes", 0)),
+                "edges": int(exported.get("edges", 0)),
+                "written_at": _utc_now(),
+            }
+        )
 
     def _open_or_create_session(
         self,
@@ -2558,6 +2741,7 @@ class MissionController:
                     except Exception:
                         detection_status = {"score": 1.0}
             plan = None
+            plan_started = time.monotonic()
             confidence_now = _utc_now()
             graph_confidence = self._graph_confidence_map(
                 state,
@@ -2565,14 +2749,22 @@ class MissionController:
                 now=confidence_now,
                 policy=self.confidence_policy,
             )
+            graph_version_value = None
+            if self.graph_loader is not None:
+                graph_version_value = int(
+                    self.graph_loader.graph.graph_version
+                )
+            performance_values = (
+                ("graph_confidence", graph_confidence),
+                ("now", confidence_now),
+                ("confidence_policy", self.confidence_policy),
+                ("graph_version", graph_version_value),
+                ("scope_fingerprint", self._graph_scope_fingerprint),
+                ("degraded_mode", self._graph_performance_degraded),
+            )
             if hasattr(self.planner, "plan"):
                 plan_kwargs: Dict[str, Any] = {}
-                planner_values = (
-                    ("graph_confidence", graph_confidence),
-                    ("now", confidence_now),
-                    ("confidence_policy", self.confidence_policy),
-                )
-                for name, value in planner_values:
+                for name, value in performance_values:
                     if self._planner_accepts(self.planner.plan, name):
                         plan_kwargs[name] = value
                 plan = self.planner.plan(
@@ -2609,12 +2801,7 @@ class MissionController:
                     }
             else:
                 action_kwargs: Dict[str, Any] = {}
-                planner_values = (
-                    ("graph_confidence", graph_confidence),
-                    ("now", confidence_now),
-                    ("confidence_policy", self.confidence_policy),
-                )
-                for name, value in planner_values:
+                for name, value in performance_values:
                     if self._planner_accepts(self.planner.next_action, name):
                         action_kwargs[name] = value
                 spec = self.planner.next_action(
@@ -2624,6 +2811,9 @@ class MissionController:
                     self.coverage,
                     **action_kwargs,
                 )
+            self._record_plan_performance(
+                state, (time.monotonic() - plan_started) * 1000.0
+            )
             if spec is None:
                 state.status = "done"
                 state.stop_reason = "no remaining actions"

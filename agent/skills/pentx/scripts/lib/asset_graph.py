@@ -4,8 +4,15 @@
 from __future__ import annotations
 
 import math
+import os
+import re
+import tempfile
+from contextvars import ContextVar
+from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from graph_events import (
@@ -22,6 +29,7 @@ from graph_events import (
     GraphWriteError,
     IntegrityError,
     canonical_json,
+    clear_validation_caches,
     compute_event_hash,
     ensure_no_secrets,
     format_timestamp,
@@ -84,6 +92,11 @@ EDGE_DIMENSION_BY_TYPE: Mapping[str, str] = MappingProxyType(
 EDGE_TYPES = frozenset(EDGE_DIMENSION_BY_TYPE)
 CONFLICT_STATES = frozenset({"none", "conflict", "resolved"})
 DIRECTIONS = frozenset({"in", "out", "both"})
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SNAPSHOT_SECRETS_CHECKED: ContextVar[bool] = ContextVar(
+    "_SNAPSHOT_SECRETS_CHECKED", default=False
+)
+_EMPTY_PROPERTIES: Mapping[str, Any] = MappingProxyType({})
 
 _NODE_FIELDS = frozenset(
     {
@@ -209,55 +222,89 @@ _BUDGET_SIGNAL_FIELDS = frozenset(
 )
 
 
+def clear_graph_caches() -> None:
+    _normalize_timestamp_cached.cache_clear()
+    clear_validation_caches()
+
+
 def _validate_node_type(value: Any) -> str:
-    if not isinstance(value, str) or value not in NODE_TYPES:
-        raise GraphValidationError("node type is invalid")
+    if type(value) is not str or value not in NODE_TYPES:
+        if not isinstance(value, str) or value not in NODE_TYPES:
+            raise GraphValidationError("node type is invalid")
     return value
 
 
 def _validate_edge_type(value: Any) -> str:
-    if not isinstance(value, str) or value not in EDGE_TYPES:
-        raise GraphValidationError("edge type is invalid")
+    if type(value) is not str or value not in EDGE_TYPES:
+        if not isinstance(value, str) or value not in EDGE_TYPES:
+            raise GraphValidationError("edge type is invalid")
     return value
 
 
 def _validate_dimension(value: Any, edge_type: str) -> str:
-    if not isinstance(value, str) or value not in EDGE_DIMENSIONS:
-        raise GraphValidationError("edge dimension is invalid")
     expected = EDGE_DIMENSION_BY_TYPE[edge_type]
+    if type(value) is str and value == expected:
+        return value
+    if type(value) is not str or value not in EDGE_DIMENSIONS:
+        if not isinstance(value, str) or value not in EDGE_DIMENSIONS:
+            raise GraphValidationError("edge dimension is invalid")
     if value != expected:
         raise GraphValidationError("edge dimension does not match edge type")
     return value
 
 
 def _validate_confidence(value: Any, name: str = "confidence") -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    kind = type(value)
+    if kind is float and 0.0 <= value <= 1.0:
+        return value
+    if kind is int and 0 <= value <= 1:
+        return float(value)
+    if kind is bool or (
+        kind is not int
+        and kind is not float
+        and (isinstance(value, bool) or not isinstance(value, (int, float)))
+    ):
         raise GraphValidationError(f"{name} must be a number between 0 and 1")
-    number = float(value)
+    if kind is float:
+        number = value
+    elif kind is int:
+        number = float(value)
+    else:
+        number = float(value)
     if not math.isfinite(number) or number < 0.0 or number > 1.0:
         raise GraphValidationError(f"{name} must be between 0 and 1")
     return number
 
 
 def _validate_version(value: Any, name: str = "version") -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise GraphValidationError(f"{name} must be an integer")
+    if type(value) is not int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise GraphValidationError(f"{name} must be an integer")
+        value = int(value)
     if value < 1:
         raise GraphValidationError(f"{name} must be >= 1")
     return value
 
 
 def _validate_conflict_state(value: Any) -> str:
-    if not isinstance(value, str) or value not in CONFLICT_STATES:
-        raise GraphValidationError("conflict_state is invalid")
+    if type(value) is not str or value not in CONFLICT_STATES:
+        if not isinstance(value, str) or value not in CONFLICT_STATES:
+            raise GraphValidationError("conflict_state is invalid")
     return value
 
 
 def _normalize_labels(value: Any, name: str = "labels") -> Tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)):
-        raise GraphValidationError(f"{name} must be a list of strings")
+    kind = type(value)
+    if kind is list or kind is tuple:
+        if not value:
+            return ()
+    else:
+        if not isinstance(value, (list, tuple)):
+            raise GraphValidationError(f"{name} must be a list of strings")
+        if not value:
+            return ()
     if len(value) > MAX_LABEL_COUNT:
         raise GraphValidationError(f"{name} has too many entries")
     labels: List[str] = []
@@ -267,7 +314,7 @@ def _normalize_labels(value: Any, name: str = "labels") -> Tuple[str, ...]:
             raise GraphValidationError(f"{name} entries must be non-empty strings")
         if len(item) > MAX_LABEL_LENGTH:
             raise GraphValidationError(f"{name} entry is too long")
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in item):
+        if _CONTROL_CHAR_RE.search(item) is not None:
             raise GraphValidationError(
                 f"{name} entries must not contain control characters"
             )
@@ -280,8 +327,15 @@ def _normalize_labels(value: Any, name: str = "labels") -> Tuple[str, ...]:
 def _normalize_evidence_ids(value: Any) -> Tuple[str, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)):
-        raise GraphValidationError("evidence_ids must be a list of strings")
+    kind = type(value)
+    if kind is list or kind is tuple:
+        if not value:
+            return ()
+    else:
+        if not isinstance(value, (list, tuple)):
+            raise GraphValidationError("evidence_ids must be a list of strings")
+        if not value:
+            return ()
     if len(value) > MAX_EVIDENCE_IDS:
         raise GraphValidationError("evidence_ids has too many entries")
     result: List[str] = []
@@ -296,8 +350,15 @@ def _normalize_evidence_ids(value: Any) -> Tuple[str, ...]:
 
 def _normalize_properties(value: Any) -> Mapping[str, Any]:
     if value is None:
-        return MappingProxyType({})
-    if not isinstance(value, Mapping):
+        return _EMPTY_PROPERTIES
+    kind = type(value)
+    if kind is dict:
+        if not value:
+            return _EMPTY_PROPERTIES
+    elif isinstance(value, MappingABC):
+        if not value:
+            return _EMPTY_PROPERTIES
+    else:
         raise GraphValidationError("properties must be an object")
     plain = thaw_json(value)
     if type(plain) is not dict:
@@ -312,7 +373,14 @@ def _normalize_properties(value: Any) -> Mapping[str, Any]:
 def _normalize_provenance(value: Any) -> Tuple[Mapping[str, Any], ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)):
+    kind = type(value)
+    if kind is list or kind is tuple:
+        if not value:
+            return ()
+    elif isinstance(value, (list, tuple)):
+        if not value:
+            return ()
+    else:
         raise GraphValidationError("provenance must be a list of objects")
     if len(value) > MAX_PROVENANCE_ITEMS:
         raise GraphValidationError("provenance has too many entries")
@@ -330,7 +398,14 @@ def _normalize_provenance(value: Any) -> Tuple[Mapping[str, Any], ...]:
 def _normalize_signals(value: Any) -> Tuple[Any, ...]:
     if value is None:
         return ()
-    if not isinstance(value, (list, tuple)):
+    kind = type(value)
+    if kind is list or kind is tuple:
+        if not value:
+            return ()
+    elif isinstance(value, (list, tuple)):
+        if not value:
+            return ()
+    else:
         raise GraphValidationError("signals must be a list")
     if len(value) > MAX_SIGNALS_ITEMS:
         raise GraphValidationError("signals has too many entries")
@@ -342,17 +417,36 @@ def _normalize_signals(value: Any) -> Tuple[Any, ...]:
     return tuple(freeze_json(item) for item in plain)
 
 
+def _normalize_timestamp_pair(
+    value: Any,
+    name: str,
+    *,
+    allow_empty: bool = False,
+) -> Tuple[str, Optional[Any]]:
+    if value is None or value == "":
+        if allow_empty:
+            return "", None
+        raise GraphValidationError(f"{name} is required")
+    if type(value) is not str:
+        parse_timestamp(value, name)
+    return _normalize_timestamp_cached(value, name)
+
+
+@lru_cache(maxsize=4096)
+def _normalize_timestamp_cached(value: str, name: str) -> Tuple[str, Any]:
+    parsed = parse_timestamp(value, name)
+    return format_timestamp(parsed), parsed
+
+
 def _normalize_timestamp(
     value: Any,
     name: str,
     *,
     allow_empty: bool = False,
 ) -> str:
-    if value in (None, ""):
-        if allow_empty:
-            return ""
-        raise GraphValidationError(f"{name} is required")
-    return format_timestamp(parse_timestamp(value, name))
+    return _normalize_timestamp_pair(
+        value, name, allow_empty=allow_empty
+    )[0]
 
 
 def _normalize_policy_version(value: Any, *, allow_empty: bool = True) -> str:
@@ -372,7 +466,7 @@ def _require_reason(value: Any, name: str = "reason") -> str:
         raise GraphValidationError(f"{name} must be a string")
     if len(value) > MAX_REASON_LENGTH:
         raise GraphValidationError(f"{name} is too long")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if _CONTROL_CHAR_RE.search(value) is not None:
         raise GraphValidationError(f"{name} must not contain control characters")
     return value
 
@@ -382,7 +476,8 @@ def _parse_event_time(event: Mapping[str, Any]) -> str:
 
 
 def _reject_unknown_fields(data: Mapping[str, Any], allowed: Iterable[str], kind: str) -> None:
-    if set(data) - set(allowed):
+    allowed_set = allowed if isinstance(allowed, (set, frozenset)) else set(allowed)
+    if not data.keys() <= allowed_set:
         raise GraphValidationError(f"{kind} has unknown fields")
 
 
@@ -436,7 +531,7 @@ def _resolve_target(payload: Mapping[str, Any], event_type: str) -> Tuple[str, s
     )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GraphNode:
     id: str
     type: str
@@ -445,7 +540,7 @@ class GraphNode:
     source: str
     labels: Tuple[str, ...] = ()
     properties: Mapping[str, Any] = field(
-        default_factory=lambda: MappingProxyType({})
+        default_factory=lambda: _EMPTY_PROPERTIES
     )
     created_at: str = ""
     updated_at: str = ""
@@ -477,9 +572,17 @@ class GraphNode:
         )
         object.__setattr__(self, "labels", _normalize_labels(self.labels))
         object.__setattr__(self, "properties", _normalize_properties(self.properties))
-        created = _normalize_timestamp(self.created_at, "node.created_at")
-        updated = _normalize_timestamp(self.updated_at, "node.updated_at")
-        if parse_timestamp(updated) < parse_timestamp(created):
+        created, created_dt = _normalize_timestamp_pair(
+            self.created_at, "node.created_at"
+        )
+        updated, updated_dt = _normalize_timestamp_pair(
+            self.updated_at, "node.updated_at"
+        )
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("node timestamps are required")
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("node timestamps are required")
+        if updated_dt < created_dt:
             raise GraphValidationError("node.updated_at precedes node.created_at")
         object.__setattr__(self, "created_at", created)
         object.__setattr__(self, "updated_at", updated)
@@ -497,22 +600,21 @@ class GraphNode:
             self, "provenance", _normalize_provenance(self.provenance)
         )
         object.__setattr__(self, "signals", _normalize_signals(self.signals))
-        object.__setattr__(
-            self,
-            "conflict_state",
-            _validate_conflict_state(self.conflict_state),
-        )
+        conflict_state = self.conflict_state
+        if type(conflict_state) is not str or conflict_state != "none":
+            conflict_state = _validate_conflict_state(conflict_state)
+        object.__setattr__(self, "conflict_state", conflict_state)
         object.__setattr__(
             self, "evidence_ids", _normalize_evidence_ids(self.evidence_ids)
         )
         if not isinstance(self.invalidated, bool):
             raise GraphValidationError("node.invalidated must be a boolean")
-        invalidated_at = _normalize_timestamp(
+        invalidated_at, invalidated_dt = _normalize_timestamp_pair(
             self.invalidated_at, "node.invalidated_at", allow_empty=True
         )
         if self.invalidated and not invalidated_at:
             raise GraphValidationError("invalidated node requires invalidated_at")
-        if invalidated_at and parse_timestamp(invalidated_at) < parse_timestamp(created):
+        if invalidated_dt is not None and invalidated_dt < created_dt:
             raise GraphValidationError(
                 "node.invalidated_at precedes node.created_at"
             )
@@ -530,17 +632,18 @@ class GraphNode:
             "invalidated_reason",
             _require_reason(self.invalidated_reason, "node.invalidated_reason"),
         )
-        object.__setattr__(
-            self,
-            "superseded_by",
-            require_text(
+        if type(self.superseded_by) is str and not self.superseded_by:
+            superseded_by = ""
+        else:
+            superseded_by = require_text(
                 self.superseded_by,
                 "node.superseded_by",
                 max_length=MAX_ID_LENGTH,
                 allow_empty=True,
-            ),
-        )
-        ensure_no_secrets(self.to_dict())
+            )
+        object.__setattr__(self, "superseded_by", superseded_by)
+        if not _SNAPSHOT_SECRETS_CHECKED.get():
+            ensure_no_secrets(self.to_dict())
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -567,7 +670,7 @@ class GraphNode:
         }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class GraphEdge:
     id: str
     from_id: str
@@ -579,7 +682,7 @@ class GraphEdge:
     source: str = ""
     labels: Tuple[str, ...] = ()
     properties: Mapping[str, Any] = field(
-        default_factory=lambda: MappingProxyType({})
+        default_factory=lambda: _EMPTY_PROPERTIES
     )
     created_at: str = ""
     updated_at: str = ""
@@ -628,9 +731,17 @@ class GraphEdge:
         )
         object.__setattr__(self, "labels", _normalize_labels(self.labels))
         object.__setattr__(self, "properties", _normalize_properties(self.properties))
-        created = _normalize_timestamp(self.created_at, "edge.created_at")
-        updated = _normalize_timestamp(self.updated_at, "edge.updated_at")
-        if parse_timestamp(updated) < parse_timestamp(created):
+        created, created_dt = _normalize_timestamp_pair(
+            self.created_at, "edge.created_at"
+        )
+        updated, updated_dt = _normalize_timestamp_pair(
+            self.updated_at, "edge.updated_at"
+        )
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("edge timestamps are required")
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("edge timestamps are required")
+        if updated_dt < created_dt:
             raise GraphValidationError("edge.updated_at precedes edge.created_at")
         object.__setattr__(self, "created_at", created)
         object.__setattr__(self, "updated_at", updated)
@@ -648,22 +759,21 @@ class GraphEdge:
             self, "provenance", _normalize_provenance(self.provenance)
         )
         object.__setattr__(self, "signals", _normalize_signals(self.signals))
-        object.__setattr__(
-            self,
-            "conflict_state",
-            _validate_conflict_state(self.conflict_state),
-        )
+        conflict_state = self.conflict_state
+        if type(conflict_state) is not str or conflict_state != "none":
+            conflict_state = _validate_conflict_state(conflict_state)
+        object.__setattr__(self, "conflict_state", conflict_state)
         object.__setattr__(
             self, "evidence_ids", _normalize_evidence_ids(self.evidence_ids)
         )
         if not isinstance(self.invalidated, bool):
             raise GraphValidationError("edge.invalidated must be a boolean")
-        invalidated_at = _normalize_timestamp(
+        invalidated_at, invalidated_dt = _normalize_timestamp_pair(
             self.invalidated_at, "edge.invalidated_at", allow_empty=True
         )
         if self.invalidated and not invalidated_at:
             raise GraphValidationError("invalidated edge requires invalidated_at")
-        if invalidated_at and parse_timestamp(invalidated_at) < parse_timestamp(created):
+        if invalidated_dt is not None and invalidated_dt < created_dt:
             raise GraphValidationError(
                 "edge.invalidated_at precedes edge.created_at"
             )
@@ -681,17 +791,18 @@ class GraphEdge:
             "invalidated_reason",
             _require_reason(self.invalidated_reason, "edge.invalidated_reason"),
         )
-        object.__setattr__(
-            self,
-            "superseded_by",
-            require_text(
+        if type(self.superseded_by) is str and not self.superseded_by:
+            superseded_by = ""
+        else:
+            superseded_by = require_text(
                 self.superseded_by,
                 "edge.superseded_by",
                 max_length=MAX_ID_LENGTH,
                 allow_empty=True,
-            ),
-        )
-        ensure_no_secrets(self.to_dict())
+            )
+        object.__setattr__(self, "superseded_by", superseded_by)
+        if not _SNAPSHOT_SECRETS_CHECKED.get():
+            ensure_no_secrets(self.to_dict())
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -719,6 +830,148 @@ class GraphEdge:
             "invalidated_reason": self.invalidated_reason,
             "superseded_by": self.superseded_by,
         }
+
+
+_SNAPSHOT_TEXT_FIELDS = (
+    "id",
+    "source",
+    "invalidated_by",
+    "invalidated_reason",
+    "superseded_by",
+)
+_EDGE_SNAPSHOT_TEXT_FIELDS = (
+    "id",
+    "from",
+    "to",
+    "source",
+    "invalidated_by",
+    "invalidated_reason",
+    "superseded_by",
+)
+
+
+def _ensure_snapshot_no_secrets(
+    plain: Mapping[str, Any], raw_nodes: Any, raw_edges: Any
+) -> None:
+    candidates: Set[str] = set()
+    add = candidates.add
+    for key in ("mission_id", "last_event_hash", "policy_version"):
+        value = plain.get(key)
+        if type(value) is str and value:
+            add(value)
+    for raw in raw_nodes if type(raw_nodes) is list else ():
+        if type(raw) is not dict:
+            ensure_no_secrets(raw)
+            continue
+        if len(raw) == len(_NODE_FIELDS):
+            try:
+                value = raw["id"]
+                if type(value) is not str:
+                    raise TypeError
+                add(value)
+                value = raw["source"]
+                if type(value) is not str:
+                    raise TypeError
+                add(value)
+                value = raw["invalidated_by"]
+                if type(value) is str and value:
+                    add(value)
+                value = raw["invalidated_reason"]
+                if type(value) is str and value:
+                    add(value)
+                value = raw["superseded_by"]
+                if type(value) is str and value:
+                    add(value)
+                for field_name in ("labels", "evidence_ids"):
+                    values = raw[field_name]
+                    if type(values) is not list and type(values) is not tuple:
+                        raise TypeError
+                    for item in values:
+                        if type(item) is str and item:
+                            add(item)
+                for field_name in ("properties", "provenance", "signals"):
+                    value = raw[field_name]
+                    if value:
+                        ensure_no_secrets(value)
+            except (KeyError, TypeError):
+                pass
+            else:
+                continue
+        if not raw.keys() <= _NODE_FIELDS:
+            for field_name in raw:
+                if field_name not in _NODE_FIELDS:
+                    ensure_no_secrets({field_name: raw[field_name]})
+                    break
+        for field_name in _SNAPSHOT_TEXT_FIELDS:
+            value = raw.get(field_name)
+            if type(value) is str and value:
+                add(value)
+        for field_name in ("labels", "evidence_ids"):
+            value = raw.get(field_name)
+            if type(value) is list or type(value) is tuple:
+                for item in value:
+                    if type(item) is str and item:
+                        add(item)
+        for field_name in ("properties", "provenance", "signals"):
+            value = raw.get(field_name)
+            if value:
+                ensure_no_secrets(value)
+    for raw in raw_edges if type(raw_edges) is list else ():
+        if type(raw) is not dict:
+            ensure_no_secrets(raw)
+            continue
+        if len(raw) == len(_EDGE_FIELDS):
+            try:
+                for field_name in ("id", "from", "to", "source"):
+                    value = raw[field_name]
+                    if type(value) is not str:
+                        raise TypeError
+                    add(value)
+                value = raw["invalidated_by"]
+                if type(value) is str and value:
+                    add(value)
+                value = raw["invalidated_reason"]
+                if type(value) is str and value:
+                    add(value)
+                value = raw["superseded_by"]
+                if type(value) is str and value:
+                    add(value)
+                for field_name in ("labels", "evidence_ids"):
+                    values = raw[field_name]
+                    if type(values) is not list and type(values) is not tuple:
+                        raise TypeError
+                    for item in values:
+                        if type(item) is str and item:
+                            add(item)
+                for field_name in ("properties", "provenance", "signals"):
+                    value = raw[field_name]
+                    if value:
+                        ensure_no_secrets(value)
+            except (KeyError, TypeError):
+                pass
+            else:
+                continue
+        if not raw.keys() <= _EDGE_FIELDS:
+            for field_name in raw:
+                if field_name not in _EDGE_FIELDS:
+                    ensure_no_secrets({field_name: raw[field_name]})
+                    break
+        for field_name in _EDGE_SNAPSHOT_TEXT_FIELDS:
+            value = raw.get(field_name)
+            if type(value) is str and value:
+                add(value)
+        for field_name in ("labels", "evidence_ids"):
+            value = raw.get(field_name)
+            if type(value) is list or type(value) is tuple:
+                for item in value:
+                    if type(item) is str and item:
+                        add(item)
+        for field_name in ("properties", "provenance", "signals"):
+            value = raw.get(field_name)
+            if value:
+                ensure_no_secrets(value)
+    if candidates:
+        ensure_no_secrets(candidates)
 
 
 @dataclass
@@ -1622,11 +1875,20 @@ class AssetGraph:
         self._last_event_hash = str(event["hash"])
 
     def _add_edge_indexes(self, edge: GraphEdge) -> None:
-        self._active_edges.add(edge.id)
-        self._edges_by_type[edge.type].add(edge.id)
-        self._edges_by_dimension[edge.dimension].add(edge.id)
-        self._edges_by_from.setdefault(edge.from_id, set()).add(edge.id)
-        self._edges_by_to.setdefault(edge.to_id, set()).add(edge.id)
+        edge_id = edge.id
+        self._active_edges.add(edge_id)
+        self._edges_by_type[edge.type].add(edge_id)
+        self._edges_by_dimension[edge.dimension].add(edge_id)
+        from_edges = self._edges_by_from.get(edge.from_id)
+        if from_edges is None:
+            self._edges_by_from[edge.from_id] = {edge_id}
+        else:
+            from_edges.add(edge_id)
+        to_edges = self._edges_by_to.get(edge.to_id)
+        if to_edges is None:
+            self._edges_by_to[edge.to_id] = {edge_id}
+        else:
+            to_edges.add(edge_id)
 
     def _remove_edge_indexes(self, edge: GraphEdge) -> None:
         self._active_edges.discard(edge.id)
@@ -1823,17 +2085,76 @@ class AssetGraph:
             "edges": edges,
         }
 
+    def export_snapshot(self) -> Dict[str, Any]:
+        state = self.to_dict()
+        validate_json_value(state, max_items=None)
+        ensure_no_secrets(state)
+        return state
+
+    def export_json(self) -> str:
+        return canonical_json(
+            self.export_snapshot(), max_items=None
+        ).decode("utf-8")
+
+    def write_export(self, path: Any) -> Dict[str, Any]:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = self.export_json()
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            dir=str(target.parent),
+        )
+        temp_path = Path(temp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_path, 0o600)
+            os.replace(str(temp_path), str(target))
+            os.chmod(target, 0o600)
+        except Exception:
+            try:
+                if temp_path.exists():
+                    temp_path.unlink()
+            except OSError:
+                pass
+            raise
+        return {
+            "path": str(target),
+            "format": "canonical-json",
+            "schema_version": GRAPH_SCHEMA_VERSION,
+            "mission_id": self._mission_id,
+            "graph_version": int(self._graph_version),
+            "last_event_hash": self._last_event_hash,
+            "policy_version": self._policy_version,
+            "nodes": len(self._nodes),
+            "edges": len(self._edges),
+        }
+
     @classmethod
     def from_snapshot(cls, snapshot: Mapping[str, Any]) -> "AssetGraph":
-        if not isinstance(snapshot, Mapping):
+        if not isinstance(snapshot, MappingABC):
             raise GraphValidationError("snapshot must be an object")
-        plain = thaw_json(snapshot)
+        raw_nodes = snapshot.get("nodes")
+        raw_edges = snapshot.get("edges")
+        if (
+            type(snapshot) is dict
+            and type(raw_nodes) is list
+            and type(raw_edges) is list
+        ):
+            plain = snapshot
+        else:
+            plain = thaw_json(snapshot)
         if type(plain) is not dict:
             raise GraphValidationError("snapshot must be an object")
-        validate_json_value(plain)
-        ensure_no_secrets(plain)
-        if set(plain) != _SNAPSHOT_FIELDS:
+        if plain.keys() != _SNAPSHOT_FIELDS:
             raise GraphValidationError("snapshot has missing or unknown fields")
+        _ensure_snapshot_no_secrets(
+            plain, plain.get("nodes"), plain.get("edges")
+        )
         schema_version = plain.get("schema_version")
         if (
             isinstance(schema_version, bool)
@@ -1858,38 +2179,67 @@ class AssetGraph:
             last_event_hash=last_event_hash,
             policy_version=policy_version,
         )
-        for raw in raw_nodes:
-            node = cls._node_from_snapshot(raw)
-            if node.id in graph._nodes:
-                raise GraphValidationError("snapshot contains duplicate node ids")
-            if node.version > graph_version:
-                raise GraphValidationError(
-                    "snapshot node version exceeds graph_version"
-                )
-            graph._nodes[node.id] = node
-            if not node.invalidated:
-                graph._nodes_by_type[node.type].add(node.id)
-        for raw in raw_edges:
-            edge = cls._edge_from_snapshot(raw)
-            if edge.id in graph._edges:
-                raise GraphValidationError("snapshot contains duplicate edge ids")
-            if edge.version > graph_version:
-                raise GraphValidationError(
-                    "snapshot edge version exceeds graph_version"
-                )
-            from_node = graph._nodes.get(edge.from_id)
-            to_node = graph._nodes.get(edge.to_id)
-            if from_node is None or to_node is None:
-                raise GraphValidationError("snapshot edge references a missing node")
-            if not edge.invalidated and (
-                from_node.invalidated or to_node.invalidated
-            ):
-                raise GraphValidationError(
-                    "active snapshot edge references an invalidated node"
-                )
-            graph._edges[edge.id] = edge
-            if not edge.invalidated:
-                graph._add_edge_indexes(edge)
+        token = _SNAPSHOT_SECRETS_CHECKED.set(True)
+        nodes = graph._nodes
+        edges = graph._edges
+        nodes_by_type = graph._nodes_by_type
+        active_edges = graph._active_edges
+        edges_by_type = graph._edges_by_type
+        edges_by_dimension = graph._edges_by_dimension
+        edges_by_from = graph._edges_by_from
+        edges_by_to = graph._edges_by_to
+        try:
+            for raw in raw_nodes:
+                if type(raw) is not dict:
+                    raw = thaw_json(raw)
+                node = cls._node_from_snapshot(raw)
+                if node.id in nodes:
+                    raise GraphValidationError("snapshot contains duplicate node ids")
+                if node.version > graph_version:
+                    raise GraphValidationError(
+                        "snapshot node version exceeds graph_version"
+                    )
+                nodes[node.id] = node
+                if not node.invalidated:
+                    nodes_by_type[node.type].add(node.id)
+            for raw in raw_edges:
+                if type(raw) is not dict:
+                    raw = thaw_json(raw)
+                edge = cls._edge_from_snapshot(raw)
+                if edge.id in edges:
+                    raise GraphValidationError("snapshot contains duplicate edge ids")
+                if edge.version > graph_version:
+                    raise GraphValidationError(
+                        "snapshot edge version exceeds graph_version"
+                    )
+                from_node = nodes.get(edge.from_id)
+                to_node = nodes.get(edge.to_id)
+                if from_node is None or to_node is None:
+                    raise GraphValidationError("snapshot edge references a missing node")
+                if not edge.invalidated and (
+                    from_node.invalidated or to_node.invalidated
+                ):
+                    raise GraphValidationError(
+                        "active snapshot edge references an invalidated node"
+                    )
+                edge_id = edge.id
+                edges[edge_id] = edge
+                if not edge.invalidated:
+                    active_edges.add(edge_id)
+                    edges_by_type[edge.type].add(edge_id)
+                    edges_by_dimension[edge.dimension].add(edge_id)
+                    from_edges = edges_by_from.get(edge.from_id)
+                    if from_edges is None:
+                        edges_by_from[edge.from_id] = {edge_id}
+                    else:
+                        from_edges.add(edge_id)
+                    to_edges = edges_by_to.get(edge.to_id)
+                    if to_edges is None:
+                        edges_by_to[edge.to_id] = {edge_id}
+                    else:
+                        to_edges.add(edge_id)
+        finally:
+            _SNAPSHOT_SECRETS_CHECKED.reset(token)
         if graph_version == 0 and (graph._nodes or graph._edges):
             raise GraphValidationError("version 0 snapshot must be empty")
         return graph
@@ -1899,73 +2249,363 @@ class AssetGraph:
         if type(raw) is not dict:
             raise GraphValidationError("snapshot node must be an object")
         _reject_unknown_fields(raw, _NODE_FIELDS, "snapshot node")
-        for field_name in ("id", "type", "version", "source", "created_at", "updated_at"):
-            if field_name not in raw:
-                raise GraphValidationError(
-                    f"snapshot node missing field: {field_name}"
-                )
-        return GraphNode(
-            id=raw["id"],
-            type=raw["type"],
-            version=raw["version"],
-            confidence=raw.get("confidence", 0.0),
-            source=raw["source"],
-            labels=raw.get("labels", []),
-            properties=raw.get("properties", {}),
-            created_at=raw["created_at"],
-            updated_at=raw["updated_at"],
-            observed_at=raw.get("observed_at", ""),
-            trust=raw.get("trust", 1.0),
-            provenance=raw.get("provenance", []),
-            signals=raw.get("signals", []),
-            conflict_state=raw.get("conflict_state", "none"),
-            evidence_ids=raw.get("evidence_ids", []),
-            invalidated=raw.get("invalidated", False),
-            invalidated_at=raw.get("invalidated_at", ""),
-            invalidated_by=raw.get("invalidated_by", ""),
-            invalidated_reason=raw.get("invalidated_reason", ""),
-            superseded_by=raw.get("superseded_by", ""),
+        if len(raw) != len(_NODE_FIELDS):
+            for field_name in (
+                "id",
+                "type",
+                "version",
+                "source",
+                "created_at",
+                "updated_at",
+            ):
+                if field_name not in raw:
+                    raise GraphValidationError(
+                        f"snapshot node missing field: {field_name}"
+                    )
+        node_id = require_text(
+            raw["id"], "node.id", max_length=MAX_ID_LENGTH
         )
+        node_type = _validate_node_type(raw["type"])
+        version = _validate_version(raw["version"])
+        source = require_text(
+            raw["source"], "node.source", max_length=MAX_SOURCE_LENGTH
+        )
+        created, created_dt = _normalize_timestamp_pair(
+            raw["created_at"], "node.created_at"
+        )
+        updated, updated_dt = _normalize_timestamp_pair(
+            raw["updated_at"], "node.updated_at"
+        )
+        labels: Tuple[str, ...]
+        properties: Mapping[str, Any]
+        provenance: Tuple[Mapping[str, Any], ...]
+        signals: Tuple[Any, ...]
+        evidence_ids: Tuple[str, ...]
+        if len(raw) == len(_NODE_FIELDS):
+            confidence = _validate_confidence(raw["confidence"])
+            raw_labels = raw["labels"]
+            if raw_labels is None or (
+                (type(raw_labels) is list or type(raw_labels) is tuple)
+                and not raw_labels
+            ):
+                labels = ()
+            else:
+                labels = _normalize_labels(raw_labels)
+            raw_properties = raw["properties"]
+            if raw_properties is None or (
+                type(raw_properties) is dict and not raw_properties
+            ):
+                properties = _EMPTY_PROPERTIES
+            else:
+                properties = _normalize_properties(raw_properties)
+            raw_observed = raw["observed_at"]
+            if raw_observed is None or raw_observed == "":
+                observed_at = ""
+            else:
+                observed_at = _normalize_timestamp(
+                    raw_observed, "node.observed_at", allow_empty=True
+                )
+            trust = _validate_confidence(raw["trust"], "trust")
+            raw_provenance = raw["provenance"]
+            if raw_provenance is None or (
+                (type(raw_provenance) is list or type(raw_provenance) is tuple)
+                and not raw_provenance
+            ):
+                provenance = ()
+            else:
+                provenance = _normalize_provenance(raw_provenance)
+            raw_signals = raw["signals"]
+            if raw_signals is None or (
+                (type(raw_signals) is list or type(raw_signals) is tuple)
+                and not raw_signals
+            ):
+                signals = ()
+            else:
+                signals = _normalize_signals(raw_signals)
+            conflict_state = raw["conflict_state"]
+            raw_evidence_ids = raw["evidence_ids"]
+            if raw_evidence_ids is None or (
+                (
+                    type(raw_evidence_ids) is list
+                    or type(raw_evidence_ids) is tuple
+                )
+                and not raw_evidence_ids
+            ):
+                evidence_ids = ()
+            else:
+                evidence_ids = _normalize_evidence_ids(raw_evidence_ids)
+            invalidated = raw["invalidated"]
+            invalidated_at_raw = raw["invalidated_at"]
+            invalidated_by = raw["invalidated_by"]
+            invalidated_reason_raw = raw["invalidated_reason"]
+            superseded_by = raw["superseded_by"]
+        else:
+            confidence = _validate_confidence(raw.get("confidence", 0.0))
+            labels = _normalize_labels(raw.get("labels", ()))
+            properties = _normalize_properties(raw.get("properties", None))
+            observed_at = _normalize_timestamp(
+                raw.get("observed_at", ""), "node.observed_at", allow_empty=True
+            )
+            trust = _validate_confidence(raw.get("trust", 1.0), "trust")
+            provenance = _normalize_provenance(raw.get("provenance", ()))
+            signals = _normalize_signals(raw.get("signals", ()))
+            conflict_state = raw.get("conflict_state", "none")
+            evidence_ids = _normalize_evidence_ids(raw.get("evidence_ids", ()))
+            invalidated = raw.get("invalidated", False)
+            invalidated_at_raw = raw.get("invalidated_at", "")
+            invalidated_by = raw.get("invalidated_by", "")
+            invalidated_reason_raw = raw.get("invalidated_reason", "")
+            superseded_by = raw.get("superseded_by", "")
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("node timestamps are required")
+        if updated_dt < created_dt:
+            raise GraphValidationError("node.updated_at precedes node.created_at")
+        if type(conflict_state) is not str or conflict_state != "none":
+            conflict_state = _validate_conflict_state(conflict_state)
+        if not isinstance(invalidated, bool):
+            raise GraphValidationError("node.invalidated must be a boolean")
+        invalidated_at, invalidated_dt = _normalize_timestamp_pair(
+            invalidated_at_raw, "node.invalidated_at", allow_empty=True
+        )
+        if invalidated and not invalidated_at:
+            raise GraphValidationError("invalidated node requires invalidated_at")
+        if invalidated_dt is not None and invalidated_dt < created_dt:
+            raise GraphValidationError(
+                "node.invalidated_at precedes node.created_at"
+            )
+        if not isinstance(invalidated_by, str) or len(invalidated_by) > 256:
+            raise GraphValidationError("node.invalidated_by is invalid")
+        if invalidated_by:
+            invalidated_by = require_text(
+                invalidated_by,
+                "node.invalidated_by",
+                max_length=MAX_ACTOR_LENGTH,
+            )
+        invalidated_reason = _require_reason(
+            invalidated_reason_raw, "node.invalidated_reason"
+        )
+        if type(superseded_by) is str and not superseded_by:
+            superseded_by = ""
+        else:
+            superseded_by = require_text(
+                superseded_by,
+                "node.superseded_by",
+                max_length=MAX_ID_LENGTH,
+                allow_empty=True,
+            )
+        node = object.__new__(GraphNode)
+        object.__setattr__(node, "id", node_id)
+        object.__setattr__(node, "type", node_type)
+        object.__setattr__(node, "version", version)
+        object.__setattr__(node, "confidence", confidence)
+        object.__setattr__(node, "source", source)
+        object.__setattr__(node, "labels", labels)
+        object.__setattr__(node, "properties", properties)
+        object.__setattr__(node, "created_at", created)
+        object.__setattr__(node, "updated_at", updated)
+        object.__setattr__(node, "observed_at", observed_at)
+        object.__setattr__(node, "trust", trust)
+        object.__setattr__(node, "provenance", provenance)
+        object.__setattr__(node, "signals", signals)
+        object.__setattr__(node, "conflict_state", conflict_state)
+        object.__setattr__(node, "evidence_ids", evidence_ids)
+        object.__setattr__(node, "invalidated", invalidated)
+        object.__setattr__(node, "invalidated_at", invalidated_at)
+        object.__setattr__(node, "invalidated_by", invalidated_by)
+        object.__setattr__(node, "invalidated_reason", invalidated_reason)
+        object.__setattr__(node, "superseded_by", superseded_by)
+        return node
 
     @staticmethod
     def _edge_from_snapshot(raw: Any) -> GraphEdge:
         if type(raw) is not dict:
             raise GraphValidationError("snapshot edge must be an object")
         _reject_unknown_fields(raw, _EDGE_FIELDS, "snapshot edge")
-        for field_name in (
-            "id",
-            "from",
-            "to",
-            "type",
-            "created_at",
-            "updated_at",
-        ):
-            if field_name not in raw:
-                raise GraphValidationError(
-                    f"snapshot edge missing field: {field_name}"
-                )
-        return GraphEdge(
-            id=raw["id"],
-            from_id=raw["from"],
-            to_id=raw["to"],
-            type=raw["type"],
-            dimension=raw.get("dimension", ""),
-            version=raw.get("version", 1),
-            confidence=raw.get("confidence", 0.0),
-            source=raw.get("source", "snapshot"),
-            labels=raw.get("labels", []),
-            properties=raw.get("properties", {}),
-            created_at=raw["created_at"],
-            updated_at=raw["updated_at"],
-            observed_at=raw.get("observed_at", ""),
-            trust=raw.get("trust", 1.0),
-            provenance=raw.get("provenance", []),
-            signals=raw.get("signals", []),
-            conflict_state=raw.get("conflict_state", "none"),
-            evidence_ids=raw.get("evidence_ids", []),
-            invalidated=raw.get("invalidated", False),
-            invalidated_at=raw.get("invalidated_at", ""),
-            invalidated_by=raw.get("invalidated_by", ""),
-            invalidated_reason=raw.get("invalidated_reason", ""),
-            superseded_by=raw.get("superseded_by", ""),
+        if len(raw) != len(_EDGE_FIELDS):
+            for field_name in (
+                "id",
+                "from",
+                "to",
+                "type",
+                "created_at",
+                "updated_at",
+            ):
+                if field_name not in raw:
+                    raise GraphValidationError(
+                        f"snapshot edge missing field: {field_name}"
+                    )
+        edge_id = require_text(
+            raw["id"], "edge.id", max_length=MAX_ID_LENGTH
         )
+        from_id = require_text(
+            raw["from"], "edge.from", max_length=MAX_ID_LENGTH
+        )
+        to_id = require_text(
+            raw["to"], "edge.to", max_length=MAX_ID_LENGTH
+        )
+        edge_type = _validate_edge_type(raw["type"])
+        created, created_dt = _normalize_timestamp_pair(
+            raw["created_at"], "edge.created_at"
+        )
+        updated, updated_dt = _normalize_timestamp_pair(
+            raw["updated_at"], "edge.updated_at"
+        )
+        labels: Tuple[str, ...]
+        properties: Mapping[str, Any]
+        provenance: Tuple[Mapping[str, Any], ...]
+        signals: Tuple[Any, ...]
+        evidence_ids: Tuple[str, ...]
+        if len(raw) == len(_EDGE_FIELDS):
+            raw_dimension = raw["dimension"]
+            version = _validate_version(raw["version"])
+            confidence = _validate_confidence(raw["confidence"])
+            source = require_text(
+                raw["source"], "edge.source", max_length=MAX_SOURCE_LENGTH
+            )
+            raw_labels = raw["labels"]
+            if raw_labels is None or (
+                (type(raw_labels) is list or type(raw_labels) is tuple)
+                and not raw_labels
+            ):
+                labels = ()
+            else:
+                labels = _normalize_labels(raw_labels)
+            raw_properties = raw["properties"]
+            if raw_properties is None or (
+                type(raw_properties) is dict and not raw_properties
+            ):
+                properties = _EMPTY_PROPERTIES
+            else:
+                properties = _normalize_properties(raw_properties)
+            raw_observed = raw["observed_at"]
+            if raw_observed is None or raw_observed == "":
+                observed_at = ""
+            else:
+                observed_at = _normalize_timestamp(
+                    raw_observed, "edge.observed_at", allow_empty=True
+                )
+            trust = _validate_confidence(raw["trust"], "trust")
+            raw_provenance = raw["provenance"]
+            if raw_provenance is None or (
+                (type(raw_provenance) is list or type(raw_provenance) is tuple)
+                and not raw_provenance
+            ):
+                provenance = ()
+            else:
+                provenance = _normalize_provenance(raw_provenance)
+            raw_signals = raw["signals"]
+            if raw_signals is None or (
+                (type(raw_signals) is list or type(raw_signals) is tuple)
+                and not raw_signals
+            ):
+                signals = ()
+            else:
+                signals = _normalize_signals(raw_signals)
+            conflict_state = raw["conflict_state"]
+            raw_evidence_ids = raw["evidence_ids"]
+            if raw_evidence_ids is None or (
+                (
+                    type(raw_evidence_ids) is list
+                    or type(raw_evidence_ids) is tuple
+                )
+                and not raw_evidence_ids
+            ):
+                evidence_ids = ()
+            else:
+                evidence_ids = _normalize_evidence_ids(raw_evidence_ids)
+            invalidated = raw["invalidated"]
+            invalidated_at_raw = raw["invalidated_at"]
+            invalidated_by = raw["invalidated_by"]
+            invalidated_reason_raw = raw["invalidated_reason"]
+            superseded_by = raw["superseded_by"]
+        else:
+            raw_dimension = raw.get("dimension", "")
+            version = _validate_version(raw.get("version", 1))
+            confidence = _validate_confidence(raw.get("confidence", 0.0))
+            source = require_text(
+                raw.get("source", "snapshot"),
+                "edge.source",
+                max_length=MAX_SOURCE_LENGTH,
+            )
+            labels = _normalize_labels(raw.get("labels", ()))
+            properties = _normalize_properties(raw.get("properties", None))
+            observed_at = _normalize_timestamp(
+                raw.get("observed_at", ""), "edge.observed_at", allow_empty=True
+            )
+            trust = _validate_confidence(raw.get("trust", 1.0), "trust")
+            provenance = _normalize_provenance(raw.get("provenance", ()))
+            signals = _normalize_signals(raw.get("signals", ()))
+            conflict_state = raw.get("conflict_state", "none")
+            evidence_ids = _normalize_evidence_ids(raw.get("evidence_ids", ()))
+            invalidated = raw.get("invalidated", False)
+            invalidated_at_raw = raw.get("invalidated_at", "")
+            invalidated_by = raw.get("invalidated_by", "")
+            invalidated_reason_raw = raw.get("invalidated_reason", "")
+            superseded_by = raw.get("superseded_by", "")
+        dimension = (
+            EDGE_DIMENSION_BY_TYPE[edge_type]
+            if raw_dimension in (None, "")
+            else _validate_dimension(raw_dimension, edge_type)
+        )
+        if created_dt is None or updated_dt is None:
+            raise GraphValidationError("edge timestamps are required")
+        if updated_dt < created_dt:
+            raise GraphValidationError("edge.updated_at precedes edge.created_at")
+        if type(conflict_state) is not str or conflict_state != "none":
+            conflict_state = _validate_conflict_state(conflict_state)
+        if not isinstance(invalidated, bool):
+            raise GraphValidationError("edge.invalidated must be a boolean")
+        invalidated_at, invalidated_dt = _normalize_timestamp_pair(
+            invalidated_at_raw, "edge.invalidated_at", allow_empty=True
+        )
+        if invalidated and not invalidated_at:
+            raise GraphValidationError("invalidated edge requires invalidated_at")
+        if invalidated_dt is not None and invalidated_dt < created_dt:
+            raise GraphValidationError(
+                "edge.invalidated_at precedes edge.created_at"
+            )
+        if not isinstance(invalidated_by, str) or len(invalidated_by) > 256:
+            raise GraphValidationError("edge.invalidated_by is invalid")
+        if invalidated_by:
+            invalidated_by = require_text(
+                invalidated_by,
+                "edge.invalidated_by",
+                max_length=MAX_ACTOR_LENGTH,
+            )
+        invalidated_reason = _require_reason(
+            invalidated_reason_raw, "edge.invalidated_reason"
+        )
+        if type(superseded_by) is str and not superseded_by:
+            superseded_by = ""
+        else:
+            superseded_by = require_text(
+                superseded_by,
+                "edge.superseded_by",
+                max_length=MAX_ID_LENGTH,
+                allow_empty=True,
+            )
+        edge = object.__new__(GraphEdge)
+        object.__setattr__(edge, "id", edge_id)
+        object.__setattr__(edge, "from_id", from_id)
+        object.__setattr__(edge, "to_id", to_id)
+        object.__setattr__(edge, "type", edge_type)
+        object.__setattr__(edge, "dimension", dimension)
+        object.__setattr__(edge, "version", version)
+        object.__setattr__(edge, "confidence", confidence)
+        object.__setattr__(edge, "source", source)
+        object.__setattr__(edge, "labels", labels)
+        object.__setattr__(edge, "properties", properties)
+        object.__setattr__(edge, "created_at", created)
+        object.__setattr__(edge, "updated_at", updated)
+        object.__setattr__(edge, "observed_at", observed_at)
+        object.__setattr__(edge, "trust", trust)
+        object.__setattr__(edge, "provenance", provenance)
+        object.__setattr__(edge, "signals", signals)
+        object.__setattr__(edge, "conflict_state", conflict_state)
+        object.__setattr__(edge, "evidence_ids", evidence_ids)
+        object.__setattr__(edge, "invalidated", invalidated)
+        object.__setattr__(edge, "invalidated_at", invalidated_at)
+        object.__setattr__(edge, "invalidated_by", invalidated_by)
+        object.__setattr__(edge, "invalidated_reason", invalidated_reason)
+        object.__setattr__(edge, "superseded_by", superseded_by)
+        return edge

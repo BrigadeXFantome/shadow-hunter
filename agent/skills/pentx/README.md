@@ -27,13 +27,13 @@
 > lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
 > (`545935f`). S4a-4 (versioned noisy-OR confidence, freshness/dedup/conflict
 > handling, `min_confidence`, stale facts, and policy/scope/evidence
-> invalidation) is in review on `feat/s4a-4-confidence-invalidation`. S4a-5
-> (10k/50k benchmark and privacy), S4b (dynamic cost/planner), and S5 (business
-> impact/UX) remain `todo`; no task is in progress, the next step is
-> reviewing/merging S4a-4 and completing S4a-5, and the only remaining promotion
-> gate to `main` is S5 with tag `pentx-autonomy-s5`. Full AssetGraph
-> performance/privacy, dynamic cost, and full evidence-backed reporting are not
-> yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> invalidation) was merged via PR #46 (`fb3f1e0`). S4a-5 (reproducible 10k/50k
+> graph benchmark, ADR-0012 budgets, bounded caches, explicit degraded mode, and
+> secret-free atomic exports) is in review on `feat/s4a-5-graph-benchmark`; S4b
+> (dynamic cost/planner) and S5 (business impact/UX) remain `todo`. No task is in
+> progress, the next step is validating/merging S4a-5, and the only remaining
+> promotion gate to `main` is S5 with tag `pentx-autonomy-s5`. Dynamic cost and
+> full business/UX reporting are not yet delivered, and S4a-5 awaits promotion. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended

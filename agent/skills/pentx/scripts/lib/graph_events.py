@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import fcntl
 import hashlib
+from collections.abc import Mapping as MappingABC
 import hmac
 import json
 import math
@@ -15,12 +16,13 @@ import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Union
 
-from findings_schema import find_secret_patterns
+from findings_schema import _configured_patterns_present, find_secret_patterns
 
 
 GRAPH_EVENT_SCHEMA_VERSION = "1.0"
@@ -172,13 +174,23 @@ def format_timestamp(value: datetime) -> str:
     )
 
 
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def parse_timestamp(value: Any, name: str = "timestamp") -> datetime:
     if not isinstance(value, str):
         raise GraphValidationError(f"{name} must be an ISO-8601 timestamp")
+    if len(value) > MAX_TIMESTAMP_LENGTH:
+        raise GraphValidationError(f"{name} must be an ISO-8601 timestamp")
+    return _parse_timestamp_cached(value, name)
+
+
+@lru_cache(maxsize=4096)
+def _parse_timestamp_cached(value: str, name: str) -> datetime:
     text = value.strip()
     if not text or len(text) > MAX_TIMESTAMP_LENGTH:
         raise GraphValidationError(f"{name} must be an ISO-8601 timestamp")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+    if _CONTROL_CHAR_RE.search(text) is not None:
         raise GraphValidationError(f"{name} must not contain control characters")
     candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
     try:
@@ -199,25 +211,39 @@ def require_text(
     max_length: int = 256,
     allow_empty: bool = False,
 ) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str and not isinstance(value, str):
         raise GraphValidationError(f"{name} must be a string")
-    if not allow_empty and not value.strip():
+    if not value:
+        if allow_empty:
+            return value
         raise GraphValidationError(f"{name} must be non-empty")
-    if value != value.strip():
-        raise GraphValidationError(f"{name} must not have surrounding whitespace")
+    if value[0].isspace() or value[-1].isspace():
+        stripped = value.strip()
+        if not allow_empty and not stripped:
+            raise GraphValidationError(f"{name} must be non-empty")
+        if value != stripped:
+            raise GraphValidationError(f"{name} must not have surrounding whitespace")
     if len(value) > max_length:
         raise GraphValidationError(f"{name} is too long")
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if _CONTROL_CHAR_RE.search(value) is not None:
         raise GraphValidationError(f"{name} must not contain control characters")
     return value
 
 
-def validate_json_value(value: Any) -> None:
+def validate_json_value(
+    value: Any, *, max_items: Optional[int] = MAX_JSON_ITEMS
+) -> None:
     counter = [0]
-    _validate_json_value(value, depth=0, counter=counter)
+    _validate_json_value(value, depth=0, counter=counter, max_items=max_items)
 
 
-def _validate_json_value(value: Any, *, depth: int, counter: List[int]) -> None:
+def _validate_json_value(
+    value: Any,
+    *,
+    depth: int,
+    counter: List[int],
+    max_items: Optional[int] = MAX_JSON_ITEMS,
+) -> None:
     if depth > MAX_JSON_DEPTH:
         raise GraphValidationError("JSON value exceeds maximum nesting depth")
     kind = type(value)
@@ -237,14 +263,16 @@ def _validate_json_value(value: Any, *, depth: int, counter: List[int]) -> None:
         return
     if kind is list:
         counter[0] += 1
-        if counter[0] > MAX_JSON_ITEMS:
+        if max_items is not None and counter[0] > max_items:
             raise GraphValidationError("JSON value has too many items")
         for item in value:
-            _validate_json_value(item, depth=depth + 1, counter=counter)
+            _validate_json_value(
+                item, depth=depth + 1, counter=counter, max_items=max_items
+            )
         return
     if kind is dict:
         counter[0] += 1
-        if counter[0] > MAX_JSON_ITEMS:
+        if max_items is not None and counter[0] > max_items:
             raise GraphValidationError("JSON value has too many items")
         for key, item in value.items():
             if type(key) is not str:
@@ -257,13 +285,17 @@ def _validate_json_value(value: Any, *, depth: int, counter: List[int]) -> None:
                 raise GraphValidationError(
                     "JSON object key is not valid UTF-8"
                 ) from exc
-            _validate_json_value(item, depth=depth + 1, counter=counter)
+            _validate_json_value(
+                item, depth=depth + 1, counter=counter, max_items=max_items
+            )
         return
     raise GraphValidationError("value is not JSON-serializable")
 
 
-def canonical_json(payload: Any) -> bytes:
-    validate_json_value(payload)
+def canonical_json(
+    payload: Any, *, max_items: Optional[int] = MAX_JSON_ITEMS
+) -> bytes:
+    validate_json_value(payload, max_items=max_items)
     try:
         encoded = json.dumps(
             payload,
@@ -285,8 +317,12 @@ def compute_event_hash(event: Mapping[str, Any]) -> str:
     return f"sha256:{digest}"
 
 
-def compute_checksum(payload: Any) -> str:
-    digest = hashlib.sha256(canonical_json(payload)).hexdigest()
+def compute_checksum(
+    payload: Any, *, max_items: Optional[int] = MAX_JSON_ITEMS
+) -> str:
+    digest = hashlib.sha256(
+        canonical_json(payload, max_items=max_items)
+    ).hexdigest()
     return f"sha256:{digest}"
 
 
@@ -319,8 +355,19 @@ def _is_sensitive_key(value: str) -> bool:
     return key.endswith(_SENSITIVE_KEY_SUFFIXES)
 
 
-def _check_text_secret(value: str, description: str) -> None:
-    patterns = find_secret_patterns(value)
+def _check_text_secret(
+    value: str,
+    description: str,
+    lookup: Any = None,
+    *,
+    default_only: bool = False,
+) -> None:
+    if lookup is not None:
+        patterns = lookup(value)
+    else:
+        patterns = tuple(
+            find_secret_patterns(value, _configured_checked=default_only)
+        )
     if patterns:
         names = ", ".join(sorted(set(patterns)))
         raise GraphSecretError(
@@ -328,28 +375,92 @@ def _check_text_secret(value: str, description: str) -> None:
         )
 
 
-def _scan_secrets(value: Any, *, depth: int = 0) -> None:
+def _scan_secrets(
+    value: Any,
+    *,
+    depth: int = 0,
+    lookup: Any = None,
+    validated_keys: Optional[Set[str]] = None,
+    default_only: bool = False,
+) -> None:
     if depth > MAX_JSON_DEPTH:
         raise GraphValidationError("graph data exceeds maximum nesting depth")
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise GraphValidationError("object keys must be strings")
-            _check_text_secret(key, "object key")
+    kind = type(value)
+    if kind is str:
+        if value:
+            _check_text_secret(
+                value, "text value", lookup, default_only=default_only
+            )
+        return
+    if kind is dict:
+        mapping: Any = value
+    elif kind is list or kind is tuple:
+        for item in value:
+            _scan_secrets(
+                item,
+                depth=depth + 1,
+                lookup=lookup,
+                validated_keys=validated_keys,
+                default_only=default_only,
+            )
+        return
+    elif kind is int or kind is float or kind is bool or value is None:
+        return
+    elif isinstance(value, MappingABC):
+        mapping = value
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _scan_secrets(
+                item,
+                depth=depth + 1,
+                lookup=lookup,
+                validated_keys=validated_keys,
+                default_only=default_only,
+            )
+        return
+    else:
+        return
+    keys = validated_keys
+    for key, item in mapping.items():
+        if type(key) is not str:
+            raise GraphValidationError("object keys must be strings")
+        if keys is None or key not in keys:
+            if key:
+                _check_text_secret(
+                    key, "object key", lookup, default_only=default_only
+                )
             if _is_sensitive_key(key):
                 raise GraphSecretError("sensitive field name rejected")
-            _scan_secrets(item, depth=depth + 1)
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            _scan_secrets(item, depth=depth + 1)
-        return
-    if isinstance(value, str):
-        _check_text_secret(value, "text value")
+            if keys is not None:
+                keys.add(key)
+        _scan_secrets(
+            item,
+            depth=depth + 1,
+            lookup=lookup,
+            validated_keys=validated_keys,
+            default_only=default_only,
+        )
 
 
 def ensure_no_secrets(value: Any) -> None:
-    _scan_secrets(value)
+    default_only = not _configured_patterns_present()
+
+    @lru_cache(maxsize=8192)
+    def lookup(text: str) -> Tuple[str, ...]:
+        return tuple(
+            find_secret_patterns(text, _configured_checked=default_only)
+        )
+
+    _scan_secrets(
+        value,
+        lookup=lookup,
+        validated_keys=set(),
+        default_only=default_only,
+    )
+
+
+def clear_validation_caches() -> None:
+    _parse_timestamp_cached.cache_clear()
 
 
 def validate_event_envelope(

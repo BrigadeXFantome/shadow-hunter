@@ -297,6 +297,20 @@ def _load_configured_patterns() -> List[str]:
     return patterns
 
 
+_SECRET_PREFILTER_RE = re.compile(
+    r"private\s+key|authorization|cookie|bearer|basic|://|eyj|sk[-_]|pk[-_]|rk[-_]|"
+    r"gh[pousr]_|akia|aiza|xox|password|passwd|pwd|secret|token|api|access|client|"
+    r"session|refresh|auth|credential"
+)
+
+
+def _configured_patterns_present() -> bool:
+    return bool(
+        os.environ.get("PENTX_REDACTION_PATTERNS", "").strip()
+        or os.environ.get("PENTX_REDACTION_PATTERNS_FILE", "").strip()
+    )
+
+
 def _compile_patterns(
     extra_patterns: Optional[Union[str, Iterable[Any]]] = None,
 ) -> List[Tuple[str, Pattern[str], str]]:
@@ -355,10 +369,24 @@ def redact_text(
 def find_secret_patterns(
     text: Any,
     extra_patterns: Optional[Union[str, Iterable[Any]]] = None,
+    *,
+    _configured_checked: bool = False,
 ) -> List[str]:
     value = "" if text is None else str(text)
+    if not value:
+        return []
+    default_only = (
+        extra_patterns is None
+        and (_configured_checked or not _configured_patterns_present())
+    )
+    if default_only:
+        if _SECRET_PREFILTER_RE.search(value.casefold()) is None:
+            return []
+        patterns = _DEFAULT_REDACTIONS
+    else:
+        patterns = _compile_patterns(extra_patterns)
     found: List[str] = []
-    for name, regex, _ in _compile_patterns(extra_patterns):
+    for name, regex, _ in patterns:
         for match in regex.finditer(value):
             snippet = match.group(0)
             if REDACTED in snippet:

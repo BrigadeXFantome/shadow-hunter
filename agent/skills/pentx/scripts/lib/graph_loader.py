@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import hmac
 import json
 import os
@@ -237,6 +238,7 @@ class GraphLoader:
         if not _valid_checksum(checksum):
             raise GraphIntegrityError("snapshot checksum metadata is invalid")
         nodes: List[Dict[str, Any]] = []
+        node_payloads: List[str] = []
         for row in node_rows:
             if len(row) != len(_SNAPSHOT_NODE_COLUMNS):
                 raise GraphIntegrityError("snapshot node row is invalid")
@@ -258,7 +260,9 @@ class GraphLoader:
             ):
                 raise GraphIntegrityError("snapshot node row disagrees with payload")
             nodes.append(node)
+            node_payloads.append(payload)
         edges: List[Dict[str, Any]] = []
+        edge_payloads: List[str] = []
         for row in edge_rows:
             if len(row) != len(_SNAPSHOT_EDGE_COLUMNS):
                 raise GraphIntegrityError("snapshot edge row is invalid")
@@ -295,6 +299,7 @@ class GraphLoader:
             ):
                 raise GraphIntegrityError("snapshot edge row disagrees with payload")
             edges.append(edge)
+            edge_payloads.append(payload)
         state: Dict[str, Any] = {
             "schema_version": GRAPH_SCHEMA_VERSION,
             "mission_id": mission_id,
@@ -305,14 +310,44 @@ class GraphLoader:
             "edges": edges,
         }
         try:
-            validate_json_value(state)
-            ensure_no_secrets(state)
-            expected_checksum = compute_checksum(state)
+            raw_checksum = self._raw_checksum(
+                meta, node_payloads, edge_payloads
+            )
+            if not hmac.compare_digest(str(checksum), raw_checksum):
+                expected_checksum = compute_checksum(state, max_items=None)
+                if not hmac.compare_digest(str(checksum), expected_checksum):
+                    raise GraphIntegrityError("snapshot checksum mismatch")
+        except GraphIntegrityError:
+            raise
         except (GraphValidationError, GraphSecretError) as exc:
             raise GraphIntegrityError(f"snapshot validation failed: {exc}") from exc
-        if not hmac.compare_digest(str(checksum), expected_checksum):
-            raise GraphIntegrityError("snapshot checksum mismatch")
         return state
+
+    @staticmethod
+    def _raw_checksum(
+        meta: Mapping[str, Any],
+        node_payloads: List[str],
+        edge_payloads: List[str],
+    ) -> str:
+        parts = [
+            b'{"edges":[',
+            b",".join(payload.encode("utf-8") for payload in edge_payloads),
+            b'],"graph_version":',
+            canonical_json(meta.get("graph_version")),
+            b',"last_event_hash":',
+            canonical_json(meta.get("last_event_hash")),
+            b',"mission_id":',
+            canonical_json(meta.get("mission_id")),
+            b',"nodes":[',
+            b",".join(payload.encode("utf-8") for payload in node_payloads),
+            b'],"policy_version":',
+            canonical_json(meta.get("policy_version")),
+            b',"schema_version":',
+            canonical_json(GRAPH_SCHEMA_VERSION),
+            b"}",
+        ]
+        digest = hashlib.sha256(b"".join(parts)).hexdigest()
+        return f"sha256:{digest}"
 
     @staticmethod
     def _decode_row_payload(
@@ -445,6 +480,16 @@ class GraphLoader:
         self.load()
         return removed
 
+    def export(self, path: Optional[Any] = None) -> Dict[str, Any]:
+        if not self.loaded:
+            self.load()
+        if path is None:
+            return {
+                "snapshot": self.graph.export_snapshot(),
+                "graph_version": int(self.graph.graph_version),
+            }
+        return self.graph.write_export(path)
+
     def write_snapshot(self) -> Dict[str, Any]:
         if not self.loaded:
             self.load()
@@ -455,7 +500,7 @@ class GraphLoader:
             raise GraphReadOnlyError(reason)
         state = self.graph.to_dict()
         try:
-            checksum = compute_checksum(state)
+            checksum = compute_checksum(state, max_items=None)
         except GraphValidationError as exc:
             raise GraphWriteError(f"graph cannot be snapshotted: {exc}") from exc
         meta: Dict[str, Any] = {

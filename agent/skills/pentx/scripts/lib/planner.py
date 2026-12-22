@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import math
+import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import confidence
 from action_registry import ActionRegistry, ActionSpec
@@ -172,6 +174,197 @@ class PlanAlternative:
 
 
 @dataclass(frozen=True)
+class _CostCacheEntry:
+    key: Tuple[Any, ...]
+    cost: float
+    expires_at: float
+    policy_version: str
+    graph_version: str
+    scope_fingerprint: str
+
+
+class PlannerCostCache:
+    """Bounded cost cache keyed by policy, scope, and graph version."""
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = 60.0,
+        max_entries: int = 256,
+        clock: Optional[Callable[[], float]] = None,
+    ):
+        self.ttl_seconds = min(max(0.001, float(ttl_seconds)), 3600.0)
+        self.max_entries = min(max(1, int(max_entries)), 4096)
+        self.clock = clock or time.monotonic
+        self._entries: "OrderedDict[Tuple[Any, ...], _CostCacheEntry]" = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+        self.expirations = 0
+        self.invalidations = 0
+        self.corruptions = 0
+        self.last_invalidation_reason = ""
+
+    @property
+    def size(self) -> int:
+        try:
+            return len(self._entries)
+        except Exception:
+            return 0
+
+    def __len__(self) -> int:
+        return self.size
+
+    @staticmethod
+    def make_key(
+        action_id: Any,
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        detection: Any = 0.0,
+        tier: Any = 0,
+        requests: Any = 1,
+        concurrency: Any = 1,
+        destructive: Any = 0.0,
+    ) -> Tuple[Any, ...]:
+        return (
+            str(action_id),
+            str(policy_version),
+            str(graph_version),
+            str(scope_fingerprint),
+            round(float(detection), 6),
+            int(tier),
+            int(requests),
+            int(concurrency),
+            round(float(destructive), 6),
+        )
+
+    def _prune(self, now: float) -> None:
+        expired = []
+        for key, entry in list(self._entries.items()):
+            if not isinstance(entry, _CostCacheEntry) or not isinstance(
+                entry.expires_at, (int, float)
+            ):
+                expired.append(key)
+                self.corruptions += 1
+            elif now >= float(entry.expires_at):
+                expired.append(key)
+                self.expirations += 1
+        for key in expired:
+            self._entries.pop(key, None)
+
+    def get(
+        self,
+        key: Tuple[Any, ...],
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        now: Optional[float] = None,
+    ) -> Optional[float]:
+        try:
+            observed = float(self.clock() if now is None else now)
+            self._prune(observed)
+            entry = self._entries.get(key)
+            if entry is None:
+                self.misses += 1
+                return None
+            if (
+                not isinstance(entry, _CostCacheEntry)
+                or entry.key != key
+                or not isinstance(entry.cost, (int, float))
+                or not math.isfinite(float(entry.cost))
+                or entry.policy_version != str(policy_version)
+                or entry.graph_version != str(graph_version)
+                or entry.scope_fingerprint != str(scope_fingerprint)
+            ):
+                self.corruptions += 1
+                self._entries.pop(key, None)
+                self.misses += 1
+                return None
+            if observed >= float(entry.expires_at):
+                self.expirations += 1
+                self._entries.pop(key, None)
+                self.misses += 1
+                return None
+            self._entries.move_to_end(key)
+            self.hits += 1
+            return float(entry.cost)
+        except Exception:
+            self.corruptions += 1
+            self.misses += 1
+            try:
+                self._entries.pop(key, None)
+            except Exception:
+                pass
+            return None
+
+    def put(
+        self,
+        key: Tuple[Any, ...],
+        cost: float,
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        now: Optional[float] = None,
+        ttl_seconds: Optional[float] = None,
+    ) -> bool:
+        try:
+            if not math.isfinite(float(cost)) or float(cost) < 0.0:
+                return False
+            observed = float(self.clock() if now is None else now)
+            ttl = self.ttl_seconds if ttl_seconds is None else float(ttl_seconds)
+            ttl = min(max(0.001, ttl), self.ttl_seconds)
+            self._prune(observed)
+            if key not in self._entries and len(self._entries) >= self.max_entries:
+                while len(self._entries) >= self.max_entries:
+                    self._entries.popitem(last=False)
+                    self.evictions += 1
+            self._entries[key] = _CostCacheEntry(
+                key=tuple(key),
+                cost=float(cost),
+                expires_at=observed + ttl,
+                policy_version=str(policy_version),
+                graph_version=str(graph_version),
+                scope_fingerprint=str(scope_fingerprint),
+            )
+            self._entries.move_to_end(key)
+            return True
+        except Exception:
+            self.corruptions += 1
+            return False
+
+    def invalidate(self, reason: str = "") -> None:
+        try:
+            self._entries.clear()
+        except Exception:
+            self._entries = OrderedDict()
+        self.invalidations += 1
+        self.last_invalidation_reason = str(reason or "")
+
+    def clear(self) -> None:
+        self.invalidate("clear")
+
+    def stats(self) -> Dict[str, Any]:
+        total = self.hits + self.misses
+        return {
+            "size": self.size,
+            "max_entries": self.max_entries,
+            "ttl_seconds": self.ttl_seconds,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": (float(self.hits) / total) if total else 0.0,
+            "evictions": self.evictions,
+            "expirations": self.expirations,
+            "invalidations": self.invalidations,
+            "corruptions": self.corruptions,
+            "last_invalidation_reason": self.last_invalidation_reason,
+        }
+
+
+@dataclass(frozen=True)
 class Plan:
     action: ActionSpec
     target: str
@@ -250,9 +443,11 @@ class Planner:
         cards: Optional[Iterable[TechniqueCard]] = None,
         router: Optional[SkillRouter] = None,
         destruction_policy: Any = None,
+        cost_cache: Optional[Any] = None,
     ):
         self.registry = registry or ActionRegistry()
         self.destruction_policy = coerce_destruction_policy(destruction_policy)
+        self.cost_cache = cost_cache if cost_cache is not None else PlannerCostCache()
         if router is not None:
             self.router = router
             self.cards = tuple(router.cards)
@@ -336,6 +531,9 @@ class Planner:
         graph: Any = None,
         now: Any = None,
         confidence_policy: Any = None,
+        graph_version: Any = None,
+        scope_fingerprint: Any = None,
+        degraded_mode: bool = False,
     ) -> Optional[ActionSpec]:
         current = self.plan(
             state,
@@ -349,6 +547,9 @@ class Planner:
             graph=graph,
             now=now,
             confidence_policy=confidence_policy,
+            graph_version=graph_version,
+            scope_fingerprint=scope_fingerprint,
+            degraded_mode=degraded_mode,
         )
         return current.action if current is not None else None
 
@@ -763,6 +964,21 @@ class Planner:
             and self._applicable(action, state, findings_list)
         ]
 
+    def invalidate_cost_cache(self, reason: str = "") -> None:
+        invalidate = getattr(self.cost_cache, "invalidate", None)
+        if callable(invalidate):
+            invalidate(reason)
+
+    def cost_cache_stats(self) -> Dict[str, Any]:
+        stats = getattr(self.cost_cache, "stats", None)
+        if not callable(stats):
+            return {}
+        try:
+            value = stats()
+        except Exception:
+            return {}
+        return dict(value) if isinstance(value, Mapping) else {}
+
     def plan(
         self,
         state: Any,
@@ -776,8 +992,17 @@ class Planner:
         graph: Any = None,
         now: Any = None,
         confidence_policy: Any = None,
+        graph_version: Any = None,
+        scope_fingerprint: Any = None,
+        degraded_mode: bool = False,
     ) -> Optional[Plan]:
-        degraded = False
+        degraded = bool(degraded_mode)
+        cache_graph_version = (
+            str(graph_version)
+            if graph_version is not None
+            else str(getattr(graph, "graph_version", "") or "")
+        )
+        cache_scope_fingerprint = str(scope_fingerprint or "")
         try:
             resolved_policy = PlannerPolicy.from_value(policy)
         except Exception:
@@ -853,14 +1078,41 @@ class Planner:
                 degraded = True
             try:
                 requests, concurrency, destructive = self._reservation_for(action)
-                expected_cost = self._cost_for(
-                    action,
-                    resolved_policy,
-                    detection,
-                    tier,
-                    requests,
-                    destructive,
+                cache_key = self.cost_cache.make_key(
+                    action.action_id,
+                    policy_version=resolved_policy.version,
+                    graph_version=cache_graph_version,
+                    scope_fingerprint=cache_scope_fingerprint,
+                    detection=detection,
+                    tier=tier,
+                    requests=requests,
+                    concurrency=concurrency,
+                    destructive=destructive,
                 )
+                cached_cost = self.cost_cache.get(
+                    cache_key,
+                    policy_version=resolved_policy.version,
+                    graph_version=cache_graph_version,
+                    scope_fingerprint=cache_scope_fingerprint,
+                )
+                if cached_cost is not None:
+                    expected_cost = float(cached_cost)
+                else:
+                    expected_cost = self._cost_for(
+                        action,
+                        resolved_policy,
+                        detection,
+                        tier,
+                        requests,
+                        destructive,
+                    )
+                    self.cost_cache.put(
+                        cache_key,
+                        expected_cost,
+                        policy_version=resolved_policy.version,
+                        graph_version=cache_graph_version,
+                        scope_fingerprint=cache_scope_fingerprint,
+                    )
             except Exception:
                 requests, concurrency, destructive = 1, 1, 0.0
                 expected_cost = 0.0

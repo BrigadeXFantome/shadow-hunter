@@ -193,6 +193,23 @@ All notable changes to the Pentx skill are documented here. The format follows
   compensation timeouts use a daemon thread that cannot kill a blocked adapter,
   so timeouts fail closed as `Compensation-Failed` with branch suspension and
   adapters must honor cancellation.
+- S4a-1 through S4a-3 AssetGraph core: event-sourced node/edge model
+  (`scripts/lib/asset_graph.py`), hash-chained JSONL graph events with fsync,
+  SQLite snapshots and fail-closed replay/loader (`graph_events.py`,
+  `graph_loader.py`), discovery/scan/vuln ingestion and multi-level correlation
+  (`graph_ingest.py`), and mission/report graph lifecycle integration. Merged
+  into `feat/pentx-autonomy` via PR #44 and #45 (`545935f`).
+- S4a-4 confidence and invalidation (in review on
+  `feat/s4a-4-confidence-invalidation`): versioned noisy-OR confidence with
+  source trust, source/artifact deduplication, per-family cap, deterministic
+  freshness decay, conflict penalty, fail-closed invalid signals, and
+  per-action `min_confidence` overrides; graph ingestion persists/idempotently
+  merges confidence signals, reconciles policy versions, refreshes stale facts,
+  and journals invalidations; evidence invalidation updates dependents and
+  supersession; planner/mission propagate graph confidence, mark motivated
+  disambiguation, and invalidate on policy/scope/mandate/evidence changes;
+  dedicated tests cover ADR-0007, graph invalidation, stale facts, planner, and
+  mission integration.
 
 ### Notes
 
@@ -202,6 +219,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
   milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
   818 tests green), and sync PR #42 (`88cacd0`) preceded the promotion.
-- Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5 (business/UX)
-  remain `todo`; no task is in progress. The next step is opening S4a, and the
-  only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+- Sprint 4a is in progress: S4a-1 through S4a-3 are merged into
+  `feat/pentx-autonomy` via PR #44 and #45 (`545935f`), S4a-4 is in review on
+  `feat/s4a-4-confidence-invalidation`, and S4a-5, S4b, and S5 remain `todo`;
+  no task is in progress. The next step is reviewing/merging S4a-4 and
+  completing S4a-5; the only remaining promotion gate to `main` is S5 with tag
+  `pentx-autonomy-s5`.

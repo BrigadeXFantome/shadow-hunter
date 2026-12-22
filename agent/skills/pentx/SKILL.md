@@ -16,17 +16,23 @@ metadata:
 > replayable artifact. Sprints S0–S3 are complete and implemented: S0 (PR #20)
 > and S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
 > `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
-> milestone (818 tests green at the S3 gate). S4a, S4b, and S5 remain `todo`; no
-> task is in progress, the next step is opening S4a, and the only remaining
-> `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is
-> enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy
-> bypasses are removed, and `--gate-absent` is the only explicit audited absence
-> mode. Destruction profiles, signed windows, destructive batches, verified
-> compensation, and branch-local suspension are enforced. The CLI still accepts
-> legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. AssetGraph, dynamic cost, and full business/UX
-> reporting remain target work for S4a–S5. Where this file conflicts with
-> `docs/adr/` or `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
+> milestone. Sprint 4a is in progress: S4a-1 through S4a-3 (event-sourced
+> AssetGraph, snapshots/replay, discovery/correlation ingestion, mission graph
+> lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
+> (`545935f`); S4a-4 (confidence and invalidation) is in review on
+> `feat/s4a-4-confidence-invalidation`; S4a-5, S4b, and S5 remain `todo`. No
+> task is in progress; the next step is reviewing/merging S4a-4 and completing
+> S4a-5, and the only remaining `main` promotion gate is S5
+> (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing
+> mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
+> `--gate-absent` is the only explicit audited absence mode. Destruction
+> profiles, signed windows, destructive batches, verified compensation, and
+> branch-local suspension are enforced. The CLI still accepts legacy
+> `assisted`/`full` workflow aliases, but a plan approval is **not** blanket
+> authorization. Full AssetGraph performance/privacy (S4a-5), dynamic cost
+> (S4b), and full business/UX reporting (S5) remain target work. Where this file
+> conflicts with `docs/adr/` or `docs/VISION.md`, the ADRs/vision win. See
+> `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with

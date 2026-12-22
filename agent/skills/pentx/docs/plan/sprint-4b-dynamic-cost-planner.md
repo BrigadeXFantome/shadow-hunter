@@ -2,12 +2,14 @@
 
 **Branches :** `feat/s4b-dynamic-cost-planner` (branche programme prévue) et
 branches de tâche depuis `feat/pentx-autonomy` (`feat/s4b-3-path-search` pour
-S4b-3)
+S4b-3 et `feat/s4b-4-alternatives-rationale` pour S4b-4)
 **Statut :** `in-progress` — S4b-1 `done` et fusionné dans
 `feat/pentx-autonomy` via PR [#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48)
 (`85adba5`) ; S4b-2 `done` et fusionné via PR
 [#49](https://github.com/BrigadeXFantome/shadow-hunter/pull/49) (`7331d64`) ;
-S4b-3 `in-progress` sur `feat/s4b-3-path-search` ; S4b-4 et S4b-5 `todo`.
+S4b-3 `done` et fusionné via PR
+[#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`) ;
+S4b-4 `in-progress` sur `feat/s4b-4-alternatives-rationale` ; S4b-5 `todo`.
 Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
 Pas de porte `main` : livraison dans le programme avant S5 ; seule la promotion
 S5 vers `main` porte le tag `pentx-autonomy-s5`.
@@ -42,7 +44,10 @@ Fusionné dans `feat/pentx-autonomy` via PR
 - Tests : validation, sélection, priorité, buts conflictuels et complémentaires,
   override, déterminisme et sérialisation.
 
-### S4b-3 — Recherche de chemins — `in-progress`
+### S4b-3 — Recherche de chemins — `done`
+
+Fusionné dans `feat/pentx-autonomy` via PR
+[#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`).
 
 - `scripts/lib/path_search.py` et `scripts/tests/test_path_search.py` :
   Dijkstra et A* avec heuristique admissible validée, k-shortest borné par
@@ -62,12 +67,27 @@ Fusionné dans `feat/pentx-autonomy` via PR
   pruning, limites, entrées/erreurs fail-closed, absence de mutation et graphe
   synthétique de 600 nœuds.
 
-### S4b-4 — Alternatives et rationale
+### S4b-4 — Alternatives et rationale — `in-progress`
 
+- `scripts/lib/decision_rationale.py` : `DecisionRationale` et
+  `RejectedAlternative` versionnés, vocabulaire fermé des raisons, sérialisation
+  JSON déterministe, cohérence alternative/plan et rejet fail-closed des
+  entrées invalides.
 - Chaque décision expose action, cible, coût, valeur, tier, seuil de confiance,
-  réservation, alternatives rejetées et raison.
-- Journalisation complète.
-- Tests : rationale présent, alternative rejetée cohérente.
+  réservation, objectif, chemin retenu, alternatives rejetées, versions et
+  `degraded`.
+- Intégration `Planner` : `Plan.decision_rationale` et
+  `Plan.to_dict()["decision_rationale"]` ; `graph`/`goal` optionnels avec
+  `search_path(k>1)`, chemin et alternatives de chemin ajoutés au rationale et
+  au résumé, sans modifier le choix greedy baseline ni le gate, le scope, le
+  budget ou les preuves.
+- Journalisation complète : `ActionExecutor.execute(spec, plan=...)` propage le
+  rationale validé dans les événements de décision et de règlement
+  hash-chainés ; `MissionTrace` le sérialise via `Plan.to_dict()` ; vérification
+  et replay compatibles, sans secrets.
+- Tests : `scripts/tests/test_decision_rationale.py` (rationale présent,
+  roundtrip déterministe, alternatives cohérentes, chemins, fallback, journal,
+  trace et absence de mutation).
 
 ### S4b-5 — Fallback dégradé
 

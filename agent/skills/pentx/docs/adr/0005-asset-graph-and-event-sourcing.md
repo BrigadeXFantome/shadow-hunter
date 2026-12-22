@@ -137,7 +137,8 @@ Every node and edge has:
 - [`../design/asset-graph.md`](../design/asset-graph.md)
 - [`../design/data-model.md`](../design/data-model.md)
 - ADR-0006, ADR-0007, ADR-0011, ADR-0012
-- Code: `scripts/lib/asset_graph.py`, `graph_events.py`, `graph_loader.py`
-  (planned)
+- Code: `scripts/lib/asset_graph.py`, `graph_events.py`, `graph_loader.py`,
+  `graph_performance.py`, `benchmark_graph.py`
 - Tests: `scripts/tests/test_asset_graph.py`, `test_graph_events.py`,
-  `benchmark_graph.py` (planned)
+  `test_graph_loader.py`, `test_graph_ingest.py`,
+  `test_graph_performance.py`, `test_graph_benchmark.py`, `test_mission.py`

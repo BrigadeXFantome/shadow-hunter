@@ -70,11 +70,19 @@ From `agent/skills/pentx/scripts`:
 python3 -m pip install -r requirements.txt
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
 python3 benchmark_planner.py
+python3 benchmark_graph.py
+python3 benchmark_graph.py --json --output /tmp/pentx-graph-benchmark.json
 python3 pentx.py --list-skill-packs
 ```
 
-`python3 benchmark_graph.py` is planned for S4a (`scripts/benchmark_graph.py`
-does not exist yet while S4a is `todo`) and is not an available current command.
+`benchmark_graph.py` generates deterministic 10k/50k synthetic snapshots,
+clears caches for cold load measurements, exercises warm load+plan, planner
+decisions, and the no-network gate, records p95/memory, and fails when the
+ADR-0012 `PerformanceBudget` is exceeded. Budgets can be reviewed or overridden
+with `PENTX_GRAPH_LOAD_PLAN_BUDGET_MS`, `PENTX_PLANNER_DECISION_BUDGET_MS`,
+`PENTX_GATE_DECISION_BUDGET_MS`, and `PENTX_GRAPH_MAX_MEMORY_MB`; the benchmark
+uses the 500 ms CI budget by default and 1,000 ms when Termux is detected.
 
-CI runs the same checks on Python 3.11–3.14, plus Ruff, mypy, Bandit,
-pip-audit, coverage, and CodeQL.
+CI runs the same checks on Python 3.11–3.14, including both benchmark scripts
+and JSON output validation, plus Ruff, mypy, Bandit, pip-audit, coverage, and
+CodeQL.

@@ -1,14 +1,15 @@
 # Sprint 4a — AssetGraph et event sourcing
 
-**Branches :** `feat/s4a-asset-graph-core` (S4a-1 à S4a-3) et
-`feat/s4a-4-confidence-invalidation` (S4a-4) depuis `feat/pentx-autonomy`
+**Branches :** `feat/s4a-asset-graph-core` (S4a-1 à S4a-3),
+`feat/s4a-4-confidence-invalidation` (S4a-4, fusionnée) et
+`feat/s4a-5-graph-benchmark` (S4a-5) depuis `feat/pentx-autonomy`
 **Statut :** `in-progress` — S4a-1 à S4a-3 `done` et fusionnés dans
-`feat/pentx-autonomy` (PR #44 et #45) ; S4a-4 `review` sur
-`feat/s4a-4-confidence-invalidation` (implémentation et tests prêts, revue/merge
-à faire) ; S4a-5 `todo`. Aucune tâche `in-progress`. Dépend de S0–S3.
-Pas de porte `main` : livraison dans le programme comme prérequis de S4b/S5.
-Prochaine étape : revue/merge de S4a-4 puis S4a-5 ; seule la porte S5 promeut
-vers `main` (`pentx-autonomy-s5`).
+`feat/pentx-autonomy` (PR #44 et #45) ; S4a-4 `done` et fusionné via PR #46
+(`fb3f1e0`) ; S4a-5 `review` sur `feat/s4a-5-graph-benchmark` (implémentation et
+tests ciblés prêts, validation complète et revue à faire). Aucune tâche
+`in-progress`. Dépend de S0–S3. Pas de porte `main` : livraison dans le
+programme comme prérequis de S4b/S5. Prochaine étape : valider/merger S4a-5 ;
+seule la porte S5 promeut vers `main` (`pentx-autonomy-s5`).
 **Effort :** 8–10 j-h
 **Objectif :** construire le graphe dynamique, rejouable et performant qui sert
 de base au planner et au rapport.
@@ -44,9 +45,10 @@ Fusionné dans `feat/pentx-autonomy` via PR #45.
   preuve.
 - Tests : scénario synthétique de bout en bout.
 
-### S4a-4 — Confiance et invalidation — `review`
+### S4a-4 — Confiance et invalidation — `done`
 
-Implémenté sur `feat/s4a-4-confidence-invalidation` ; revue/merge à faire.
+Implémenté sur `feat/s4a-4-confidence-invalidation` et fusionné dans
+`feat/pentx-autonomy` via PR #46 (`fb3f1e0`).
 
 - Noisy-OR, fraîcheur, pénalité de conflit, `min_confidence`.
 - Invalidation des coûts/décisions dépendants sur changement de politique,
@@ -66,11 +68,27 @@ Implémenté sur `feat/s4a-4-confidence-invalidation` ; revue/merge à faire.
 - Tests dédiés : `scripts/tests/test_confidence.py`,
   `test_graph_ingest.py`, `test_planner.py` et `test_mission.py`.
 
-### S4a-5 — Performance et confidentialité — `todo`
+### S4a-5 — Performance et confidentialité — `review`
 
-- `scripts/benchmark_graph.py` : 10k/50k, cold/warm, p95.
-- Aucun secret dans les events, snapshots, exports.
-- Tests : seuils ADR-0012, absence de patterns de secrets.
+Implémenté sur `feat/s4a-5-graph-benchmark` ; validation complète et revue à
+faire.
+
+- `scripts/benchmark_graph.py` : générateur synthétique reproductible 10k/50k,
+  mesures cold/warm load+plan, décision planner, gate sans réseau, p95, mémoire,
+  sortie JSON/Markdown et échec si `PerformanceBudget` est dépassé.
+- `scripts/lib/graph_performance.py` : budgets ADR-0012 CI/Termux et variables
+  d'environnement `PENTX_GRAPH_LOAD_PLAN_BUDGET_MS`,
+  `PENTX_PLANNER_DECISION_BUDGET_MS`, `PENTX_GATE_DECISION_BUDGET_MS`,
+  `PENTX_GRAPH_MAX_MEMORY_MB`.
+- Cache de coûts planner borné (LRU/TTL, clés politique/graphe/scope, stats,
+  invalidation) et mode `degraded` explicite dans la mission, le rapport et les
+  notices ; les contrôles de sûreté restent inchangés.
+- Exports `export_snapshot`/`export_json`/`write_export` et export final
+  `mission/graph/graph-export.json` atomique (`0600`) avec scan secrets.
+- Aucun secret dans les events, snapshots et exports.
+- Tests : seuils ADR-0012, cache borné/invalidation, fallback dégradé, export
+  sans secrets, absence de patterns de secrets ; `test_graph_benchmark.py`,
+  `test_graph_performance.py` et tests mission associés.
 
 ## Critères d'acceptation
 

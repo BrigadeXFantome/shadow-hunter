@@ -204,6 +204,34 @@ def _graph_rows(state: Any) -> List[str]:
         f"| Uncertainties | {len(graph.get('uncertainties', []) or [])} |",
         f"| Warnings | {len(graph.get('warnings', []) or [])} |",
     ]
+    performance = graph.get("performance")
+    if isinstance(performance, dict) and performance:
+        budget = performance.get("budget")
+        budget_ms = ""
+        if isinstance(budget, dict):
+            budget_ms = f"{float(budget.get('graph_load_plan_ms', 0) or 0):.0f} ms"
+        reasons = performance.get("reasons") or []
+        cache = performance.get("cost_cache")
+        cache_size = cache.get("size", 0) if isinstance(cache, dict) else 0
+        rows.extend(
+            [
+                f"| Performance mode | `{performance.get('mode', 'normal')}` |",
+                f"| Graph load | {float(performance.get('graph_load_ms', 0) or 0):.1f} ms |",
+                f"| Last plan | {float(performance.get('last_plan_ms', 0) or 0):.1f} ms |",
+                f"| Load+plan budget | {budget_ms or '(none)'} |",
+                f"| Performance reasons | `{', '.join(str(item) for item in reasons) or 'none'}` |",
+                f"| Cost cache entries | {cache_size} |",
+                f"| Last benchmark | `{performance.get('last_benchmark') or 'not recorded'}` |",
+            ]
+        )
+    export = graph.get("export")
+    if isinstance(export, dict) and export:
+        rows.extend(
+            [
+                f"| Export path | `{export.get('path', '')}` |",
+                f"| Export status | `{export.get('status', '')}` |",
+            ]
+        )
     error = str(graph.get("error", "") or "")
     if error:
         rows.append(f"| Error | {error.replace('|', '/')} |")

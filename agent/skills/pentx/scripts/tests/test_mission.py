@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import json
+import os
+import stat
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
@@ -16,6 +19,7 @@ from approval_api import ApprovalApiServer, init_token
 from approval_client import ApprovalApiClient
 from approvals import ApprovalIntegrityError, ApprovalLedger
 from coverage_matrix import CoverageEntry, CoverageMatrix
+from graph_loader import GraphLoader
 from baseline_calibration import (
     CalibrationResult,
     CalibrationSample,
@@ -905,6 +909,90 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(resumed_state.safe_mode)
         self.assertIn("integrity error", resumed_state.stop_reason)
         self.assertIn("actions.jsonl", resumed_state.operator_notices[-1]["notice"])
+
+    def test_graph_performance_budget_degraded_is_explicit(self):
+        with mock.patch.dict(
+            os.environ, {"PENTX_GRAPH_LOAD_PLAN_BUDGET_MS": "0.001"}
+        ):
+            controller = self.controller()
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        graph_meta = state.metadata["graph"]
+        performance = graph_meta["performance"]
+        self.assertEqual(performance["mode"], "degraded")
+        self.assertIn("graph_load_plan_budget", performance["reasons"])
+        self.assertIn("last_violation", performance)
+        self.assertEqual(
+            performance["last_violation"]["reason_code"],
+            "graph_load_plan_budget",
+        )
+        self.assertTrue(graph_meta["degraded"])
+        notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_performance_degraded"
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["mode"], "degraded")
+        self.assertEqual(notices[0]["impact_class"], "performance")
+        self.assertIn("cached plan costs", notices[0]["notice"])
+        self.assertIn("preserving safety checks", notices[0]["notice"])
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("| Performance mode | `degraded` |", summary)
+        self.assertIn("| Load+plan budget |", summary)
+        self.assertIn("graph_load_plan_budget", summary)
+        self.assertTrue(controller.graph_export_path.exists())
+
+    def test_finalized_graph_export_is_written_and_secret_free(self):
+        controller = self.controller()
+        state = controller.run()
+
+        export_path = controller.graph_export_path
+        self.assertTrue(export_path.exists())
+        self.assertEqual(stat.S_IMODE(export_path.stat().st_mode), 0o600)
+        payload = json.loads(export_path.read_text())
+        graph_meta = state.metadata["graph"]
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["mission_id"], state.mission_id)
+        self.assertEqual(payload["graph_version"], graph_meta["graph_version"])
+        self.assertEqual(len(payload["nodes"]), graph_meta["nodes"])
+        self.assertEqual(len(payload["edges"]), graph_meta["edges"])
+        self.assertEqual(graph_meta["export"]["status"], "written")
+        self.assertEqual(graph_meta["export"]["path"], str(export_path))
+        self.assertEqual(graph_meta["export"]["format"], "canonical-json")
+        self.assertNotIn("Authorization", export_path.read_text())
+        leftovers = [
+            path.name
+            for path in controller.graph_dir.iterdir()
+            if path.name.startswith(".graph-export.json.")
+        ]
+        self.assertEqual(leftovers, [])
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("| Export status | `written` |", summary)
+        self.assertIn(str(export_path), summary)
+
+    def test_graph_export_failure_degrades_and_notifies(self):
+        with mock.patch.object(
+            GraphLoader, "export", side_effect=OSError("disk full")
+        ):
+            controller = self.controller()
+            state = controller.run()
+
+        graph_meta = state.metadata["graph"]
+        self.assertEqual(graph_meta["status"], "degraded")
+        self.assertTrue(graph_meta["degraded"])
+        self.assertIn("asset graph export failed", graph_meta["last_warning"])
+        self.assertIn("disk full", graph_meta["last_warning"])
+        notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_export_failed"
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["impact_class"], "confidentiality")
+        self.assertFalse(controller.graph_export_path.exists())
+        self.assertEqual(state.status, "done")
 
 
 if __name__ == "__main__":

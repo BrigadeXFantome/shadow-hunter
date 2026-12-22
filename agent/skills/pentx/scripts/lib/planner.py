@@ -914,9 +914,6 @@ class Planner:
             for candidate in candidates
             if candidate.rejection == "confidence_below_minimum"
         ]
-        disambiguation_reason = (
-            "confidence_below_minimum" if confidence_blocked else ""
-        )
         feasible = [candidate for candidate in candidates if not candidate.rejection]
         if not feasible:
             return None
@@ -936,6 +933,11 @@ class Planner:
             )
 
         selected = min(phase_group, key=_rank)
+        disambiguation_reason = (
+            "confidence_below_minimum"
+            if confidence_blocked and not self._requires_evidence(selected.action)
+            else ""
+        )
         alternatives: List[PlanAlternative] = []
         for candidate in candidates:
             if candidate is selected:

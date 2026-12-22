@@ -445,7 +445,8 @@ def compute_confidence(
             trust = 0.0
         observed_raw = raw.get("observed_at")
         if observed_raw in (None, ""):
-            observed_raw = evaluated_at
+            invalid_signals += 1
+            continue
         observed_text = str(observed_raw)
         freshness, age_days = freshness_for(
             observed_text, current, fact_label, active
@@ -674,7 +675,7 @@ def confidence_map_from_graph(
                         source_value,
                         existing_confidence,
                         trust_value,
-                        getattr(node, "observed_at", "") or now or "",
+                        getattr(node, "observed_at", "") or "",
                         artifact=artifact,
                     )
                 ]
@@ -732,9 +733,10 @@ def stale_fact_ids(
     for node in graph.nodes() if hasattr(graph, "nodes") else ():
         properties = getattr(node, "properties", {}) or {}
         model = properties.get("confidence_model") if isinstance(properties, Mapping) else None
-        if isinstance(model, Mapping) and "stale" in model:
-            if bool(model.get("stale")):
-                stale_nodes.append(str(node.id))
+        if isinstance(model, Mapping) and bool(model.get("stale")):
+            stale_nodes.append(str(node.id))
+            continue
+        if isinstance(model, Mapping) and "stale" in model and now is None:
             continue
         freshness, _ = freshness_for(node.observed_at, current, node.type, active)
         if freshness <= float(active.stale_threshold) + 1e-12:
@@ -742,9 +744,10 @@ def stale_fact_ids(
     for edge in graph.edges() if hasattr(graph, "edges") else ():
         properties = getattr(edge, "properties", {}) or {}
         model = properties.get("confidence_model") if isinstance(properties, Mapping) else None
-        if isinstance(model, Mapping) and "stale" in model:
-            if bool(model.get("stale")):
-                stale_edges.append(str(edge.id))
+        if isinstance(model, Mapping) and bool(model.get("stale")):
+            stale_edges.append(str(edge.id))
+            continue
+        if isinstance(model, Mapping) and "stale" in model and now is None:
             continue
         freshness, _ = freshness_for(edge.observed_at, current, edge.type, active)
         if freshness <= float(active.stale_threshold) + 1e-12:

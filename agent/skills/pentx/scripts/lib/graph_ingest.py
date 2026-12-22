@@ -1386,6 +1386,38 @@ def _artifact_from_provenance(provenance: Iterable[Any]) -> str:
     return ""
 
 
+_CONFIDENCE_MODEL_KEYS = (
+    "policy_version",
+    "fact_type",
+    "confidence",
+    "raw_confidence",
+    "combined_confidence",
+    "conflict_state",
+    "conflict_penalty",
+    "stale",
+    "signal_count",
+    "invalid_signals",
+    "truncated",
+)
+
+
+def _confidence_model_changed(existing_model: Any, model: Mapping[str, Any]) -> bool:
+    if not isinstance(existing_model, Mapping):
+        return True
+    for key in _CONFIDENCE_MODEL_KEYS:
+        old = existing_model.get(key)
+        new = model.get(key)
+        if key in ("confidence", "raw_confidence", "combined_confidence"):
+            try:
+                if abs(float(old) - float(new)) <= 1e-4:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        if old != new:
+            return True
+    return False
+
+
 def _confidence_result_for_entity(
     *,
     signals: Iterable[Any],
@@ -1399,11 +1431,16 @@ def _confidence_result_for_entity(
     conflict_state: str,
     policy: Any = None,
     allow_fallback: bool = True,
-) -> confidence.ConfidenceResult:
-    inputs = confidence.extract_confidence_signals(signals)
-    if not inputs and allow_fallback:
+) -> Tuple[confidence.ConfidenceResult, List[Any]]:
+    raw_signals = copy.deepcopy(list(signals or ()))
+    has_confidence_signal = any(
+        isinstance(signal, Mapping)
+        and signal.get("type") == "confidence_signal"
+        for signal in raw_signals
+    )
+    if allow_fallback and not has_confidence_signal:
         artifact = _artifact_from_provenance(provenance)
-        inputs = [
+        raw_signals.append(
             confidence.build_confidence_signal(
                 source,
                 confidence_value,
@@ -1411,14 +1448,16 @@ def _confidence_result_for_entity(
                 observed_at or event_time,
                 artifact=artifact,
             )
-        ]
-    return confidence.compute_confidence(
+        )
+    inputs = confidence.extract_confidence_signals(raw_signals)
+    result = confidence.compute_confidence(
         inputs,
         fact_type=fact_type,
         now=event_time,
         conflict_state=conflict_state,
         policy=policy,
     )
+    return result, raw_signals
 
 
 def _primary_confidence_fields(
@@ -2179,17 +2218,15 @@ class GraphIngestor:
         if not isinstance(existing_signals, list):
             existing_signals = []
         if signals is None:
-            merged_signals = copy.deepcopy(existing_signals)
-            signals_changed = False
+            base_signals = existing_signals
         else:
-            merged_signals = copy.deepcopy(list(signals))
-            signals_changed = merged_signals != existing_signals
+            base_signals = list(signals)
         existing_props = thaw_json(entity.properties)
         if not isinstance(existing_props, dict):
             existing_props = {}
         merged_observed = entity.observed_at or event_time
-        result = _confidence_result_for_entity(
-            signals=merged_signals,
+        result, merged_signals = _confidence_result_for_entity(
+            signals=base_signals,
             fact_type=entity.type,
             source=entity.source,
             confidence_value=entity.confidence,
@@ -2201,6 +2238,7 @@ class GraphIngestor:
             policy=policy,
             allow_fallback=allow_fallback,
         )
+        signals_changed = merged_signals != existing_signals
         source, trust = _primary_confidence_fields(
             result,
             default_source=entity.source or DEFAULT_SOURCE,
@@ -2209,11 +2247,13 @@ class GraphIngestor:
         new_confidence = round(result.confidence, 6)
         model = result.to_dict()
         changed = (
-            new_confidence != round(float(entity.confidence), 6)
+            abs(new_confidence - float(entity.confidence)) > 1e-4
             or source != entity.source
             or trust != round(float(entity.trust), 6)
             or signals_changed
-            or existing_props.get("confidence_model") != model
+            or _confidence_model_changed(
+                existing_props.get("confidence_model"), model
+            )
         )
         if not changed:
             return None, result, merged_signals
@@ -2630,7 +2670,7 @@ class GraphIngestor:
         event_time: str,
     ) -> Optional[Dict[str, Any]]:
         if existing is None:
-            result = _confidence_result_for_entity(
+            result, effective_signals = _confidence_result_for_entity(
                 signals=draft.signals,
                 fact_type=draft.type,
                 source=draft.source,
@@ -2659,7 +2699,7 @@ class GraphIngestor:
                 "observed_at": draft.observed_at or event_time,
                 "trust": trust,
                 "provenance": copy.deepcopy(draft.provenance),
-                "signals": copy.deepcopy(draft.signals),
+                "signals": effective_signals,
                 "conflict_state": draft.conflict_state,
             }
         if existing.type != draft.type:
@@ -2704,7 +2744,7 @@ class GraphIngestor:
         merged_observed = _latest_timestamp(
             existing.observed_at, draft.observed_at or event_time
         )
-        result = _confidence_result_for_entity(
+        result, merged_signals = _confidence_result_for_entity(
             signals=merged_signals,
             fact_type=draft.type,
             source=existing.source if existing.source else draft.source,
@@ -2716,10 +2756,7 @@ class GraphIngestor:
             conflict_state=merged_conflict,
         )
         existing_model = existing_props.get("confidence_model")
-        policy_changed = (
-            not isinstance(existing_model, Mapping)
-            or existing_model.get("policy_version") != result.policy_version
-        )
+        model = result.to_dict()
         new_source, new_trust = _primary_confidence_fields(
             result,
             default_source=existing.source if existing.source else draft.source,
@@ -2728,7 +2765,7 @@ class GraphIngestor:
         confidence_changed = (
             merged_signals != existing_signals
             or merged_conflict != existing.conflict_state
-            or policy_changed
+            or _confidence_model_changed(existing_model, model)
             or new_source != existing.source
             or new_trust != existing.trust
             or abs(float(result.confidence) - float(existing.confidence))
@@ -2738,7 +2775,7 @@ class GraphIngestor:
             merged_confidence = round(result.confidence, 6)
             merged_source = new_source
             merged_trust = new_trust
-            merged_props["confidence_model"] = result.to_dict()
+            merged_props["confidence_model"] = model
         else:
             merged_confidence = existing.confidence
             merged_source = existing.source
@@ -2778,7 +2815,7 @@ class GraphIngestor:
         event_time: str,
     ) -> Optional[Dict[str, Any]]:
         if existing is None:
-            result = _confidence_result_for_entity(
+            result, effective_signals = _confidence_result_for_entity(
                 signals=draft.signals,
                 fact_type=draft.type,
                 source=draft.source,
@@ -2809,7 +2846,7 @@ class GraphIngestor:
                 "observed_at": draft.observed_at or event_time,
                 "trust": trust,
                 "provenance": copy.deepcopy(draft.provenance),
-                "signals": copy.deepcopy(draft.signals),
+                "signals": effective_signals,
                 "conflict_state": draft.conflict_state,
             }
         if (
@@ -2840,7 +2877,7 @@ class GraphIngestor:
         merged_observed = _latest_timestamp(
             existing.observed_at, draft.observed_at or event_time
         )
-        result = _confidence_result_for_entity(
+        result, merged_signals = _confidence_result_for_entity(
             signals=merged_signals,
             fact_type=draft.type,
             source=existing.source if existing.source else draft.source,
@@ -2852,10 +2889,7 @@ class GraphIngestor:
             conflict_state=merged_conflict,
         )
         existing_model = existing_props.get("confidence_model")
-        policy_changed = (
-            not isinstance(existing_model, Mapping)
-            or existing_model.get("policy_version") != result.policy_version
-        )
+        model = result.to_dict()
         new_source, new_trust = _primary_confidence_fields(
             result,
             default_source=existing.source if existing.source else draft.source,
@@ -2864,7 +2898,7 @@ class GraphIngestor:
         confidence_changed = (
             merged_signals != existing_signals
             or merged_conflict != existing.conflict_state
-            or policy_changed
+            or _confidence_model_changed(existing_model, model)
             or new_source != existing.source
             or new_trust != existing.trust
             or abs(float(result.confidence) - float(existing.confidence))
@@ -2874,7 +2908,7 @@ class GraphIngestor:
             merged_confidence = round(result.confidence, 6)
             merged_source = new_source
             merged_trust = new_trust
-            merged_props["confidence_model"] = result.to_dict()
+            merged_props["confidence_model"] = model
         else:
             merged_confidence = existing.confidence
             merged_source = existing.source

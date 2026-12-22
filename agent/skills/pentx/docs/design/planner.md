@@ -112,6 +112,89 @@ existing greedy planner remains the active execution baseline until then.
 - Pruning by confidence, capability, and budget.
 - Deterministic ordering for ties (stable node/action IDs).
 
+### Path search contract (S4b-3)
+
+`scripts/lib/path_search.py` implements a deterministic, read-only search over
+active `AssetGraph` nodes and outgoing active edges. A search request contains:
+
+- `graph`: an `AssetGraph` snapshot; invalidated nodes and edges are ignored.
+- `goal`: a `GoalSelector` (or mapping validated by S4b-2). Its target node must
+  exist, be active, and match `target_type`.
+- `source_id`: an active starting node.
+- `cost_provider`: callable `(GraphEdge) -> CostInputs | mapping | None`. It
+  must be deterministic and independent of path state so edge costs remain
+  additive. `None` or `CostUnavailableError` marks the edge unavailable.
+- `engine`: optional `DynamicCostEngine`; when omitted one is created for the
+  graph version. An explicit engine must match `graph.graph_version` and its
+  policy/scope versions are captured in the result.
+- `algorithm`: `auto`, `dijkstra`, `astar`, or `k_shortest`.
+- `k`: bounded alternative count (`1..10`; `k > 1` requires `k_shortest`).
+- `limits`: optional `PathSearchLimits` (`max_expansions`, `max_hops`,
+  `min_confidence`, `max_total_cost`).
+- `heuristic`: optional callable `(node_id) -> number` for A*. It must return a
+  finite, non-negative lower bound and be zero at the goal target; invalid
+  values fail closed with `PathSearchError`.
+
+`auto` resolves to `k_shortest` when `k > 1`, to `astar` when a heuristic is
+provided, and to `dijkstra` otherwise. Dijkstra is the core shortest-path
+search; A* uses the same cost model and deterministic tie-breaking; k-shortest
+uses bounded Yen deviations over Dijkstra and returns distinct simple paths.
+
+### Search failure and determinism rules
+
+- Edges are evaluated lazily and cached per edge; costs are rounded to six
+  decimal places and come from `DynamicCostEngine.evaluate`, so policy, graph
+  and scope versions are validated on every estimate.
+- Before costing, edges are pruned fail-closed with a recorded reason when
+  `tier > goal.max_risk_tier`, `confidence < limits.min_confidence`,
+  `tool_available` or `capability_available` is false, or the target node is
+  inactive. Missing costs are recorded as `cost_unavailable`.
+- Paths exceeding `max_hops` or `max_total_cost` are pruned with explicit
+  reasons. Exceeding `max_expansions` returns `status="limit_exceeded"`,
+  `degraded=true`, no paths, and `reason="max_expansions_exceeded"` instead of
+  an incomplete or unsafe path.
+- Malformed cost inputs, provider/engine failures, version mismatches, invalid
+  heuristics, and invalid graph/goal inputs raise `PathSearchError`; no path is
+  invented and secrets are not echoed.
+- Neighbor traversal is sorted by edge ID and heap ties use stable
+  `(cost, hops, node_id)` ordering. Result paths are ordered by
+  `(total_cost, hops, node_ids, edge_ids)`.
+- The search never executes actions, mutates the graph, or bypasses gate,
+  scope, budget, or evidence checks. `max_risk_tier` and confidence limits are
+  search filters, not authorization overrides.
+
+### Search result
+
+`PathSearchResult` is versioned (`1.0`) and serializes to JSON-compatible data:
+
+```json
+{
+  "version": "1.0",
+  "status": "found",
+  "algorithm": "dijkstra",
+  "goal": {"selector_id": "goal-1", "kind": "map_service", "target_type": "Service", "target_id": "svc-1"},
+  "path": {
+    "node_ids": ["host-1", "svc-1"],
+    "edge_ids": ["e-1"],
+    "steps": [{"edge_id": "e-1", "from_id": "host-1", "to_id": "svc-1", "action_id": "recon", "cost": 0.12, "tier": 1, "confidence": 0.9}],
+    "total_cost": 0.12,
+    "hops": 1
+  },
+  "alternatives": [],
+  "pruned": [],
+  "reason": "",
+  "expansions": 2,
+  "graph_version": "1",
+  "policy_version": "1.0",
+  "scope_fingerprint": "scope-1",
+  "degraded": false
+}
+```
+
+Statuses are `found`, `no_path`, and `limit_exceeded`. `path` is the best path
+and `alternatives` contains up to `k - 1` additional paths; pruned edges are
+sorted by `(edge_id, reason)`.
+
 ## Output
 
 ```json
@@ -162,6 +245,8 @@ descending, risk tier ascending, expected cost ascending, and action ID.
 The result includes rejected alternatives, rationale, reservation, policy
 version, and `degraded`; invalid policy/detection/value metadata triggers a
 safe fallback that remains subject to budget and gate checks. S4b-1 adds
-`scripts/lib/dynamic_cost.py` and S4b-2 adds `scripts/lib/goal_selectors.py`;
-these modules are not yet wired into the active planner. Dynamic graph search
-and Dijkstra/A*/k-shortest remain in S4b.
+`scripts/lib/dynamic_cost.py`, S4b-2 adds `scripts/lib/goal_selectors.py`, and
+S4b-3 adds `scripts/lib/path_search.py` with deterministic Dijkstra, A*, and
+bounded k-shortest path search; these modules are not yet wired into the active
+planner. Planner integration, alternatives/rationale, and degraded fallback
+remain in S4b-4/S4b-5.

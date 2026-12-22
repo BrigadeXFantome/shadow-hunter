@@ -1409,7 +1409,13 @@ def _confidence_model_changed(existing_model: Any, model: Mapping[str, Any]) -> 
         new = model.get(key)
         if key in ("confidence", "raw_confidence", "combined_confidence"):
             try:
-                if abs(float(old) - float(new)) <= 1e-4:
+                old_number = float(old) if old is not None else None
+                new_number = float(new) if new is not None else None
+                if (
+                    old_number is not None
+                    and new_number is not None
+                    and abs(old_number - new_number) <= 1e-4
+                ):
                     continue
             except (TypeError, ValueError):
                 pass

@@ -58,6 +58,24 @@ One page, print-ready HTML; PDF optional. Includes:
 - data gaps and `Not-Quantified` items;
 - assumptions and limitations.
 
+Implementation (`build_exec_summary_html()` in `report_gen.py`) renders a
+structured A4 sheet (`@page{size:A4 portrait}`, `@media print`, inline CSS only,
+no JavaScript, external assets, or PDF dependency) from sanitized findings and an
+optional mission context. The Markdown mirror is generated from the same model.
+
+- `report_gen.py` loads `mission/state.json` when present so a standalone Phase 5
+  run can include mission scope, authorization, mandate, outcomes, budget,
+  confidence, degradation, and coverage context.
+- `mission_report.py` builds that context from mission state and regenerates
+  `exec-summary.md`/`exec-summary.html` when writing the Mission Control summary;
+  the full mission section stays in `report.md`/`report.html` and is not appended
+  to the compact executive summary.
+- Action outcomes (`Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`,
+  `Compensation-Failed`) are counted separately from finding statuses.
+- Every dynamic value is escaped and redacted before rendering; a finding marked
+  `Confirmed` without a replayable evidence artifact is rendered as `Suspected`
+  and listed as a data gap. Missing impact data stays `Not-Quantified`.
+
 ## Business impact
 
 - `Operator-Provided` overrides model estimates.

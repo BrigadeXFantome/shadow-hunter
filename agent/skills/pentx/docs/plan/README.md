@@ -16,24 +16,24 @@ ici, en français.
 | Sprint 3 — destruction et suspension | Terminé et clôturé le 2026-12-21 ; S3-1 à S3-5 via PR #33–#38 (S3-5 PR [#38](https://github.com/BrigadeXFantome/shadow-hunter/pull/38), `de08f9b`), clôture PR [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement CodeQL PR [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`, 818 tests verts), synchronisation PR [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), promotion squash PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) dans `main` (`d08bfbd`) avec le tag `pentx-autonomy-s3` |
 | Sprint 4a — AssetGraph | Terminé et clôturé le 2026-12-23 ; S4a-1 à S4a-3 fusionnés dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`) ; S4a-4 fusionné via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`) ; S4a-5 fusionné via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, branche `feat/s4a-5-graph-benchmark` à `3d099cf`) |
 | Sprint 4b — coût dynamique et planner | Terminé et clôturé ; S4b-1 à S4b-5 fusionnés dans `feat/pentx-autonomy` via PR [#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48) à [#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (S4b-5 `7f0b983`, 1027 tests, couverture 88,8 %) |
-| Sprint 5 — business et UX | `in-progress` ; S5-1 `in-progress` sur `feat/s5-1-business-impact` depuis `feat/pentx-autonomy` (`841527b`), validation locale effectuée et revue en cours ; S5-2 à S5-5 `todo` |
+| Sprint 5 — business et UX | `in-progress` ; S5-1 `done`, fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `in-progress` sur `feat/s5-2-executive-report` (implémentation et validation locales terminées, revue à faire) ; S5-3 à S5-5 `todo` |
 | `main` | `d08bfbd` ; jalons S0 et S3 fusionnés (tags `pentx-autonomy-s0` et `pentx-autonomy-s3`), S1/S2 inclus dans S3 ; prochaine porte S5 |
-| Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner, avant PR |
+| Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (validation locale effectuée, revue à faire) |
 
 **Important :** la documentation décrit la cible. Phase 0 et Sprints S0 à S4b
 sont implémentés et fusionnés dans `feat/pentx-autonomy` ; seuls S0 et S3 sont
 promus dans `main` (S1 et S2 sont inclus dans le jalon S3). Le Sprint 5 est en
-cours : S5-1 est implémenté et validé localement sur
-`feat/s5-1-business-impact` en revue, et S5-2 à S5-5 sont `todo`. La
-seule prochaine porte de fusion vers `main` est S5 avec le tag
-`pentx-autonomy-s5`.
+cours : S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`),
+S5-2 est implémenté et validé localement sur `feat/s5-2-executive-report` en
+attente de revue/PR, et S5-3 à S5-5 sont `todo`. La seule prochaine porte de
+fusion vers `main` est S5 avec le tag `pentx-autonomy-s5`.
 
 ## Prochaines étapes
 
-1. Finaliser S5-1 : committer, ouvrir la PR vers `feat/s5-business-ux`, puis
+1. Finaliser S5-2 : committer, ouvrir la PR vers `feat/s5-business-ux`, puis
    fusionner dans la branche de sprint.
-2. Enchaîner S5-2 à S5-5 (rapport exécutif, dashboard, modes/notifications,
-   honnêteté documentaire et release) sur `feat/s5-business-ux`.
+2. Enchaîner S5-3 à S5-5 (dashboard, modes/notifications, honnêteté
+   documentaire et release) sur `feat/s5-business-ux`.
 3. Après S5, préparer la revue sécurité et la démo de la porte S5, puis
    programme → `main` et tag `pentx-autonomy-s5` (seule prochaine promotion).
 
@@ -92,14 +92,14 @@ seule prochaine porte de fusion vers `main` est S5 avec le tag
 | S3 | Tiers de destruction, fenêtres, suspension | Oui, tag `pentx-autonomy-s3` (PR #40) |
 | S4a | AssetGraph, event sourcing, corrélation, confiance/invalidation, benchmark | Non (terminé : S4a-1 à S4a-5 fusionnés via PR #44–#47) |
 | S4b | Coût dynamique, alternatives | Non (terminé : S4b-1 à S4b-5 fusionnés via PR #48–#52) |
-| S5 | Impact business, dashboard, rapport exécutif | Oui, tag `pentx-autonomy-s5` (prochaine porte ; S5-1 en cours) |
+| S5 | Impact business, dashboard, rapport exécutif | Oui, tag `pentx-autonomy-s5` (prochaine porte ; S5-1 fusionné, S5-2 en revue) |
 
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
 doctrine est fail-closed. S0 à S4b sont implémentés et fusionnés dans
 `feat/pentx-autonomy` ; seuls S0 et S3 sont promus dans `main` sous tags (S1/S2
-sont inclus dans le jalon S3). Le Sprint 5 est en cours (S5-1 en validation
-locale avant PR) ; le dashboard, le rapport exécutif complet, les modes et les
-notifications (S5-2 à S5-5) ne sont pas livrés et ne doivent pas être considérés
-comme acquis.
+sont inclus dans le jalon S3). Le Sprint 5 est en cours : S5-1 est fusionné via
+PR #54 et S5-2 (rapport exécutif A4 imprimable) est en validation locale avant
+revue/PR ; le dashboard, les modes et les notifications, ainsi que la release
+(S5-3 à S5-5) ne sont pas livrés et ne doivent pas être considérés comme acquis.

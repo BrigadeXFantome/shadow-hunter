@@ -7,11 +7,11 @@
   (PR #40, `d08bfbd`, tag `pentx-autonomy-s3`) sont promus dans `main` ; S1
   (PR #26) et S2 (PR #27–#32) sont inclus dans la promotion S3. S4a a été
   clôturé via PR #47 (`1816fba`) ; S4b via PR #48 à #52 (`7f0b983`).
-- Sprint 5 : `in-progress` ; S5-1 est `in-progress` sur
-  `feat/s5-1-business-impact` (implémentation et validation locales effectuées,
-  revue en cours) ; S5-2 à S5-5 sont `todo`. Seule la porte S5 promeut le
-  programme vers `main` avec le tag `pentx-autonomy-s5` ; S4a et S4b ne sont pas
-  des portes `main`.
+- Sprint 5 : `in-progress` ; S5-1 est `done` et fusionné via PR #54 (`15c7347`) ;
+  S5-2 est `in-progress` sur `feat/s5-2-executive-report` (implémentation et
+  validation locales effectuées, revue/PR à faire) ; S5-3 à S5-5 sont `todo`.
+  Seule la porte S5 promeut le programme vers `main` avec le tag
+  `pentx-autonomy-s5` ; S4a et S4b ne sont pas des portes `main`.
 
 ## Definition of Done d'une tâche
 
@@ -147,9 +147,10 @@ Critères complets dans
 
 ### S5
 
-**État : `in-progress` ; S5-1 en cours sur `feat/s5-1-business-impact`, S5-2 à
-S5-5 `todo`.** Dépend de S3, S4a et S4b ; seule prochaine porte programme →
-`main` avec le tag `pentx-autonomy-s5`. Critères complets dans
+**État : `in-progress` ; S5-1 fusionné via PR #54 (`15c7347`), S5-2 en revue sur
+`feat/s5-2-executive-report`, S5-3 à S5-5 `todo`.** Dépend de S3, S4a et S4b ;
+seule prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
+Critères complets dans
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 - Impact business labellisé.

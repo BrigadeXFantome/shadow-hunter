@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 (local versioned cost models, deterministic read-only business-impact resolution, optional planner weighting, and rationale v1.2) is implemented and validated locally on `feat/s5-1-business-impact` and is under review for PR; S5-2 through S5-5 (executive report, dashboard, modes/notifications, documentation honesty, and release) remain `todo`. The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-23).**
+Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 (local versioned cost models, deterministic read-only business-impact resolution, optional planner weighting, and rationale v1.2) was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (one-page A4 print-ready executive summary with Markdown mirror) is implemented and validated locally on `feat/s5-2-executive-report` pending review/PR; S5-3 through S5-5 (dashboard, modes/notifications, documentation honesty, and release) remain `todo`. The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-23).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -11,8 +11,10 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > mandate, budget, and evidence checks must deny rather than silently continue.
 > The current implementation delivers the S0–S4b layers on the programme branch
 > (only S0 and S3 promoted to `main`), but does not yet satisfy the full target:
-> S5-1 business-impact support is pending its PR and S5-2–S5-5 dashboard,
-> executive-reporting, modes, and release work remain `todo`.
+> S5-1 is merged into `feat/s5-business-ux` via PR #54 and S5-2 (print-ready
+> executive summary) is implemented and validated locally pending review/PR;
+> S5-3–S5-5 dashboard, modes, documentation honesty, and release work remain
+> `todo`.
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -102,10 +104,15 @@ only by a new superseding ADR.
   cost models and deterministic read-only business-impact resolution
   (`business_impact.py`, `config/cost_models.json`) plus optional planner
   weighting and a validated `impact_weighting` trace in rationale v1.2; it is
-  validated locally on `feat/s5-1-business-impact` and under review. S5-2
-  (executive report), S5-3 (dashboard), S5-4 (modes/notifications), and S5-5
-  (documentation honesty and release) remain `todo`; the only remaining
-  program → `main` promotion gate is S5 (`pentx-autonomy-s5`).
+  merged into `feat/s5-business-ux` via PR #54 (`15c7347`). S5-2 adds the
+  one-page A4 print-ready `exec-summary.html` with a Markdown mirror, optional
+  mission context (scope/authorization/mandate/outcomes/budget/confidence/
+  degradation/coverage), escaped/redacted rendering, and evidence-safe status
+  downgrade; it is implemented and validated locally on
+  `feat/s5-2-executive-report` pending review/PR. S5-3 (dashboard), S5-4
+  (modes/notifications), and S5-5 (documentation honesty and release) remain
+  `todo`; the only remaining program → `main` promotion gate is S5
+  (`pentx-autonomy-s5`).
 
 ## Who should read what
 

@@ -4,7 +4,7 @@
 branches de tâche depuis `feat/pentx-autonomy` (`feat/s4b-3-path-search` pour
 S4b-3, `feat/s4b-4-alternatives-rationale` pour S4b-4 et
 `feat/s4b-5-degraded-fallback` pour S4b-5)
-**Statut :** `in-progress` — S4b-1 `done` et fusionné dans
+**Statut :** `done` — S4b-1 `done` et fusionné dans
 `feat/pentx-autonomy` via PR [#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48)
 (`85adba5`) ; S4b-2 `done` et fusionné via PR
 [#49](https://github.com/BrigadeXFantome/shadow-hunter/pull/49) (`7331d64`) ;
@@ -12,7 +12,8 @@ S4b-3 `done` et fusionné via PR
 [#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`) ;
 S4b-4 `done` et fusionné via PR
 [#51](https://github.com/BrigadeXFantome/shadow-hunter/pull/51) (`acebb5e`) ;
-S4b-5 `in-progress` sur `feat/s4b-5-degraded-fallback`.
+S4b-5 `done` et fusionné via PR
+[#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (`7f0b983`).
 Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
 Pas de porte `main` : livraison dans le programme avant S5 ; seule la promotion
 S5 vers `main` porte le tag `pentx-autonomy-s5`.
@@ -95,7 +96,12 @@ Fusionné dans `feat/pentx-autonomy` via PR
   roundtrip déterministe, alternatives cohérentes, chemins, fallback, journal,
   trace et absence de mutation).
 
-### S4b-5 — Fallback dégradé — `in-progress`
+### S4b-5 — Fallback dégradé — `done`
+
+Fusionné dans `feat/pentx-autonomy` via PR
+[#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (`7f0b983`).
+Validation : 1027 tests verts, CI verte (Python 3.11–3.14, quality, CodeQL),
+couverture 88,8 % et modules de sûreté 93,2 %.
 
 - Sur dépassement de performance, coût manquant/indisponible, échec
   d'évaluation de coût, `limit_exceeded` ou `graph_degraded` : conservation de

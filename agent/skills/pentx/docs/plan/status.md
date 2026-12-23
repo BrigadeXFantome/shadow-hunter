@@ -1,6 +1,6 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-22
+Dernière mise à jour : 2026-12-23
 
 ## État courant
 
@@ -14,12 +14,19 @@ S4a-4 est `done` et fusionné via PR
 [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`) ;
 S4a-5 (benchmark 10k/50k, caches bornés, mode dégradé explicite et exports sans
 secrets) est en `review` sur `feat/s4a-5-graph-benchmark`.
-**Sprint 4b — Coût dynamique et planner : `todo`, non démarré.**
+**Sprint 4b — Coût dynamique et planner : `done`.** S4b-1 à S4b-5 sont `done`
+et fusionnés dans `feat/pentx-autonomy` via PR
+[#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48) à
+[#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (S4b-5 via PR
+[#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52), `7f0b983`, CI
+verte Python 3.11–3.14, quality et CodeQL ; 1027 tests, couverture 88,8 %,
+modules de sûreté 93,2 %).
 **Sprint 5 — Business et UX : `todo`, non démarré.**
 
 Aucune tâche n'est `in-progress`. Prochaine étape : validation et merge de S4a-5
-sur `feat/s4a-5-graph-benchmark`. La seule prochaine porte de promotion vers
-`main` est S5 avec le tag `pentx-autonomy-s5`.
+sur `feat/s4a-5-graph-benchmark`, puis lancement de S5 depuis
+`feat/pentx-autonomy` sur `feat/s5-business-ux`. La seule prochaine porte de
+promotion vers `main` est S5 avec le tag `pentx-autonomy-s5`.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` depuis `feat/pentx-autonomy`, S4a-5 en `review` (benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -175,7 +182,7 @@ sur `feat/s4a-5-graph-benchmark`. La seule prochaine porte de promotion vers
   dégradé explicite dans la mission et le rapport, exports graphe atomiques
   `0600` scannés contre les secrets, tests `test_graph_performance.py` et
   `test_graph_benchmark.py` ; validation complète en cours.
-- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-4 sont fusionnés dans `feat/pentx-autonomy`, S4a-5 est en `review` sur `feat/s4a-5-graph-benchmark`, S4b/S5 sont `todo` ; aucune tâche n'est `in-progress` ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
+- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-4 sont fusionnés dans `feat/pentx-autonomy`, S4a-5 est en `review` sur `feat/s4a-5-graph-benchmark` ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprint 4b `done` ; S5 est `todo` ; aucune tâche n'est `in-progress` ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -215,8 +222,8 @@ sur `feat/s4a-5-graph-benchmark`. La seule prochaine porte de promotion vers
 
 1. Finaliser S4a : validation et merge de S4a-5 (benchmark graphe 10k/50k et
    confidentialité) sur `feat/s4a-5-graph-benchmark`.
-2. Enchaîner S4b (DynamicCostEngine, goal selectors, alternatives, fallback)
-   puis S5 (impact business, dashboard, résumé exécutif).
+2. Lancer S5 (impact business, dashboard, résumé exécutif) depuis
+   `feat/pentx-autonomy` sur `feat/s5-business-ux` ; Sprint 4b est clôturé.
 3. Après S5, préparer la revue sécurité et la démo de la porte S5, puis la
    promotion programme → `main` avec le tag `pentx-autonomy-s5` (seule prochaine
    porte). S4a et S4b ne sont pas des portes `main`.
@@ -309,3 +316,4 @@ sur `feat/s4a-5-graph-benchmark`. La seule prochaine porte de promotion vers
 | 2026-12-22 | S4a-4 implémenté sur `feat/s4a-4-confidence-invalidation` : confiance noisy-OR versionnée, fraîcheur/déduplication/conflits/plafond famille, seuils `min_confidence`, invalidation politique/scope/mandat/preuve, stale facts et réconciliation/replay graphe ; tests `test_confidence.py`/`test_graph_ingest.py`/`test_planner.py`/`test_mission.py` ; revue/merge et validation complète en cours |
 | 2026-12-22 | S4a-4 fusionné dans `feat/pentx-autonomy` via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`) ; S4a-5 implémenté sur `feat/s4a-5-graph-benchmark` : `benchmark_graph.py` (10k/50k reproductible, cold/warm, planner, gate sans réseau, p95, mémoire, JSON), budgets `graph_performance.py`, cache de coûts planner borné/invalidable, mode dégradé explicite mission/rapport, exports `graph-export.json` atomiques `0600` sans secrets ; tests `test_graph_benchmark.py`/`test_graph_performance.py` et tests mission ; validation complète et revue en cours |
 | 2026-12-22 | S4a-5 validé localement : 937 tests OK (`114,044 s`), `compileall`, benchmarks planner/graphe et CLI skill-packs OK ; benchmark graphe 10k/50k Termux : p95 load+plan froid 444,4 ms / chaud 403,5 ms, décision planner 0,128 ms, gate sans réseau 2,122 ms, pic mémoire graphe 31,835 MB ; `ruff`/`mypy`/`bandit`/`coverage` à confirmer en CI |
+| 2026-12-23 | S4b-5 : fallback greedy dégradé (`fallback_reason` fermé, rationale v1.1 rétrocompatible 1.0, `graph_degraded` propagé hors `Integrity-Error`/`read_only`, notices et lignes de résumé) ; PR [#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) fusionnée dans `feat/pentx-autonomy` (`7f0b983`), CI verte (Python 3.11–3.14, quality, CodeQL) ; 1027 tests, couverture 88,8 %, sûreté 93,2 %, benchmarks planner/graphe OK ; Sprint 4b clôturé |

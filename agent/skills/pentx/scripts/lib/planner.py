@@ -11,10 +11,19 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import confidence
 from action_registry import ActionRegistry, ActionSpec
-from decision_rationale import DecisionRationale, RejectedAlternative
+from decision_rationale import (
+    FALLBACK_REASON_PRIORITY,
+    DecisionRationale,
+    RejectedAlternative,
+)
 from destruction_policy import DestructionPolicyError
 from execution_policy import authorization_tier_for_action, coerce_destruction_policy
-from path_search import PathSearchError, PathSearchResult, search_path
+from path_search import (
+    PathCostEvaluationError,
+    PathSearchError,
+    PathSearchResult,
+    search_path,
+)
 from risk_budget import estimate_action_budget
 from skill_router import SkillRouter
 from technique_card import TechniqueCard, catalog_for_registry
@@ -378,6 +387,8 @@ class Plan:
     alternatives: Tuple[PlanAlternative, ...]
     rationale: str
     degraded: bool = False
+    fallback_reason: str = ""
+    graph_degraded: bool = False
     policy_version: str = PLANNER_POLICY_VERSION
     detection_score: float = 0.0
     disambiguation: bool = False
@@ -410,6 +421,8 @@ class Plan:
             "alternatives": [alternative.to_dict() for alternative in self.alternatives],
             "rationale": str(self.rationale),
             "degraded": bool(self.degraded),
+            "fallback_reason": str(self.fallback_reason),
+            "graph_degraded": bool(self.graph_degraded),
             "policy_version": str(self.policy_version),
             "detection_score": round(float(self.detection_score), 4),
             "disambiguation": bool(self.disambiguation),
@@ -542,6 +555,8 @@ class Planner:
         graph_version: Any = None,
         scope_fingerprint: Any = None,
         degraded_mode: bool = False,
+        graph_degraded: bool = False,
+        performance_budget: Any = None,
     ) -> Optional[ActionSpec]:
         current = self.plan(
             state,
@@ -558,6 +573,8 @@ class Planner:
             graph_version=graph_version,
             scope_fingerprint=scope_fingerprint,
             degraded_mode=degraded_mode,
+            graph_degraded=graph_degraded,
+            performance_budget=performance_budget,
         )
         return current.action if current is not None else None
 
@@ -987,6 +1004,55 @@ class Planner:
             return {}
         return dict(value) if isinstance(value, Mapping) else {}
 
+    @staticmethod
+    def _select_fallback_reason(reasons: Iterable[str]) -> str:
+        present = {str(reason) for reason in reasons if reason}
+        for reason in FALLBACK_REASON_PRIORITY:
+            if reason in present:
+                return reason
+        return ""
+
+    @staticmethod
+    def _planner_budget_exceeded(performance_budget: Any, started: float) -> bool:
+        if performance_budget is None:
+            return False
+        elapsed_ms = max(0.0, (time.monotonic() - started) * 1000.0)
+        if isinstance(performance_budget, Mapping):
+            if performance_budget.get("enforce_degraded", True) is False:
+                return False
+            raw = performance_budget.get("planner_decision_ms")
+            if raw is None or isinstance(raw, bool):
+                return False
+            try:
+                limit = float(raw)
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(limit) or limit <= 0.0:
+                return False
+            return elapsed_ms > limit
+        if getattr(performance_budget, "enforce_degraded", True) is False:
+            return False
+        method = getattr(performance_budget, "planner_exceeded", None)
+        if not callable(method):
+            return False
+        try:
+            result = method(elapsed_ms)
+        except Exception:
+            return False
+        if isinstance(result, tuple):
+            return bool(result[0]) if result else False
+        return bool(result)
+
+    @staticmethod
+    def _path_cost_unavailable(path_result: Any) -> bool:
+        if path_result is None or getattr(path_result, "status", "") != "no_path":
+            return False
+        pruned = getattr(path_result, "pruned", ()) or ()
+        return any(
+            getattr(item, "reason", "") == "cost_unavailable"
+            for item in pruned
+        )
+
     def plan(
         self,
         state: Any,
@@ -1003,6 +1069,8 @@ class Planner:
         graph_version: Any = None,
         scope_fingerprint: Any = None,
         degraded_mode: bool = False,
+        graph_degraded: bool = False,
+        performance_budget: Any = None,
         goal: Any = None,
         source_id: Any = None,
         cost_provider: Optional[Callable[[Any], Any]] = None,
@@ -1012,7 +1080,13 @@ class Planner:
         path_heuristic: Optional[Callable[[str], Any]] = None,
         path_engine: Any = None,
     ) -> Optional[Plan]:
-        degraded = bool(degraded_mode)
+        started = time.monotonic()
+        graph_degraded_active = bool(graph_degraded)
+        fallback_reasons: List[str] = []
+        if degraded_mode:
+            fallback_reasons.append("degraded_mode")
+        if graph_degraded_active:
+            fallback_reasons.append("graph_degraded")
         cache_graph_version = (
             str(graph_version)
             if graph_version is not None
@@ -1023,7 +1097,7 @@ class Planner:
             resolved_policy = PlannerPolicy.from_value(policy)
         except Exception:
             resolved_policy = PlannerPolicy()
-            degraded = True
+            fallback_reasons.append("invalid_policy")
 
         snapshot, budget_error = self._budget_snapshot(budget)
         if snapshot is None:
@@ -1031,7 +1105,7 @@ class Planner:
 
         detection, detection_degraded = self._detection_value(detection_score)
         if detection_degraded:
-            degraded = True
+            fallback_reasons.append("invalid_detection_score")
         if snapshot.active and snapshot.current_detection_score > detection:
             detection = snapshot.current_detection_score
 
@@ -1086,12 +1160,12 @@ class Planner:
                 action, card, resolved_policy
             )
             if value_degraded:
-                degraded = True
+                fallback_reasons.append("invalid_value_metadata")
             min_confidence, confidence_config_degraded = (
                 self._min_confidence_for_action(action)
             )
             if confidence_config_degraded:
-                degraded = True
+                fallback_reasons.append("invalid_confidence_metadata")
             try:
                 requests, concurrency, destructive = self._reservation_for(action)
                 cache_key = self.cost_cache.make_key(
@@ -1132,7 +1206,7 @@ class Planner:
             except Exception:
                 requests, concurrency, destructive = 1, 1, 0.0
                 expected_cost = 0.0
-                degraded = True
+                fallback_reasons.append("cost_unavailable")
 
             reservation = {
                 "requests": int(requests),
@@ -1256,6 +1330,11 @@ class Planner:
                 )
             )
 
+        budget_blocked = self._planner_budget_exceeded(
+            performance_budget, started
+        )
+        if budget_blocked:
+            fallback_reasons.append("planner_decision_budget")
         path_result: Optional[PathSearchResult] = None
         if goal is not None:
             if graph is None:
@@ -1264,19 +1343,42 @@ class Planner:
                 raise PathSearchError("goal requires source_id")
             if not callable(cost_provider):
                 raise PathSearchError("goal requires cost_provider")
-            path_result = search_path(
-                graph,
-                goal=goal,
-                source_id=source_id,
-                cost_provider=cost_provider,
-                engine=path_engine,
-                algorithm=path_algorithm,
-                k=path_k,
-                limits=path_limits,
-                heuristic=path_heuristic,
+            skip_path = bool(
+                graph_degraded_active
+                or budget_blocked
+                or fallback_reasons
             )
-            if path_result.degraded:
-                degraded = True
+            if not skip_path:
+                try:
+                    path_result = search_path(
+                        graph,
+                        goal=goal,
+                        source_id=source_id,
+                        cost_provider=cost_provider,
+                        engine=path_engine,
+                        algorithm=path_algorithm,
+                        k=path_k,
+                        limits=path_limits,
+                        heuristic=path_heuristic,
+                    )
+                except PathCostEvaluationError:
+                    fallback_reasons.append("cost_unavailable")
+                    path_result = None
+                if path_result is not None:
+                    if path_result.degraded:
+                        fallback_reasons.append("path_limit_exceeded")
+                    elif self._path_cost_unavailable(path_result):
+                        fallback_reasons.append("cost_unavailable")
+                    if self._planner_budget_exceeded(
+                        performance_budget, started
+                    ):
+                        fallback_reasons.append("planner_decision_budget")
+                        path_result = None
+        if self._planner_budget_exceeded(performance_budget, started):
+            fallback_reasons.append("planner_decision_budget")
+            path_result = None
+        fallback_reason = self._select_fallback_reason(fallback_reasons)
+        degraded = bool(fallback_reason)
 
         target = self._target_for(state, profile)
         decision_alternatives: List[RejectedAlternative] = []
@@ -1370,6 +1472,10 @@ class Planner:
                 parts.append(f"path_status={path_result.status}")
         if degraded:
             parts.append("degraded_fallback")
+            if fallback_reason:
+                parts.append(f"fallback_reason={fallback_reason}")
+        if graph_degraded_active:
+            parts.append("graph_degraded=true")
         rationale = "; ".join(parts)
         decision_rationale = DecisionRationale(
             action_id=selected.action.action_id,
@@ -1385,6 +1491,8 @@ class Planner:
             path=None if path_result is None else path_result.path,
             path_search=path_result,
             degraded=degraded,
+            fallback_reason=fallback_reason,
+            graph_degraded=graph_degraded_active,
             policy_version=resolved_policy.version,
             graph_version=(
                 path_result.graph_version
@@ -1408,6 +1516,8 @@ class Planner:
             alternatives=tuple(alternatives),
             rationale=rationale,
             degraded=degraded,
+            fallback_reason=fallback_reason,
+            graph_degraded=graph_degraded_active,
             policy_version=resolved_policy.version,
             detection_score=detection,
             disambiguation=bool(disambiguation_reason),

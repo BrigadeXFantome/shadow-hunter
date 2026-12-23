@@ -1055,6 +1055,8 @@ class GraphMissionIntegrationTest(unittest.TestCase):
         graph_meta = state.metadata["graph"]
         self.assertEqual(graph_meta["status"], "read_only")
         self.assertTrue(graph_meta["degraded"])
+        self.assertFalse(graph_meta["graph_degraded"])
+        self.assertNotIn("planner", state.metadata)
         self.assertIn("Integrity-Error", graph_meta["error"])
         self.assertTrue(
             any(
@@ -1104,12 +1106,34 @@ class GraphMissionIntegrationTest(unittest.TestCase):
         graph_meta = state.metadata["graph"]
         self.assertEqual(graph_meta["status"], "degraded")
         self.assertTrue(graph_meta["degraded"])
+        self.assertTrue(graph_meta["graph_degraded"])
+        planner_meta = state.metadata["planner"]
+        self.assertTrue(planner_meta["degraded"])
+        self.assertEqual(planner_meta["fallback_reason"], "graph_degraded")
+        self.assertTrue(planner_meta["graph_degraded"])
         self.assertTrue(
             any(
                 notice.get("reason_code") == "graph_snapshot_fallback"
                 for notice in state.operator_notices
             )
         )
+        self.assertTrue(
+            any(
+                notice.get("reason_code") == "graph_degraded"
+                for notice in state.operator_notices
+            )
+        )
+        self.assertTrue(
+            any(
+                notice.get("reason_code") == "planner_degraded_fallback"
+                for notice in state.operator_notices
+            )
+        )
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("| Graph degraded | `True` |", summary)
+        self.assertIn("| Planner degraded | `True` |", summary)
+        self.assertIn("| Planner fallback | `graph_degraded` |", summary)
+        self.assertIn("| Planner graph degraded | `True` |", summary)
         self.assertTrue(
             any(
                 n.id == "host:preexisting.test"

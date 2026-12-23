@@ -961,7 +961,92 @@ class MissionController:
             or fallback
             or performance_degraded
         )
+        status_value = str(metadata.get("status", "") or "")
+        error_value = str(metadata.get("error", "") or "")
+        hard_failure = bool(
+            status_value == "read_only"
+            or "Integrity-Error" in error_value
+        )
+        metadata["graph_degraded"] = bool(
+            not hard_failure
+            and (
+                status_value == "degraded"
+                or fallback
+                or performance_degraded
+            )
+        )
         return metadata
+
+    def _graph_degraded_value(self, state: MissionState) -> bool:
+        if self._graph_unavailable:
+            return False
+        metadata = self._graph_metadata(state)
+        status_value = str(metadata.get("status", "") or "")
+        error_value = str(metadata.get("error", "") or "")
+        if status_value == "read_only" or "Integrity-Error" in error_value:
+            return False
+        if bool(metadata.get("graph_degraded", False)):
+            return True
+        if status_value == "degraded":
+            return True
+        snapshot = metadata.get("snapshot")
+        if isinstance(snapshot, dict) and bool(snapshot.get("fallback")):
+            return True
+        performance = metadata.get("performance")
+        if (
+            isinstance(performance, dict)
+            and performance.get("mode") == "degraded"
+        ):
+            return True
+        return bool(self._graph_performance_degraded)
+
+    def _record_planner_fallback(self, state: MissionState, plan: Any) -> None:
+        if plan is None:
+            return
+        action_id = str(
+            getattr(plan, "action_id", "")
+            or getattr(getattr(plan, "action", None), "action_id", "")
+            or ""
+        )
+        degraded = bool(getattr(plan, "degraded", False))
+        fallback_reason = str(getattr(plan, "fallback_reason", "") or "")
+        graph_degraded = bool(getattr(plan, "graph_degraded", False))
+        state.metadata["planner"] = {
+            "action_id": action_id,
+            "degraded": degraded,
+            "fallback_reason": fallback_reason,
+            "graph_degraded": graph_degraded,
+        }
+        if graph_degraded:
+            metadata = self._update_graph_metadata(state)
+            if metadata.get("status") != "read_only":
+                metadata["graph_degraded"] = True
+            text = (
+                "asset graph degraded; using greedy planner fallback while "
+                "preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_degraded",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [GRAPH] {text}")
+        if degraded:
+            reason = fallback_reason or "degraded_mode"
+            text = (
+                f"planner degraded fallback: {reason}; using greedy selection "
+                "while preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "planner_degraded_fallback",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [PLANNER] {text}")
 
     def _record_graph_degraded(
         self,
@@ -975,6 +1060,7 @@ class MissionController:
         if metadata.get("status") != "read_only":
             metadata["status"] = "degraded"
             metadata["degraded"] = True
+            metadata["graph_degraded"] = True
         metadata["last_warning"] = str(notice or "")
         if self._append_graph_notice(
             state,
@@ -2761,6 +2847,8 @@ class MissionController:
                 ("graph_version", graph_version_value),
                 ("scope_fingerprint", self._graph_scope_fingerprint),
                 ("degraded_mode", self._graph_performance_degraded),
+                ("graph_degraded", self._graph_degraded_value(state)),
+                ("performance_budget", self._performance_budget),
             )
             if hasattr(self.planner, "plan"):
                 plan_kwargs: Dict[str, Any] = {}
@@ -2778,6 +2866,7 @@ class MissionController:
                 )
                 spec = plan.action if plan is not None else None
                 if plan is not None:
+                    self._record_planner_fallback(state, plan)
                     state.metadata["disambiguation"] = {
                         "required": bool(
                             getattr(

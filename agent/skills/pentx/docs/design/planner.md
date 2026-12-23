@@ -210,7 +210,9 @@ sorted by `(edge_id, reason)`.
     {"action_id": "dir_bruteforce", "reason_rejected": "higher detection cost"}
   ],
   "rationale": "lowest cost path to reduce login uncertainty",
-  "degraded": false
+  "degraded": false,
+  "fallback_reason": "",
+  "graph_degraded": false
 }
 ```
 
@@ -218,17 +220,19 @@ Every planner result also serializes `decision_rationale` (see below), while
 the legacy `alternatives` and `rationale` fields remain available for
 compatibility.
 
-### Decision rationale (S4b-4)
+### Decision rationale (S4b-4/S4b-5)
 
 `scripts/lib/decision_rationale.py` defines the versioned, fail-closed
-`DecisionRationale` and `RejectedAlternative` records. A rationale contains the
-selected action, target, cost, value, tier, minimum confidence, reservation,
+`DecisionRationale` and `RejectedAlternative` records. Version `1.1` contains
+the selected action, target, cost, value, tier, minimum confidence, reservation,
 goal selector, selected path, full path-search result, rejected action/path
 alternatives with closed reason codes, planner/path policy versions, graph
-version, scope fingerprint, and `degraded`. Unknown fields, unsupported
-versions or reasons, invalid ranges, secrets, non-finite numbers, and
-inconsistent alternatives fail closed with `DecisionRationaleError`.
-Serialization (`to_dict()` / `to_json()`) is deterministic and sorted.
+version, scope fingerprint, `degraded`, `fallback_reason`, and `graph_degraded`.
+Readers also accept version `1.0` payloads, defaulting the two S4b-5 fields to
+empty/false. Unknown fields, unsupported versions or reasons, invalid ranges,
+secrets, non-finite numbers, and inconsistent alternatives fail closed with
+`DecisionRationaleError`. Serialization (`to_dict()` / `to_json()`) is
+deterministic and sorted.
 
 `Planner.plan` accepts optional `goal`, `source_id`, `cost_provider`,
 `path_limits`, `path_algorithm`, `path_k` (default `2`), `path_heuristic`, and
@@ -237,25 +241,60 @@ selected path plus rejected path alternatives are attached to the rationale and
 summarized in `rationale` (`path_status`, `path_cost`, `path_hops`,
 `path_alternatives`). Missing inputs and malformed searches fail closed;
 `no_path` preserves the greedy plan with `path=null`, and `limit_exceeded`
-propagates `degraded=true`. Path search enriches the record only: action
-selection stays on the deterministic greedy baseline and gate, scope, budget,
-and evidence checks are unchanged.
+propagates `degraded=true` with `fallback_reason="path_limit_exceeded"`. Path
+search enriches the record only: action selection stays on the deterministic
+greedy baseline and gate, scope, budget, and evidence checks are unchanged.
 
 `MissionTrace.decision` serializes the complete plan including
 `decision_rationale`. `ActionExecutor.execute(spec, plan=...)` validates and
 adds the rationale to hash-chained `decision` and `settlement` journal event
 details; `ActionJournal.verify()` and `replay()` remain compatible, and invalid
 rationale input halts before journaling or execution. Tests live in
-`scripts/tests/test_decision_rationale.py`.
+`scripts/tests/test_decision_rationale.py` and
+`scripts/tests/test_degraded_fallback.py`.
+
+### Degraded fallback (S4b-5)
+
+`Planner.plan` and `next_action` accept `graph_degraded` and
+`performance_budget` (a `PerformanceBudget`-like object or mapping with
+`planner_decision_ms`/`enforce_degraded`). On a planner performance-budget
+exceedance, unavailable/missing cost, cost provider or cost-input evaluation
+failure (`PathCostEvaluationError`, a `PathSearchError` subclass), path
+`limit_exceeded`, or `graph_degraded`, the planner keeps the deterministic
+greedy action, marks `degraded=true`, selects a closed `fallback_reason`
+(`graph_degraded`, `planner_decision_budget`, `cost_unavailable`,
+`path_limit_exceeded`, invalid metadata reasons, or `degraded_mode`), and never
+returns an incomplete path. Required path argument validation still fails
+closed when degraded; optional path search is skipped when graph/performance
+degradation is already known. Hitting the planner budget after a path search
+discards that path result. Budget, gate, scope, evidence, and approval checks
+remain fully enforced, and no feasible action still returns `None`.
+
+`MissionController` derives `graph_degraded` from degraded graph status,
+snapshot fallback, degraded performance mode, or
+`_graph_performance_degraded`, while hard `Integrity-Error`/`read_only`
+failures remain halted and never use fallback. It passes `graph_degraded` and
+the active `PerformanceBudget` to the planner, records
+`metadata["planner"]` (`action_id`, `degraded`, `fallback_reason`,
+`graph_degraded`), and emits deduplicated `graph_degraded` and
+`planner_degraded_fallback` notices. The plan/fallback fields flow through
+`Plan.to_dict()`, `MissionTrace`, the hash-chained journal, and the mission
+summary (`Graph degraded`, `Planner degraded`, `Planner fallback`,
+`Planner graph degraded`). Missing cost/impact never fabricates a business
+impact value; it stays `Not-Quantified`.
 
 ## Fallback
 
-On timeout, missing costs, or graph size beyond the limit:
+Implemented in S4b-5:
 
-- use cached costs;
-- use greedy selection by value/cost;
-- log `degraded`;
-- preserve all gate/scope/budget/evidence checks.
+- Performance budget exceeded, missing costs, cost-provider failure, or
+  `limit_exceeded`: keep deterministic greedy selection by value/cost, log
+  `degraded` with a closed `fallback_reason`, and discard incomplete paths.
+- Graph degraded / snapshot fallback / performance degraded: propagate
+  `graph_degraded=true` and a deduplicated notice while continuing safe greedy
+  planning with cached costs.
+- Preserve every gate, approval, scope, budget, and evidence check.
+- Hard graph integrity failures remain `read_only`/halted and never fall back.
 
 ## Tests
 
@@ -282,4 +321,6 @@ safe fallback that remains subject to budget and gate checks. S4b-1 adds `script
 `scripts/lib/goal_selectors.py`, S4b-3 adds `scripts/lib/path_search.py` with
 deterministic Dijkstra, A*, and bounded k-shortest path search, and S4b-4 adds
 `scripts/lib/decision_rationale.py` with optional plan-time path context and
-journaled rationales. Degraded greedy fallback remains in S4b-5.
+journaled rationales. S4b-5 completes degraded greedy fallback, budget/cost
+failure handling, and `graph_degraded` propagation with visible logs and
+summary rows while preserving all safety invariants.

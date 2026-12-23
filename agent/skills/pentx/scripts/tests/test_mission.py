@@ -928,6 +928,11 @@ class MissionTests(unittest.TestCase):
             "graph_load_plan_budget",
         )
         self.assertTrue(graph_meta["degraded"])
+        self.assertTrue(graph_meta["graph_degraded"])
+        planner_meta = state.metadata["planner"]
+        self.assertTrue(planner_meta["degraded"])
+        self.assertTrue(planner_meta["graph_degraded"])
+        self.assertEqual(planner_meta["fallback_reason"], "graph_degraded")
         notices = [
             item
             for item in state.operator_notices
@@ -938,8 +943,25 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(notices[0]["impact_class"], "performance")
         self.assertIn("cached plan costs", notices[0]["notice"])
         self.assertIn("preserving safety checks", notices[0]["notice"])
+        graph_notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_degraded"
+        ]
+        self.assertEqual(len(graph_notices), 1)
+        self.assertEqual(graph_notices[0]["mode"], "degraded")
+        planner_notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "planner_degraded_fallback"
+        ]
+        self.assertEqual(len(planner_notices), 1)
+        self.assertEqual(planner_notices[0]["mode"], "degraded")
         summary = (controller.mission_dir / "summary.md").read_text()
         self.assertIn("| Performance mode | `degraded` |", summary)
+        self.assertIn("| Graph degraded | `True` |", summary)
+        self.assertIn("| Planner degraded | `True` |", summary)
+        self.assertIn("| Planner fallback | `graph_degraded` |", summary)
         self.assertIn("| Load+plan budget |", summary)
         self.assertIn("graph_load_plan_budget", summary)
         self.assertTrue(controller.graph_export_path.exists())

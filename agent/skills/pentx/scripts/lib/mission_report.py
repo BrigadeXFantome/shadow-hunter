@@ -186,6 +186,7 @@ def _graph_rows(state: Any) -> List[str]:
         "| Field | Value |",
         "|---|---|",
         f"| Status | `{graph.get('status', 'ok')}` |",
+        f"| Graph degraded | `{bool(graph.get('graph_degraded', False))}` |",
         f"| Graph version | {graph.get('graph_version', 0)} |",
         f"| Nodes | {graph.get('nodes', 0)} |",
         f"| Edges | {graph.get('edges', 0)} |",
@@ -235,6 +236,15 @@ def _graph_rows(state: Any) -> List[str]:
     error = str(graph.get("error", "") or "")
     if error:
         rows.append(f"| Error | {error.replace('|', '/')} |")
+    planner = metadata.get("planner")
+    if isinstance(planner, dict) and planner:
+        rows.extend(
+            [
+                f"| Planner degraded | `{bool(planner.get('degraded', False))}` |",
+                f"| Planner fallback | `{planner.get('fallback_reason') or 'none'}` |",
+                f"| Planner graph degraded | `{bool(planner.get('graph_degraded', False))}` |",
+            ]
+        )
     return rows
 
 

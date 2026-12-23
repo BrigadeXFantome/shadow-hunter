@@ -14,14 +14,14 @@
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
 | S3 | Tiers/windows/compensation/suspension; program → `main`; tag `pentx-autonomy-s3` | Done — closure PR #39 (`399d35e`), CodeQL PR #41 (`83dae0e`, 818 tests), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`) |
-| S5 | Business impact, dashboard, exec summary, honest docs; program → `main`; tag `pentx-autonomy-s5` | In progress — S5-1 on `feat/s5-1-business-impact` under review; S5-2 through S5-5 `todo`; only remaining `main` gate |
+| S5 | Business impact, dashboard, exec summary, honest docs; program → `main`; tag `pentx-autonomy-s5` | In progress — S5-1 merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 print-ready executive summary implemented and validated locally pending review/PR; S5-3 through S5-5 `todo`; only remaining `main` gate |
 
 Sprints S1 (PR #26) and S2 (PR #27–#32) have no separate `main` gate and shipped
 in the S3 milestone. Sprints S4a (AssetGraph, closed via PR #47 at `1816fba`)
 and S4b (dynamic cost/planner, closed via PR #52 at `7f0b983`) are complete on
 `feat/pentx-autonomy`, have no `main` gate, and are not promoted to `main`.
-Sprint 5 is in progress with S5-1 validated locally and under review, and S5-2
-through S5-5 remaining `todo`.
+Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54,
+S5-2 is validated locally pending review/PR, and S5-3 through S5-5 remain `todo`.
 
 ## Release checklist
 

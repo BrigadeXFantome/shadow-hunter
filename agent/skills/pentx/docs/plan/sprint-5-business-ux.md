@@ -1,21 +1,21 @@
 # Sprint 5 — Impact business, dashboard et rapport exécutif
 
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
-**Statut :** `in-progress` — S5-1 `in-progress` sur
-`feat/s5-1-business-impact` (implémentation et validation locales terminées,
-revue en cours) ;
-S5-2 à S5-5 `todo`. Dépend de S3, S4a et S4b. **Seule prochaine porte de
-promotion programme → `main`**, avec le tag `pentx-autonomy-s5`.
+**Statut :** `in-progress` — S5-1 `done` et fusionné dans
+`feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `in-progress` sur
+`feat/s5-2-executive-report` (implémentation et validation locales terminées,
+revue à faire) ; S5-3 à S5-5 `todo`. Dépend de S3, S4a et S4b. **Seule prochaine
+porte de promotion programme → `main`**, avec le tag `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
 
 ## Tâches
 
-### S5-1 — Modèles de coût et impact — `in-progress`
+### S5-1 — Modèles de coût et impact — `done`
 
-Implémenté sur `feat/s5-1-business-impact` ; validation locale effectuée, revue
-et PR à faire.
+Fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`) ; validation locale
+et CI effectuées.
 
 - `scripts/lib/business_impact.py` et `config/cost_models.json` : catalogue
   local versionné (`schema_version` `1.0`, modèle
@@ -41,13 +41,37 @@ et PR à faire.
   absence de valeur inventée, unités non normalisées, invalidation de cache,
   absence d'appel réseau, pondération et fallback, roundtrip rationale).
 
-### S5-2 — Rapport exécutif
+### S5-2 — Rapport exécutif — `in-progress`
 
-- `report_gen.py` / `mission_report.py` : résumé 1 page HTML print-ready.
-- Contenu : scope, autorisation, findings confirmés, statuts, preuves, impact
-  business labellisé, incertitudes, trous de données.
-- PDF optionnel, non requis.
-- Tests : labels, fourchettes, statuts, échappement HTML, absence de secrets.
+Implémenté sur `feat/s5-2-executive-report` depuis `feat/s5-business-ux`
+(`15c7347`) ; validation locale effectuée, revue et PR à faire.
+
+- `report_gen.py` : `build_exec_summary()` et `build_exec_summary_html()`
+  acceptent un contexte mission optionnel ; `run()` recharge
+  `mission/state.json` lorsqu'il existe. HTML A4 une page (`@page`, `@media
+  print`, CSS inline, sans JavaScript, ressource externe ni PDF requis) et miroir
+  Markdown ; les appelants existants restent compatibles.
+- Contenu : scope, exclusions/quarantaine/ports, autorisation et mandat,
+  findings confirmés/suspectés et statuts d'action distincts, preuves
+  rejouables, impact business labellisé (`Operator-Provided`,
+  `Model-Based-Estimate`, `Not-Quantified`) avec fourchettes et métadonnées,
+  incertitudes/conflits/confiance, mode dégradé, trous de données, hypothèses et
+  limites. Aucune valeur inventée ; un `Confirmed` sans artefact rejouable est
+  rendu `Suspected`.
+- `mission_report.py` : `build_executive_context()` extrait le contexte de
+  mission ; `write_summary()` continue d'ajouter la section Mission Control à
+  `report.md`/`report.html` et écrit `mission/summary.md`, mais régénère
+  désormais `exec-summary.md`/`exec-summary.html` à partir des findings et du
+  contexte (sans dupliquer le rapport complet).
+- Sécurité : échappement de tout contenu dynamique, rédaction avant rendu,
+  rejet des métadonnées de rédaction non vérifiées et scan final fail-closed.
+- Tests : `test_report_gen.py` (mise en page A4, labels/fourchettes/statuts,
+  échappement/rédaction, absence de `Confirmed` sans preuve, chargement du
+  contexte mission) et `test_mission_report.py` (contexte mission, outcomes,
+  idempotence, mise en page, dégradation/coverage, échappement/rédaction).
+- Validation locale : 1061 tests OK, couverture 89,1 % (`report_gen.py` 90,3 %,
+  `mission_report.py` 89,4 %), `ruff`, `mypy` (58 fichiers), `bandit -lll`,
+  `compileall`, benchmark planner et CLI skill-packs OK ; `git diff --check` OK.
 
 ### S5-3 — Dashboard
 

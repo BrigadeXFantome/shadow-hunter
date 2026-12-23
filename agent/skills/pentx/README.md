@@ -35,11 +35,13 @@
 > delivered on the programme branch and are not `main` promotion gates.
 > Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
 > business-impact resolution, optional planner weighting, and rationale v1.2)
-> is validated locally on `feat/s5-1-business-impact` and under review, while
-> S5-2 through S5-5 (executive report, dashboard, modes/notifications,
-> documentation honesty, and release) remain `todo`. The only remaining
-> promotion gate to `main` is S5 with tag `pentx-autonomy-s5`; full business/UX
-> reporting is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2
+> (print-ready executive summary with A4 HTML and Markdown mirror) is implemented
+> and validated locally on `feat/s5-2-executive-report` pending review/PR. S5-3
+> through S5-5 (dashboard, modes/notifications, documentation honesty, and
+> release) remain `todo`. The only remaining promotion gate to `main` is S5 with
+> tag `pentx-autonomy-s5`; full business/UX reporting (dashboard/modes/release)
+> is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended
@@ -147,6 +149,7 @@ output/sessions/<session-id>/
 ├── gate-audit.jsonl
 ├── report.md
 ├── report.html
+├── exec-summary.html
 ├── exec-summary.md
 ├── findings-merged.json
 ├── findings.csv
@@ -454,7 +457,8 @@ output/sessions/<session-id>/
 ├── phase4-exploit/      # PoC artifacts, banner verification
 ├── report.html          # HTML report (exec + PoC cards)
 ├── report.md            # Full technical Markdown report
-├── exec-summary.md      # Leadership summary
+├── exec-summary.md      # Print-ready leadership summary (Markdown mirror)
+├── exec-summary.html    # Print-ready A4 executive summary
 ├── findings-merged.json # Machine-readable findings
 ├── findings.csv         # CSV for spreadsheets
 ├── findings.sarif       # SARIF for CI/CD

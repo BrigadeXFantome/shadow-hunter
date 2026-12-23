@@ -110,11 +110,12 @@ closed via PR #47 (`1816fba`); S4b (dynamic cost, goal selectors, alternatives,
 and degraded planner fallback) closed via PR #52 (`7f0b983`); neither is a
 `main` promotion gate. Sprint 5 is in progress: S5-1 (local versioned cost
 models, deterministic read-only business-impact resolution, and optional planner
-weighting with rationale v1.2) is implemented and validated locally on
-`feat/s5-1-business-impact` and under review; S5-2 through S5-5 (executive
-report, dashboard, modes/notifications, documentation honesty, and release)
-remain `todo`. The only remaining promotion gate to `main` is S5 with tag
-`pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
+weighting with rationale v1.2) was merged into `feat/s5-business-ux` via PR #54
+(`15c7347`); S5-2 (one-page A4 print-ready executive summary and Markdown mirror)
+is implemented and validated locally on `feat/s5-2-executive-report` pending
+review/PR. S5-3 through S5-5 (dashboard, modes/notifications, documentation
+honesty, and release) remain `todo`. The only remaining promotion gate to `main`
+is S5 with tag `pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
 operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
 decisions.
 

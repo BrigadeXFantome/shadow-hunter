@@ -12,9 +12,10 @@ fusionnés dans `feat/pentx-autonomy` (PR #44 et #45), S4a-4 `done` et fusionné
 via PR #46 (`fb3f1e0`), S4a-5 `done` et fusionné via PR #47 (`1816fba`).
 Sprint 4b `done` : S4b-1 à S4b-5 `done` et fusionnés dans
 `feat/pentx-autonomy` via PR #48 à #52 (`7f0b983` pour S4b-5). Sprint 5
-`in-progress` : S5-1 `in-progress` sur `feat/s5-1-business-impact` ; S5-2 à
-S5-5 `todo`. Prochaine étape : valider et ouvrir la PR S5-1. Seule la porte S5
-promeut vers `main` avec le tag `pentx-autonomy-s5`.
+`in-progress` : S5-1 `done` (fusionné via PR #54, `15c7347`) ; S5-2 `in-progress`
+sur `feat/s5-2-executive-report` (validation locale effectuée, revue/PR à
+faire) ; S5-3 à S5-5 `todo`. Prochaine étape : finaliser la PR S5-2. Seule la
+porte S5 promeut vers `main` avec le tag `pentx-autonomy-s5`.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -150,8 +151,9 @@ d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-pla
 
 ## Sprint 5 — Business et UX
 
-**Statut : `in-progress` — S5-1 `in-progress` sur
-`feat/s5-1-business-impact` ; S5-2 à S5-5 `todo`.** Dépend de S3, S4a et S4b.
+**Statut : `in-progress` — S5-1 `done` (PR #54, `15c7347`), S5-2
+`in-progress` sur `feat/s5-2-executive-report` (validation locale effectuée,
+revue/PR à faire), S5-3 à S5-5 `todo`.** Dépend de S3, S4a et S4b.
 Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag
 `pentx-autonomy-s5`. Critères d'acceptation :
@@ -159,8 +161,8 @@ Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S5-1 | Business impact et cost models | ADR-0008 | in-progress |
-| S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | todo |
+| S5-1 | Business impact et cost models | ADR-0008 | done |
+| S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | in-progress |
 | S5-3 | Dashboard CLI/Web | ADR-0009 | todo |
 | S5-4 | Modes et notifications | ADR-0009 | todo |
 | S5-5 | Honnêteté docs + release | — | todo |

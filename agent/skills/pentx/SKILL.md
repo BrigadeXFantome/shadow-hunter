@@ -22,17 +22,18 @@ metadata:
 > closed via PR #52 (`7f0b983`). Sprints 4a and 4b are not `main` promotion
 > gates. Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
 > business-impact resolution, optional planner weighting, and rationale v1.2)
-> is validated locally on `feat/s5-1-business-impact` and under review, while
-> S5-2 through S5-5 (executive report, dashboard, modes/notifications,
-> documentation honesty, and release) remain `todo`. The only remaining `main`
-> promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at
-> runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (print-ready
+> executive summary with A4 HTML and Markdown mirror) is implemented and
+> validated locally on `feat/s5-2-executive-report` pending review/PR. S5-3
+> through S5-5 (dashboard, modes/notifications, documentation honesty, and
+> release) remain `todo`. The only remaining `main` promotion gate is S5
+> (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
 > legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. Full dashboard, executive-reporting, and mode/UX work
-> (S5-2–S5-5) remains target work. Where this file conflicts with `docs/adr/` or
+> blanket authorization. Full dashboard, mode/UX, and release work
+> (S5-3–S5-5) remains target work. Where this file conflicts with `docs/adr/` or
 > `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
@@ -251,9 +252,10 @@ This runs the OODA mission loop in a durable session and writes to
 - `mission/summary.md` — session, profile, coverage, gate decisions and OODA timeline
 - `mission/approvals.jsonl` — append-only human decision journal
 - `gate-audit.jsonl` — risk-gate audit trail
-- `report.html` — executive summary + detailed PoC cards
+- `report.html` — full technical report with detailed PoC cards
+- `exec-summary.html` — one-page A4 print-ready executive summary
+- `exec-summary.md` — Markdown mirror of the executive summary
 - `report.md` — full technical report
-- `exec-summary.md` — leadership summary
 - `findings-merged.json` — machine-readable findings
 - `findings.csv` — spreadsheet export
 - `findings.sarif` — SARIF 2.1.0 export for CI/CD
@@ -362,9 +364,9 @@ breakdown, useful for targeted reruns or debugging.
 
 ### Phase 5 — Reporting
 **Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
-**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
+**Deliverable:** `output/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
 - Merges all findings, dedups, classifies Confirmed/Potential/Info.
-- Full technical report + executive summary + detailed PoC for each finding.
+- Full technical report, print-ready executive summary, and detailed PoC for each finding.
 - CSV and SARIF 2.1.0 exports for spreadsheets and CI/CD.
 
 > See `references/methodology.md` for the detailed methodology, PoC template, and
@@ -442,7 +444,8 @@ output/
 │   ├── phase4-exploit/       # poc artifacts, banner verification
 │   ├── report.html           # HTML report (exec + PoC cards)
 │   ├── report.md             # Full technical Markdown report
-│   ├── exec-summary.md       # Leadership summary
+│   ├── exec-summary.html     # Print-ready A4 executive summary
+│   ├── exec-summary.md       # Leadership summary (Markdown mirror)
 │   ├── findings-merged.json  # Machine-readable findings
 │   ├── findings.csv          # Spreadsheet export
 │   ├── findings.sarif        # SARIF 2.1.0 export for CI/CD

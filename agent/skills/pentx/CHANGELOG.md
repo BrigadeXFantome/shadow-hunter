@@ -127,17 +127,27 @@ All notable changes to the Pentx skill are documented here. The format follows
   selectors, A*/Dijkstra and bounded k-shortest alternatives, rationale v1.1,
   and a visible budget-safe greedy fallback with a closed `fallback_reason`.
   Merged into `feat/pentx-autonomy` via PR #48–#52 (`7f0b983` for S4b-5).
-- S5-1 business impact and local cost models (in progress on
-  `feat/s5-1-business-impact`, validation complete and under review):
-  `scripts/lib/business_impact.py` and `config/cost_models.json` provide a
-  versioned local catalog, closed field/secret validation, and read-only
-  resolution with `Operator-Provided` > `Model-Based-Estimate` >
-  `Not-Quantified` precedence on `BusinessAsset`/`Data` nodes only; scores and
-  ranges preserve their units without invented conversions or values. The
-  planner optionally consumes impact weights through the dynamic cost wrapper,
-  degrades with `cost_unavailable` when required impact is missing, and records
-  a bounded validated trace in rationale v1.2 (backward-compatible with
-  1.0/1.1).
+- S5-1 business impact and local cost models: merged into `feat/s5-business-ux`
+  via PR #54 (`15c7347`). `scripts/lib/business_impact.py` and
+  `config/cost_models.json` provide a versioned local catalog, closed
+  field/secret validation, and read-only resolution with `Operator-Provided` >
+  `Model-Based-Estimate` > `Not-Quantified` precedence on `BusinessAsset`/`Data`
+  nodes only; scores and ranges preserve their units without invented conversions
+  or values. The planner optionally consumes impact weights through the dynamic
+  cost wrapper, degrades with `cost_unavailable` when required impact is missing,
+  and records a bounded validated trace in rationale v1.2 (backward-compatible
+  with 1.0/1.1).
+- S5-2 print-ready executive summary (in progress on
+  `feat/s5-2-executive-report`, validated locally): `build_exec_summary()` and
+  `build_exec_summary_html()` accept optional mission context and render a
+  structured A4 one-page HTML sheet plus Markdown mirror covering scope,
+  authorization/mandate, findings and evidence status, separate action outcomes,
+  labeled business impact/ranges, uncertainties/conflicts/confidence, degraded
+  state, data gaps, assumptions, and limitations. Dynamic content is escaped and
+  redacted, `Confirmed` without a replayable artifact is downgraded to
+  `Suspected`, and `mission_report.write_summary()` regenerates the compact
+  summary from findings and mission context instead of appending the full
+  Mission Control section.
 
 ### Changed
 
@@ -246,7 +256,8 @@ All notable changes to the Pentx skill are documented here. The format follows
 - Sprint 4a was closed via PR #47 (`1816fba`, S4a-5) and Sprint 4b via PR #48–#52
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
-- Sprint 5 is in progress: S5-1 is implemented and validated locally on
-  `feat/s5-1-business-impact` (1055 tests, 89.1% coverage, ruff/mypy/bandit
-  checks), now under review; S5-2 through S5-5 remain `todo`. The only remaining
-  promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+- Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
+  (`15c7347`); S5-2 is implemented and validated locally on
+  `feat/s5-2-executive-report` pending review/PR; S5-3 through S5-5 remain
+  `todo`. The only remaining promotion gate to `main` is S5 with tag
+  `pentx-autonomy-s5`.

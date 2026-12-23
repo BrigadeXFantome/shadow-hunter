@@ -72,6 +72,12 @@ class PathSearchError(ValueError):
     reason_code = "path_search_invalid"
 
 
+class PathCostEvaluationError(PathSearchError):
+    """Raised when costs cannot be evaluated during a valid path search."""
+
+    reason_code = "cost_unavailable"
+
+
 class _ExpansionLimitReached(Exception):
     """Internal control-flow signal for a bounded search."""
 
@@ -590,7 +596,9 @@ class _SearchContext:
             self._edge_cache[edge.id] = None
             return None
         except Exception as exc:
-            raise PathSearchError("edge cost provider failed") from exc
+            raise PathCostEvaluationError(
+                "edge cost provider failed"
+            ) from exc
         if raw is None:
             self.record_pruned(edge.id, "cost_unavailable")
             self._edge_cache[edge.id] = None
@@ -598,7 +606,9 @@ class _SearchContext:
         try:
             inputs = CostInputs.from_value(raw)
         except DynamicCostError as exc:
-            raise PathSearchError("edge cost inputs are invalid") from exc
+            raise PathCostEvaluationError(
+                "edge cost inputs are invalid"
+            ) from exc
         if not inputs.tool_available:
             self.record_pruned(edge.id, "tool_unavailable")
             self._edge_cache[edge.id] = None
@@ -622,13 +632,15 @@ class _SearchContext:
             self._edge_cache[edge.id] = None
             return None
         except DynamicCostError as exc:
-            raise PathSearchError("edge cost evaluation failed") from exc
+            raise PathCostEvaluationError(
+                "edge cost evaluation failed"
+            ) from exc
         if (
             estimate.policy_version != self.policy_version
             or estimate.graph_version != self.graph_version
             or estimate.scope_fingerprint != self.scope_fingerprint
         ):
-            raise PathSearchError("edge cost version mismatch")
+            raise PathCostEvaluationError("edge cost version mismatch")
         cost = estimate.cost
         if (
             isinstance(cost, bool)
@@ -636,7 +648,7 @@ class _SearchContext:
             or not math.isfinite(float(cost))
             or float(cost) <= 0.0
         ):
-            raise PathSearchError("edge cost is invalid")
+            raise PathCostEvaluationError("edge cost is invalid")
         try:
             ensure_no_secrets(inputs.action_id)
         except Exception as exc:

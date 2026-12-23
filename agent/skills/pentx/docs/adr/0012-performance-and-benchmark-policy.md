@@ -64,6 +64,20 @@ Rules:
   policy, graph version, and scope; mission metadata and dashboard rows expose
   performance mode, load/plan timings, budget, reasons, cache stats, and the
   last violation.
+- S4b-5 (`scripts/lib/planner.py`, `scripts/lib/decision_rationale.py`,
+  `scripts/lib/path_search.py`, `scripts/lib/mission.py`): `Planner.plan`
+  enforces `performance_budget`/`planner_decision_ms`, and on performance
+  budget excess, missing/unavailable cost, `PathSearchError` cost-evaluation
+  failure, `limit_exceeded`, or `graph_degraded` keeps the deterministic greedy
+  action with `degraded=true`, a closed `fallback_reason`, and no incomplete
+  path. `DecisionRationale` version `1.1` adds `fallback_reason` and
+  `graph_degraded` while remaining able to read version `1.0` payloads.
+  Mission controller derives `graph_degraded` from degraded graph state,
+  snapshot fallback, or degraded performance mode (excluding hard
+  `Integrity-Error`/`read_only` failures), propagates it to planner, trace,
+  journal, metadata, dashboard/summary, and deduplicated operator notices.
+  Degraded plans still pass through all gate, scope, budget, evidence, and
+  approval checks.
 
 ## Consequences
 
@@ -99,6 +113,11 @@ Rules:
 - `benchmark_graph.py` measures 10k/50k and emits JSON.
 - CI fails when the p95 threshold is exceeded.
 - Degraded mode is logged and preserves all safety checks.
+- Planner fallback tests cover performance budget, missing costs, provider
+  failure, path limits, `graph_degraded` propagation, summary/notice logging,
+  and non-bypass of budget/gate/scope/evidence invariants
+  (`scripts/tests/test_degraded_fallback.py`, `test_planner.py`,
+  `test_graph_ingest.py`, `test_mission.py`).
 - Caches are bounded and invalidated by policy/graph version.
 - No network access in benchmarks.
 - Memory usage is recorded and does not grow without bound.
@@ -109,7 +128,8 @@ Rules:
 - ADR-0005, ADR-0006
 - Code: `benchmark_planner.py`, `benchmark_graph.py`, `benchmark.py`,
   `trace_benchmark.py`, `scripts/lib/graph_performance.py`,
-  `scripts/lib/planner.py`
+  `scripts/lib/planner.py`, `scripts/lib/path_search.py`,
+  `scripts/lib/decision_rationale.py`, `scripts/lib/mission.py`
 - Tests: `test_benchmark.py`, `test_trace_benchmark.py`,
   `test_graph_benchmark.py`, `test_graph_performance.py`,
-  `test_planner.py`, `test_mission.py`
+  `test_degraded_fallback.py`, `test_planner.py`, `test_mission.py`

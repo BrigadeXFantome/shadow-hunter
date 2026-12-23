@@ -3,15 +3,17 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
-Dernière mise à jour : 2026-12-22.
+Dernière mise à jour : 2026-12-23.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
 inclus dans la promotion S3. Sprint 4a `in-progress` : S4a-1 à S4a-3 `done` et
 fusionnés dans `feat/pentx-autonomy` (PR #44 et #45), S4a-4 `done` et fusionné
 via PR #46 (`fb3f1e0`), S4a-5 `review` sur `feat/s4a-5-graph-benchmark`.
-Sprints 4b et 5 : `todo`, non démarrés ; aucune tâche n'est `in-progress`.
-Prochaine étape : validation/merge de S4a-5. Seule la porte S5 promeut vers
+Sprint 4b `in-progress` : S4b-1 à S4b-4 `done` et fusionnés dans
+`feat/pentx-autonomy` via PR #48 à #51 ; S4b-5 `in-progress` sur
+`feat/s4b-5-degraded-fallback`. Sprint 5 `todo`.
+Prochaine étape : validation/merge de S4b-5. Seule la porte S5 promeut vers
 `main` avec le tag `pentx-autonomy-s5`.
 
 ## Phase 0 — Documentation bootstrap
@@ -129,7 +131,9 @@ S4b-2 `done` et fusionné via PR
 [#49](https://github.com/BrigadeXFantome/shadow-hunter/pull/49) (`7331d64`) ;
 S4b-3 `done` et fusionné via PR
 [#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`) ;
-S4b-4 `in-progress` sur `feat/s4b-4-alternatives-rationale` ; S4b-5 `todo`.**
+S4b-4 `done` et fusionné via PR
+[#51](https://github.com/BrigadeXFantome/shadow-hunter/pull/51) (`acebb5e`) ;
+S4b-5 `in-progress` sur `feat/s4b-5-degraded-fallback`.**
 Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
 Branche prévue : `feat/s4b-dynamic-cost-planner` depuis `feat/pentx-autonomy`.
 Pas de porte `main` : livraison dans le programme avant S5. Critères
@@ -140,8 +144,8 @@ d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-pla
 | S4b-1 | DynamicCostEngine | ADR-0006 | done |
 | S4b-2 | Goal selectors | ADR-0006 | done |
 | S4b-3 | Dijkstra/A*/k-shortest | ADR-0006 | done |
-| S4b-4 | Alternatives et rationale | ADR-0006 | in-progress |
-| S4b-5 | Fallback greedy dégradé | ADR-0012 | todo |
+| S4b-4 | Alternatives et rationale | ADR-0006 | done |
+| S4b-5 | Fallback greedy dégradé | ADR-0012 | in-progress |
 
 ## Sprint 5 — Business et UX
 

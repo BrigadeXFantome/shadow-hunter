@@ -19,7 +19,10 @@ from path_search import (
 )
 
 
-DECISION_RATIONALE_VERSION = "1.0"
+DECISION_RATIONALE_VERSION = "1.1"
+SUPPORTED_DECISION_RATIONALE_VERSIONS = frozenset(
+    {"1.0", DECISION_RATIONALE_VERSION}
+)
 MAX_ACTION_ID_LENGTH = 256
 MAX_TARGET_LENGTH = 2048
 MAX_REASON_LENGTH = 64
@@ -58,6 +61,18 @@ PATH_REJECTION_REASONS = frozenset(
     }
 )
 REJECTION_REASONS = ACTION_REJECTION_REASONS | PATH_REJECTION_REASONS
+FALLBACK_REASON_PRIORITY = (
+    "graph_degraded",
+    "planner_decision_budget",
+    "cost_unavailable",
+    "path_limit_exceeded",
+    "invalid_policy",
+    "invalid_detection_score",
+    "invalid_value_metadata",
+    "invalid_confidence_metadata",
+    "degraded_mode",
+)
+FALLBACK_REASONS = frozenset(FALLBACK_REASON_PRIORITY)
 
 
 class DecisionRationaleError(ValueError):
@@ -514,6 +529,8 @@ class DecisionRationale:
     path: Optional[SearchPath] = None
     path_search: Optional[PathSearchResult] = None
     degraded: bool = False
+    fallback_reason: str = ""
+    graph_degraded: bool = False
     policy_version: str = "1.0"
     graph_version: str = ""
     scope_fingerprint: str = ""
@@ -617,6 +634,26 @@ class DecisionRationale:
             raise DecisionRationaleError(
                 "degraded must reflect a degraded path search"
             )
+        fallback_reason = _optional_text(
+            self.fallback_reason,
+            "fallback_reason",
+            maximum=MAX_REASON_LENGTH,
+        )
+        if fallback_reason and fallback_reason not in FALLBACK_REASONS:
+            raise DecisionRationaleError(
+                f"unsupported fallback reason: {fallback_reason}"
+            )
+        if fallback_reason and not degraded:
+            raise DecisionRationaleError(
+                "fallback_reason requires degraded=true"
+            )
+        graph_degraded = self.graph_degraded
+        if type(graph_degraded) is not bool:
+            raise DecisionRationaleError("graph_degraded must be a boolean")
+        if graph_degraded and not degraded:
+            raise DecisionRationaleError(
+                "graph_degraded requires degraded=true"
+            )
         policy_version = _text(
             self.policy_version,
             "policy_version",
@@ -633,7 +670,7 @@ class DecisionRationale:
             maximum=MAX_SCOPE_LENGTH,
         )
         version = _text(self.version, "version", maximum=32)
-        if version != DECISION_RATIONALE_VERSION:
+        if version not in SUPPORTED_DECISION_RATIONALE_VERSIONS:
             raise DecisionRationaleError(
                 f"unsupported decision rationale version: {version}"
             )
@@ -661,6 +698,8 @@ class DecisionRationale:
         object.__setattr__(self, "path", path)
         object.__setattr__(self, "path_search", path_search)
         object.__setattr__(self, "degraded", degraded)
+        object.__setattr__(self, "fallback_reason", fallback_reason)
+        object.__setattr__(self, "graph_degraded", graph_degraded)
         object.__setattr__(self, "policy_version", policy_version)
         object.__setattr__(self, "graph_version", graph_version)
         object.__setattr__(self, "scope_fingerprint", scope_fingerprint)
@@ -821,6 +860,8 @@ class DecisionRationale:
                 path=parsed_path,
                 path_search=parsed_search,
                 degraded=value.get("degraded", False),
+                fallback_reason=value.get("fallback_reason", ""),
+                graph_degraded=value.get("graph_degraded", False),
                 policy_version=value.get("policy_version", "1.0"),
                 graph_version=value.get("graph_version", ""),
                 scope_fingerprint=value.get("scope_fingerprint", ""),
@@ -855,6 +896,8 @@ class DecisionRationale:
             ],
             "rationale": self.rationale,
             "degraded": bool(self.degraded),
+            "fallback_reason": self.fallback_reason,
+            "graph_degraded": bool(self.graph_degraded),
             "policy_version": self.policy_version,
             "graph_version": self.graph_version,
             "scope_fingerprint": self.scope_fingerprint,

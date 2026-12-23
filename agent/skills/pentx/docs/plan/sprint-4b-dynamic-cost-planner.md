@@ -2,14 +2,17 @@
 
 **Branches :** `feat/s4b-dynamic-cost-planner` (branche programme prévue) et
 branches de tâche depuis `feat/pentx-autonomy` (`feat/s4b-3-path-search` pour
-S4b-3 et `feat/s4b-4-alternatives-rationale` pour S4b-4)
+S4b-3, `feat/s4b-4-alternatives-rationale` pour S4b-4 et
+`feat/s4b-5-degraded-fallback` pour S4b-5)
 **Statut :** `in-progress` — S4b-1 `done` et fusionné dans
 `feat/pentx-autonomy` via PR [#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48)
 (`85adba5`) ; S4b-2 `done` et fusionné via PR
 [#49](https://github.com/BrigadeXFantome/shadow-hunter/pull/49) (`7331d64`) ;
 S4b-3 `done` et fusionné via PR
 [#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`) ;
-S4b-4 `in-progress` sur `feat/s4b-4-alternatives-rationale` ; S4b-5 `todo`.
+S4b-4 `done` et fusionné via PR
+[#51](https://github.com/BrigadeXFantome/shadow-hunter/pull/51) (`acebb5e`) ;
+S4b-5 `in-progress` sur `feat/s4b-5-degraded-fallback`.
 Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
 Pas de porte `main` : livraison dans le programme avant S5 ; seule la promotion
 S5 vers `main` porte le tag `pentx-autonomy-s5`.
@@ -67,7 +70,10 @@ Fusionné dans `feat/pentx-autonomy` via PR
   pruning, limites, entrées/erreurs fail-closed, absence de mutation et graphe
   synthétique de 600 nœuds.
 
-### S4b-4 — Alternatives et rationale — `in-progress`
+### S4b-4 — Alternatives et rationale — `done`
+
+Fusionné dans `feat/pentx-autonomy` via PR
+[#51](https://github.com/BrigadeXFantome/shadow-hunter/pull/51) (`acebb5e`).
 
 - `scripts/lib/decision_rationale.py` : `DecisionRationale` et
   `RejectedAlternative` versionnés, vocabulaire fermé des raisons, sérialisation
@@ -89,11 +95,28 @@ Fusionné dans `feat/pentx-autonomy` via PR
   roundtrip déterministe, alternatives cohérentes, chemins, fallback, journal,
   trace et absence de mutation).
 
-### S4b-5 — Fallback dégradé
+### S4b-5 — Fallback dégradé — `in-progress`
 
-- Sur dépassement de performance ou coût manquant : greedy loggé `degraded`.
-- Aucun contournement du gate, du scope, du budget ou des preuves.
-- Tests : fallback, logs, invariants préservés.
+- Sur dépassement de performance, coût manquant/indisponible, échec
+  d'évaluation de coût, `limit_exceeded` ou `graph_degraded` : conservation de
+  la sélection greedy déterministe avec `degraded=true` et `fallback_reason`
+  fermé, sans chemin incomplet.
+- `scripts/lib/planner.py` et `scripts/lib/decision_rationale.py` : budget
+  planner (`performance_budget`), propagation `graph_degraded`, rationale
+  version `1.1` rétrocompatible `1.0`, rejet des chemins incomplets.
+- `scripts/lib/path_search.py` : `PathCostEvaluationError` pour distinguer les
+  échecs de coût/provider des erreurs de configuration fail-closed.
+- `scripts/lib/mission.py` et `scripts/lib/mission_report.py` : propagation
+  `graph_degraded` (hors `Integrity-Error`/`read_only`), métadonnées planner,
+  notices dédupliquées `graph_degraded`/`planner_degraded_fallback`, lignes de
+  résumé `Graph degraded`, `Planner degraded`, `Planner fallback`,
+  `Planner graph degraded`.
+- Aucun contournement du gate, du scope, du budget ou des preuves ; les échecs
+  d'intégrité du graphe restent `read_only`/halted.
+- Tests : `scripts/tests/test_degraded_fallback.py`, `test_planner.py`,
+  `test_decision_rationale.py`, `test_path_search.py`, `test_graph_ingest.py`,
+  `test_mission.py` (fallback, logs, compatibilité rationale, invariants
+  préservés).
 
 ## Critères d'acceptation
 

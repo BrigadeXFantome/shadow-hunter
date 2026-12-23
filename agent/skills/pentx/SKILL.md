@@ -13,26 +13,27 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints S0–S3 are complete and implemented: S0 (PR #20)
-> and S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
-> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
-> milestone. Sprint 4a is in progress: S4a-1 through S4a-3 (event-sourced
-> AssetGraph, snapshots/replay, discovery/correlation ingestion, mission graph
-> lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
-> (`545935f`); S4a-4 (confidence and invalidation) is in review on
-> `feat/s4a-4-confidence-invalidation`; S4a-5, S4b, and S5 remain `todo`. No
-> task is in progress; the next step is reviewing/merging S4a-4 and completing
-> S4a-5, and the only remaining `main` promotion gate is S5
-> (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing
-> mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
-> `--gate-absent` is the only explicit audited absence mode. Destruction
-> profiles, signed windows, destructive batches, verified compensation, and
-> branch-local suspension are enforced. The CLI still accepts legacy
-> `assisted`/`full` workflow aliases, but a plan approval is **not** blanket
-> authorization. Full AssetGraph performance/privacy (S4a-5), dynamic cost
-> (S4b), and full business/UX reporting (S5) remain target work. Where this file
-> conflicts with `docs/adr/` or `docs/VISION.md`, the ADRs/vision win. See
-> `docs/README.md`.
+> replayable artifact. Sprints S0–S4b are complete and implemented on
+> `feat/pentx-autonomy`: S0 (PR #20) and S3 (PR #40, `d08bfbd`) are on `main`
+> under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2
+> (PR #27–#32) shipped in the S3 milestone; S4a (AssetGraph, noisy-OR confidence,
+> invalidation, and benchmark/privacy) closed via PR #47 (`1816fba`); S4b
+> (dynamic cost, goal selectors, alternatives, and degraded planner fallback)
+> closed via PR #52 (`7f0b983`). Sprints 4a and 4b are not `main` promotion
+> gates. Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
+> business-impact resolution, optional planner weighting, and rationale v1.2)
+> is validated locally on `feat/s5-1-business-impact` and under review, while
+> S5-2 through S5-5 (executive report, dashboard, modes/notifications,
+> documentation honesty, and release) remain `todo`. The only remaining `main`
+> promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at
+> runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> removed, and `--gate-absent` is the only explicit audited absence mode.
+> Destruction profiles, signed windows, destructive batches, verified
+> compensation, and branch-local suspension are enforced. The CLI still accepts
+> legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
+> blanket authorization. Full dashboard, executive-reporting, and mode/UX work
+> (S5-2–S5-5) remains target work. Where this file conflicts with `docs/adr/` or
+> `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with

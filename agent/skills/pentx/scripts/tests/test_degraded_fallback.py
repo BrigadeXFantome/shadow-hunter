@@ -337,7 +337,7 @@ class FallbackRationaleCompatibilityTests(unittest.TestCase):
             graph_degraded=True,
         )
         payload = rationale.to_dict()
-        self.assertEqual(payload["version"], "1.1")
+        self.assertEqual(payload["version"], DECISION_RATIONALE_VERSION)
         self.assertEqual(payload["fallback_reason"], "graph_degraded")
         self.assertTrue(payload["graph_degraded"])
         restored = DecisionRationale.from_value(payload)

@@ -9,17 +9,19 @@
 
 ## Gates
 
-| Gate | Required | Status (2026-12-21) |
+| Gate | Required | Status (2026-12-23) |
 |---|---|---|
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
 | S3 | Tiers/windows/compensation/suspension; program → `main`; tag `pentx-autonomy-s3` | Done — closure PR #39 (`399d35e`), CodeQL PR #41 (`83dae0e`, 818 tests), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`) |
-| S5 | Business impact, dashboard, exec summary, honest docs; program → `main`; tag `pentx-autonomy-s5` | Planned — only remaining `main` gate; S5 is `todo` |
+| S5 | Business impact, dashboard, exec summary, honest docs; program → `main`; tag `pentx-autonomy-s5` | In progress — S5-1 on `feat/s5-1-business-impact` under review; S5-2 through S5-5 `todo`; only remaining `main` gate |
 
 Sprints S1 (PR #26) and S2 (PR #27–#32) have no separate `main` gate and shipped
-in the S3 milestone. Sprints S4a (AssetGraph) and S4b (dynamic cost/planner) are
-`todo`, have no `main` gate, and ship to `feat/pentx-autonomy` before S5. No
-task is in progress; the next step is opening S4a.
+in the S3 milestone. Sprints S4a (AssetGraph, closed via PR #47 at `1816fba`)
+and S4b (dynamic cost/planner, closed via PR #52 at `7f0b983`) are complete on
+`feat/pentx-autonomy`, have no `main` gate, and are not promoted to `main`.
+Sprint 5 is in progress with S5-1 validated locally and under review, and S5-2
+through S5-5 remaining `todo`.
 
 ## Release checklist
 

@@ -114,6 +114,30 @@ All notable changes to the Pentx skill are documented here. The format follows
   fail closed while unrelated branches continue. Mission notices and the
   dedicated report section expose suspension details, and resume requires an
   explicit operator action, a verified mandate, and a fresh gate evaluation.
+- S4a-5 graph benchmark and privacy hardening (`benchmark_graph.py`,
+  `scripts/lib/graph_performance.py`, `planner.py`, mission/report exports):
+  reproducible 10k/50k cold/warm graph benchmark with JSON output, CI/Termux
+  budgets under ADR-0012, explicit degraded-mode metadata and notices, bounded
+  and invalidatable planner cost caches, and atomic `0600` secret-free
+  `graph-export.json` artifacts. Merged into `feat/pentx-autonomy` via PR #47
+  (`1816fba`).
+- S4b-1 through S4b-5 dynamic cost and planner (`dynamic_cost.py`,
+  `goal_selectors.py`, `path_search.py`, `planner.py`,
+  `decision_rationale.py`): deterministic dynamic cost evaluation, goal
+  selectors, A*/Dijkstra and bounded k-shortest alternatives, rationale v1.1,
+  and a visible budget-safe greedy fallback with a closed `fallback_reason`.
+  Merged into `feat/pentx-autonomy` via PR #48–#52 (`7f0b983` for S4b-5).
+- S5-1 business impact and local cost models (in progress on
+  `feat/s5-1-business-impact`, validation complete and under review):
+  `scripts/lib/business_impact.py` and `config/cost_models.json` provide a
+  versioned local catalog, closed field/secret validation, and read-only
+  resolution with `Operator-Provided` > `Model-Based-Estimate` >
+  `Not-Quantified` precedence on `BusinessAsset`/`Data` nodes only; scores and
+  ranges preserve their units without invented conversions or values. The
+  planner optionally consumes impact weights through the dynamic cost wrapper,
+  degrades with `cost_unavailable` when required impact is missing, and records
+  a bounded validated trace in rationale v1.2 (backward-compatible with
+  1.0/1.1).
 
 ### Changed
 
@@ -199,8 +223,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   `graph_loader.py`), discovery/scan/vuln ingestion and multi-level correlation
   (`graph_ingest.py`), and mission/report graph lifecycle integration. Merged
   into `feat/pentx-autonomy` via PR #44 and #45 (`545935f`).
-- S4a-4 confidence and invalidation (in review on
-  `feat/s4a-4-confidence-invalidation`): versioned noisy-OR confidence with
+- S4a-4 confidence and invalidation (merged via PR #46 at `fb3f1e0`):
+  versioned noisy-OR confidence with
   source trust, source/artifact deduplication, per-family cap, deterministic
   freshness decay, conflict penalty, fail-closed invalid signals, and
   per-action `min_confidence` overrides; graph ingestion persists/idempotently
@@ -214,14 +238,15 @@ All notable changes to the Pentx skill are documented here. The format follows
 ### Notes
 
 - Phase 0 changes documentation only; runtime behavior was unchanged.
-- Phase 0 and Sprints S0–S3 are complete. S0 (`a1df4e7`, PR #20) and S3
+- Phase 0 and Sprints S0–S4b are complete. S0 (`a1df4e7`, PR #20) and S3
   (`d08bfbd`, PR #40) are promoted to `main` under tags `pentx-autonomy-s0` and
   `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
   milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
   818 tests green), and sync PR #42 (`88cacd0`) preceded the promotion.
-- Sprint 4a is in progress: S4a-1 through S4a-3 are merged into
-  `feat/pentx-autonomy` via PR #44 and #45 (`545935f`), S4a-4 is in review on
-  `feat/s4a-4-confidence-invalidation`, and S4a-5, S4b, and S5 remain `todo`;
-  no task is in progress. The next step is reviewing/merging S4a-4 and
-  completing S4a-5; the only remaining promotion gate to `main` is S5 with tag
-  `pentx-autonomy-s5`.
+- Sprint 4a was closed via PR #47 (`1816fba`, S4a-5) and Sprint 4b via PR #48–#52
+  (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
+  separate `main` gate.
+- Sprint 5 is in progress: S5-1 is implemented and validated locally on
+  `feat/s5-1-business-impact` (1055 tests, 89.1% coverage, ruff/mypy/bandit
+  checks), now under review; S5-2 through S5-5 remain `todo`. The only remaining
+  promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.

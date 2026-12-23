@@ -8,6 +8,10 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Tuple
 
+from business_impact import (
+    BusinessImpactError,
+    ImpactWeightingTrace,
+)
 from goal_selectors import GoalSelector, GoalSelectorError
 from graph_events import ensure_no_secrets, require_text, validate_json_value
 from path_search import (
@@ -19,10 +23,9 @@ from path_search import (
 )
 
 
-DECISION_RATIONALE_VERSION = "1.1"
-SUPPORTED_DECISION_RATIONALE_VERSIONS = frozenset(
-    {"1.0", DECISION_RATIONALE_VERSION}
-)
+DECISION_RATIONALE_VERSION = "1.2"
+SUPPORTED_DECISION_RATIONALE_VERSIONS = frozenset({"1.0", "1.1", "1.2"})
+IMPACT_WEIGHTING_RATIONALE_VERSION = "1.2"
 MAX_ACTION_ID_LENGTH = 256
 MAX_TARGET_LENGTH = 2048
 MAX_REASON_LENGTH = 64
@@ -534,6 +537,7 @@ class DecisionRationale:
     policy_version: str = "1.0"
     graph_version: str = ""
     scope_fingerprint: str = ""
+    impact_weighting: Optional[ImpactWeightingTrace] = None
     version: str = DECISION_RATIONALE_VERSION
 
     def __post_init__(self) -> None:
@@ -674,6 +678,22 @@ class DecisionRationale:
             raise DecisionRationaleError(
                 f"unsupported decision rationale version: {version}"
             )
+        impact_weighting: Optional[ImpactWeightingTrace] = None
+        if self.impact_weighting is not None:
+            try:
+                impact_weighting = (
+                    self.impact_weighting
+                    if isinstance(self.impact_weighting, ImpactWeightingTrace)
+                    else ImpactWeightingTrace.from_value(self.impact_weighting)
+                )
+            except BusinessImpactError as exc:
+                raise DecisionRationaleError(
+                    "impact_weighting is invalid"
+                ) from exc
+            if version != IMPACT_WEIGHTING_RATIONALE_VERSION:
+                raise DecisionRationaleError(
+                    "impact_weighting requires decision rationale version 1.2"
+                )
         selected_cost = round(expected_cost, 6)
         selected_value = round(expected_value, 6)
         for alternative in raw_alternatives:
@@ -703,6 +723,7 @@ class DecisionRationale:
         object.__setattr__(self, "policy_version", policy_version)
         object.__setattr__(self, "graph_version", graph_version)
         object.__setattr__(self, "scope_fingerprint", scope_fingerprint)
+        object.__setattr__(self, "impact_weighting", impact_weighting)
         object.__setattr__(self, "version", version)
 
     @staticmethod
@@ -845,6 +866,17 @@ class DecisionRationale:
             if path_search is None
             else _path_search_from_value(path_search)
         )
+        raw_impact_weighting = value.get("impact_weighting")
+        parsed_impact_weighting = None
+        if raw_impact_weighting is not None:
+            try:
+                parsed_impact_weighting = ImpactWeightingTrace.from_value(
+                    raw_impact_weighting
+                )
+            except BusinessImpactError as exc:
+                raise DecisionRationaleError(
+                    "impact_weighting is invalid"
+                ) from exc
         try:
             return cls(
                 action_id=value["action_id"],
@@ -865,6 +897,7 @@ class DecisionRationale:
                 policy_version=value.get("policy_version", "1.0"),
                 graph_version=value.get("graph_version", ""),
                 scope_fingerprint=value.get("scope_fingerprint", ""),
+                impact_weighting=parsed_impact_weighting,
                 version=value.get("version", DECISION_RATIONALE_VERSION),
             )
         except DecisionRationaleError:
@@ -901,6 +934,11 @@ class DecisionRationale:
             "policy_version": self.policy_version,
             "graph_version": self.graph_version,
             "scope_fingerprint": self.scope_fingerprint,
+            "impact_weighting": (
+                None
+                if self.impact_weighting is None
+                else self.impact_weighting.to_dict()
+            ),
         }
 
     def to_json(self) -> str:

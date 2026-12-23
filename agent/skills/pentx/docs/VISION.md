@@ -102,14 +102,21 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-21, Phase 0 and Sprints 0–3 are complete and S0 and S3 are promoted to
-`main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (818 tests green
-at the S3 gate). Sprints S4a (AssetGraph), S4b (dynamic cost/planner), and S5
-(business impact, dashboard, and executive reporting) remain `todo`; no task is
-in progress, the next step is opening S4a, and the only remaining promotion gate
-to `main` is S5 with tag `pentx-autonomy-s5`. See
-[`plan/README.md`](plan/README.md) for the operator-facing status and
-[`adr/README.md`](adr/README.md) for the accepted decisions.
+2026-12-23, Phase 0 and Sprints 0–4b are complete and merged into
+`feat/pentx-autonomy`; only S0 and S3 are promoted to `main` under tags
+`pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3
+milestone). S4a (AssetGraph, confidence/invalidation, benchmark and privacy)
+closed via PR #47 (`1816fba`); S4b (dynamic cost, goal selectors, alternatives,
+and degraded planner fallback) closed via PR #52 (`7f0b983`); neither is a
+`main` promotion gate. Sprint 5 is in progress: S5-1 (local versioned cost
+models, deterministic read-only business-impact resolution, and optional planner
+weighting with rationale v1.2) is implemented and validated locally on
+`feat/s5-1-business-impact` and under review; S5-2 through S5-5 (executive
+report, dashboard, modes/notifications, documentation honesty, and release)
+remain `todo`. The only remaining promotion gate to `main` is S5 with tag
+`pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
+operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
+decisions.
 
 ## Non-negotiable invariants
 

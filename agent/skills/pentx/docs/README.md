@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–3 complete. S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 and S2 shipped in the S3 milestone. Sprint 4a is in progress: S4a-1 through S4a-3 are merged into `feat/pentx-autonomy` via PR #44 and #45 (`545935f`); S4a-4 (confidence and invalidation) is merged via PR #46 (`fb3f1e0`); S4a-5 (10k/50k benchmark, bounded caches, explicit degraded mode, and secret-free exports) is in review on `feat/s4a-5-graph-benchmark`; S4b and S5 remain `todo`. No task is in progress; the next step is validating/merging S4a-5, and the only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-22).**
+Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 (local versioned cost models, deterministic read-only business-impact resolution, optional planner weighting, and rationale v1.2) is implemented and validated locally on `feat/s5-1-business-impact` and is under review for PR; S5-2 through S5-5 (executive report, dashboard, modes/notifications, documentation honesty, and release) remain `todo`. The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-23).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,10 +9,10 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation delivers the S0–S3 safety and destruction layers
-> plus S4a AssetGraph/confidence work on the programme branch, with S4a-5 in
-> review, but does not yet satisfy the full target (S4a-5 promotion, S4b, and S5
-> remain).
+> The current implementation delivers the S0–S4b layers on the programme branch
+> (only S0 and S3 promoted to `main`), but does not yet satisfy the full target:
+> S5-1 business-impact support is pending its PR and S5-2–S5-5 dashboard,
+> executive-reporting, modes, and release work remain `todo`.
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -76,7 +76,7 @@ only by a new superseding ADR.
   authorization and local suspension, verified compensation with
   `Compensation-Failed` handling, extended typed branch suspension with explicit
   resume, and canonical action outcome reporting.
-- Sprint 4a (AssetGraph): S4a-1 through S4a-3 are complete and merged into
+- Sprint 4a (AssetGraph): S4a-1 through S4a-3 were merged into
   `feat/pentx-autonomy` via PR #44 and #45 (`545935f`, 2026-12-22). The runtime
   includes the event-sourced AssetGraph model, hash-chained graph events,
   SQLite snapshots with fail-closed replay/loader, discovery/scan/vuln ingestion,
@@ -88,14 +88,24 @@ only by a new superseding ADR.
   was merged via PR #46 (`fb3f1e0`). S4a-5 adds the reproducible 10k/50k graph
   benchmark (`benchmark_graph.py`), ADR-0012 performance budgets, bounded
   planner cost caches, explicit degraded-mode metadata/notices, and secret-free
-  atomic graph exports; it is in review on `feat/s4a-5-graph-benchmark`.
-- `main` carries the S0 and S3 milestones (tags `pentx-autonomy-s0` and
-  `pentx-autonomy-s3`); no sprint is in progress. The next step is
-  validating/merging S4a-5; the only remaining promotion gate is S5
-  (`pentx-autonomy-s5`).
-- S4b (dynamic cost/planner) and S5 (business/UX) remain `todo`; full dynamic
-  cost and full business/UX reporting are not yet delivered, and S4a-5 awaits
-  promotion. Only S5 produces the next program → `main` promotion.
+  atomic graph exports; it was merged via PR #47 (`1816fba`, branch
+  `feat/s4a-5-graph-benchmark` at `3d099cf`), closing Sprint 4a.
+- Sprint 4b (dynamic cost and planner): S4b-1 through S4b-5 were merged into
+  `feat/pentx-autonomy` via PR #48–#52 (S4b-5 at `7f0b983`, 1027 tests, 88.8%
+  coverage, CI green on Python 3.11–3.14, quality and CodeQL), closing Sprint 4b.
+  The runtime includes dynamic cost evaluation, goal selectors, deterministic
+  alternatives, and a visible budget-safe greedy fallback with rationale v1.1.
+- `main` carries only the S0 and S3 milestones (tags `pentx-autonomy-s0` and
+  `pentx-autonomy-s3`); Sprints 4a and 4b are delivered on the programme branch
+  and are not `main` promotion gates.
+- Sprint 5 (business impact and UX) is in progress. S5-1 adds local versioned
+  cost models and deterministic read-only business-impact resolution
+  (`business_impact.py`, `config/cost_models.json`) plus optional planner
+  weighting and a validated `impact_weighting` trace in rationale v1.2; it is
+  validated locally on `feat/s5-1-business-impact` and under review. S5-2
+  (executive report), S5-3 (dashboard), S5-4 (modes/notifications), and S5-5
+  (documentation honesty and release) remain `todo`; the only remaining
+  program → `main` promotion gate is S5 (`pentx-autonomy-s5`).
 
 ## Who should read what
 

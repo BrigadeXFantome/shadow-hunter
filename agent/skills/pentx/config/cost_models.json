@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "models": [
+    {
+      "model_id": "pentx-reference-criticality-v1",
+      "version": "1.0.0",
+      "source": "Pentx local reference model",
+      "source_date": "2026-12-23",
+      "region": "global",
+      "currency": "USD",
+      "unit": "score",
+      "low": 0.5,
+      "high": 0.75,
+      "confidence": 0.25,
+      "assumptions": [
+        "Illustrative normalized criticality score; no target data is used."
+      ],
+      "limitations": [
+        "Must be explicitly assigned to a BusinessAsset or Data node; unmapped assets remain Not-Quantified."
+      ]
+    }
+  ]
+}

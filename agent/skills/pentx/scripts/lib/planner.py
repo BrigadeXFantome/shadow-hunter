@@ -11,12 +11,20 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import confidence
 from action_registry import ActionRegistry, ActionSpec
+from business_impact import (
+    BusinessImpactError,
+    BusinessImpactWeighting,
+    ImpactCriterion,
+    ImpactWeightingTrace,
+    coerce_business_impact_weighting,
+)
 from decision_rationale import (
     FALLBACK_REASON_PRIORITY,
     DecisionRationale,
     RejectedAlternative,
 )
 from destruction_policy import DestructionPolicyError
+from dynamic_cost import CostInputs, CostUnavailableError
 from execution_policy import authorization_tier_for_action, coerce_destruction_policy
 from path_search import (
     PathCostEvaluationError,
@@ -557,6 +565,7 @@ class Planner:
         degraded_mode: bool = False,
         graph_degraded: bool = False,
         performance_budget: Any = None,
+        business_impact: Any = None,
     ) -> Optional[ActionSpec]:
         current = self.plan(
             state,
@@ -575,6 +584,7 @@ class Planner:
             degraded_mode=degraded_mode,
             graph_degraded=graph_degraded,
             performance_budget=performance_budget,
+            business_impact=business_impact,
         )
         return current.action if current is not None else None
 
@@ -1053,6 +1063,106 @@ class Planner:
             for item in pruned
         )
 
+    @staticmethod
+    def _impact_cost_provider(
+        cost_provider: Callable[[Any], Any],
+        graph: Any,
+        weighting: BusinessImpactWeighting,
+        scope: str,
+    ) -> Callable[[Any], Any]:
+        criteria: Dict[str, ImpactCriterion] = {}
+
+        def weighted_provider(edge: Any) -> Any:
+            raw = cost_provider(edge)
+            if raw is None:
+                return None
+            inputs = (
+                raw if isinstance(raw, CostInputs) else CostInputs.from_value(raw)
+            )
+            try:
+                node = graph.get_node(edge.to_id)
+            except Exception:
+                return raw
+            if not weighting.resolver.is_impact_bearing(node):
+                return raw
+            key = str(getattr(node, "id", ""))
+            criterion = criteria.get(key)
+            if criterion is None:
+                try:
+                    criterion = weighting.for_node(node, scope)
+                except Exception as exc:
+                    raise CostUnavailableError(
+                        "business impact unavailable",
+                        reason="cost_unavailable",
+                        action_id=inputs.action_id,
+                    ) from exc
+                criteria[key] = criterion
+            if criterion.weighted_score is None:
+                raise CostUnavailableError(
+                    "business impact is not quantified",
+                    reason="cost_unavailable",
+                    action_id=inputs.action_id,
+                )
+            combined = round(
+                max(
+                    float(inputs.business_impact),
+                    float(criterion.weighted_score),
+                ),
+                6,
+            )
+            if combined == inputs.business_impact:
+                return raw
+            payload = inputs.to_dict()
+            payload["business_impact"] = combined
+            return CostInputs.from_value(payload)
+
+        return weighted_provider
+
+    @staticmethod
+    def _impact_weighting_trace(
+        graph: Any,
+        goal: Any,
+        weighting: BusinessImpactWeighting,
+        scope: str,
+        path_result: Optional[PathSearchResult],
+    ) -> ImpactWeightingTrace:
+        raw_target_id = getattr(goal, "target_id", None)
+        if raw_target_id is None and isinstance(goal, Mapping):
+            raw_target_id = goal.get("target_id")
+        target: Optional[ImpactCriterion] = None
+        if raw_target_id is not None:
+            try:
+                target_node = graph.get_node(str(raw_target_id))
+            except Exception:
+                target_node = None
+            if (
+                target_node is not None
+                and weighting.resolver.is_impact_bearing(target_node)
+            ):
+                target = weighting.for_node(target_node, scope)
+        path_criteria: List[ImpactCriterion] = []
+        truncated = False
+        if (
+            path_result is not None
+            and getattr(path_result, "found", False)
+            and path_result.path is not None
+        ):
+            for node_id in path_result.path.node_ids:
+                try:
+                    node = graph.get_node(node_id)
+                except Exception:
+                    continue
+                if weighting.resolver.is_impact_bearing(node):
+                    path_criteria.append(weighting.for_node(node, scope))
+            if len(path_criteria) > 64:
+                path_criteria = path_criteria[:64]
+                truncated = True
+        return weighting.trace(
+            target=target,
+            path=path_criteria,
+            path_truncated=truncated,
+        )
+
     def plan(
         self,
         state: Any,
@@ -1079,6 +1189,7 @@ class Planner:
         path_k: int = 2,
         path_heuristic: Optional[Callable[[str], Any]] = None,
         path_engine: Any = None,
+        business_impact: Any = None,
     ) -> Optional[Plan]:
         started = time.monotonic()
         graph_degraded_active = bool(graph_degraded)
@@ -1098,6 +1209,13 @@ class Planner:
         except Exception:
             resolved_policy = PlannerPolicy()
             fallback_reasons.append("invalid_policy")
+        weighting: Optional[BusinessImpactWeighting] = None
+        if business_impact is not None:
+            try:
+                weighting = coerce_business_impact_weighting(business_impact)
+            except Exception:
+                fallback_reasons.append("cost_unavailable")
+                weighting = None
 
         snapshot, budget_error = self._budget_snapshot(budget)
         if snapshot is None:
@@ -1349,12 +1467,20 @@ class Planner:
                 or fallback_reasons
             )
             if not skip_path:
+                search_provider = cost_provider
+                if weighting is not None and weighting.enabled:
+                    search_provider = Planner._impact_cost_provider(
+                        cost_provider,
+                        graph,
+                        weighting,
+                        cache_scope_fingerprint,
+                    )
                 try:
                     path_result = search_path(
                         graph,
                         goal=goal,
                         source_id=source_id,
-                        cost_provider=cost_provider,
+                        cost_provider=search_provider,
                         engine=path_engine,
                         algorithm=path_algorithm,
                         k=path_k,
@@ -1377,6 +1503,27 @@ class Planner:
         if self._planner_budget_exceeded(performance_budget, started):
             fallback_reasons.append("planner_decision_budget")
             path_result = None
+        impact_trace: Optional[ImpactWeightingTrace] = None
+        if weighting is not None and graph is not None and goal is not None:
+            try:
+                impact_trace = Planner._impact_weighting_trace(
+                    graph,
+                    goal,
+                    weighting,
+                    cache_scope_fingerprint,
+                    path_result,
+                )
+            except BusinessImpactError:
+                fallback_reasons.append("cost_unavailable")
+                impact_trace = None
+                path_result = None
+            if (
+                weighting.enabled
+                and impact_trace is not None
+                and impact_trace.missing_required
+            ):
+                fallback_reasons.append("cost_unavailable")
+                path_result = None
         fallback_reason = self._select_fallback_reason(fallback_reasons)
         degraded = bool(fallback_reason)
 
@@ -1476,6 +1623,14 @@ class Planner:
                 parts.append(f"fallback_reason={fallback_reason}")
         if graph_degraded_active:
             parts.append("graph_degraded=true")
+        if impact_trace is not None:
+            parts.append(f"impact_weight={impact_trace.weight:.2f}")
+            if impact_trace.target is not None:
+                parts.append(
+                    f"impact_label={impact_trace.target.impact_label}"
+                )
+            if impact_trace.applied:
+                parts.append("impact_weighting=applied")
         rationale = "; ".join(parts)
         decision_rationale = DecisionRationale(
             action_id=selected.action.action_id,
@@ -1504,6 +1659,7 @@ class Planner:
                 if path_result is not None
                 else cache_scope_fingerprint
             ),
+            impact_weighting=impact_trace,
         )
         return Plan(
             action=selected.action,

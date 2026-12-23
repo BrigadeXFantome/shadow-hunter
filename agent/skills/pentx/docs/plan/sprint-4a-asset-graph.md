@@ -3,13 +3,12 @@
 **Branches :** `feat/s4a-asset-graph-core` (S4a-1 à S4a-3),
 `feat/s4a-4-confidence-invalidation` (S4a-4, fusionnée) et
 `feat/s4a-5-graph-benchmark` (S4a-5) depuis `feat/pentx-autonomy`
-**Statut :** `in-progress` — S4a-1 à S4a-3 `done` et fusionnés dans
+**Statut :** `done` — S4a-1 à S4a-3 `done` et fusionnés dans
 `feat/pentx-autonomy` (PR #44 et #45) ; S4a-4 `done` et fusionné via PR #46
-(`fb3f1e0`) ; S4a-5 `review` sur `feat/s4a-5-graph-benchmark` (implémentation et
-tests ciblés prêts, validation complète et revue à faire). Aucune tâche
-`in-progress`. Dépend de S0–S3. Pas de porte `main` : livraison dans le
-programme comme prérequis de S4b/S5. Prochaine étape : valider/merger S4a-5 ;
-seule la porte S5 promeut vers `main` (`pentx-autonomy-s5`).
+(`fb3f1e0`) ; S4a-5 `done` et fusionné via PR #47 (`1816fba`, branche
+`feat/s4a-5-graph-benchmark` à `3d099cf`). Aucune tâche `in-progress`. Dépend de
+S0–S3. Pas de porte `main` : livraison dans le programme comme prérequis de
+S4b/S5. Seule la porte S5 promeut vers `main` (`pentx-autonomy-s5`).
 **Effort :** 8–10 j-h
 **Objectif :** construire le graphe dynamique, rejouable et performant qui sert
 de base au planner et au rapport.
@@ -68,10 +67,11 @@ Implémenté sur `feat/s4a-4-confidence-invalidation` et fusionné dans
 - Tests dédiés : `scripts/tests/test_confidence.py`,
   `test_graph_ingest.py`, `test_planner.py` et `test_mission.py`.
 
-### S4a-5 — Performance et confidentialité — `review`
+### S4a-5 — Performance et confidentialité — `done`
 
-Implémenté sur `feat/s4a-5-graph-benchmark` ; validation complète et revue à
-faire.
+Fusionné dans `feat/pentx-autonomy` via PR
+[#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`,
+branche `feat/s4a-5-graph-benchmark` à `3d099cf`).
 
 - `scripts/benchmark_graph.py` : générateur synthétique reproductible 10k/50k,
   mesures cold/warm load+plan, décision planner, gate sans réseau, p95, mémoire,

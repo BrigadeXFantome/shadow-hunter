@@ -113,6 +113,6 @@ Rules:
 - [`../design/reporting.md`](../design/reporting.md)
 - ADR-0006, ADR-0007, ADR-0010
 - Code: `report_gen.py`, `mission_report.py`,
-  `scripts/lib/business_impact.py` (planned), `config/cost_models.json` (planned)
-- Tests: `test_report_gen.py`, `scripts/tests/test_business_impact.py` (planned),
+  `scripts/lib/business_impact.py`, `config/cost_models.json`
+- Tests: `test_report_gen.py`, `scripts/tests/test_business_impact.py`,
   `scripts/tests/test_degraded_fallback.py`, `scripts/tests/test_planner.py`.

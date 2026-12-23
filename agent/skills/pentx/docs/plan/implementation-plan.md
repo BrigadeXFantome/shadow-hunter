@@ -69,9 +69,9 @@ Principes de dépendance :
 | S1 | Mandat signé, resolver complet, ledger v2, migration | 5–7 j-h | Terminé — PR #21–#25, intégration PR #26 (`b8c76ba`) | Non (inclus dans la promotion S3) |
 | S2 | Risk budget, bruit adaptatif, planner v1 orienté coût, alternatives | 6–8 j-h | Terminé — PR #27–#31, clôture PR #32 (`e958c27`) | Non (inclus dans la promotion S3) |
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
-| S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | `todo` — non démarré, aucune tâche `in-progress` | Non |
-| S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | `todo` — non démarré, dépend de S4a | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `todo` — non démarré, dépend de S3/S4a/S4b | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
+| S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
+| S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 sur `feat/s5-1-business-impact` (validation locale faite, revue en cours) ; S5-2 à S5-5 `todo` | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité.
@@ -101,11 +101,13 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
 - Hotfix : `fix/pentx-{description}` depuis la branche programme.
 - PR de tâche → branche du sprint → branche programme. La PR de sprint peut être
   unique si le diff reste relisible ; sinon, découper par module.
-- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-21 :
+- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-23 :
   S0 (PR #20, tag `pentx-autonomy-s0`) et S3 (PR #40, tag
   `pentx-autonomy-s3`) sont promus ; S1 (PR #26) et S2 (PR #27–#32) sont inclus
-  dans S3. S4a et S4b ne sont pas des portes `main` ; seule la prochaine porte
-  S5 reste à ouvrir (`pentx-autonomy-s5`).
+  dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
+  `feat/pentx-autonomy`, sans porte `main`. Le Sprint 5 est `in-progress` :
+  S5-1 sur `feat/s5-1-business-impact`, S5-2 à S5-5 `todo` ; seule la prochaine
+  porte S5 reste à ouvrir (`pentx-autonomy-s5`).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -159,17 +161,18 @@ Une tâche est terminée lorsque :
 
 ## 11. État et prochaines étapes
 
-Phase 0 et Sprints S0 à S3 terminés ; S0 et S3 sont promus dans `main` sous les
-tags `pentx-autonomy-s0` et `pentx-autonomy-s3`, S1 et S2 étant inclus dans la
-promotion S3. `feat/pentx-autonomy` (`88cacd0`) et `main` (`d08bfbd`) ont le
-même arbre. Les sprints S4a, S4b et S5 sont `todo` ; aucune tâche n'est
-`in-progress`.
+Phase 0 et Sprints S0 à S4b terminés ; `feat/pentx-autonomy` (`841527b`)
+contient l'ensemble, tandis que `main` (`d08bfbd`) ne porte que les jalons S0 et
+S3 sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` (S1 et S2 inclus
+dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
+Sprint 5 : `in-progress`, S5-1 sur `feat/s5-1-business-impact` (validation
+locale effectuée, revue en cours), S5-2 à S5-5 `todo`.
 
-1. Cadrer et ouvrir S4a (AssetGraph) sur `feat/s4a-asset-graph-core` depuis
-   `feat/pentx-autonomy`, puis exécuter S4a-1 à S4a-5 et mettre à jour
-   `status.md`/backlog.
-2. Enchaîner S4b sur `feat/s4b-dynamic-cost-planner` (dépend de S4a et S2).
-3. Exécuter S5 sur `feat/s5-business-ux`, préparer la revue sécurité et la démo,
-   puis ouvrir la seule prochaine porte programme → `main` avec le tag
-   `pentx-autonomy-s5`.
-4. Mettre à jour `status.md` et les ADR si une décision change.
+1. Finaliser S5-1 (commit, PR vers `feat/s5-business-ux`, revue et merge), puis
+   exécuter S5-2 à S5-5 sur `feat/s5-business-ux` (rapport exécutif, dashboard,
+   modes/notifications, honnêteté documentaire et release).
+2. Mettre à jour `status.md`/backlog à chaque tâche et tenir les critères
+   d'acceptation S5 à jour.
+3. Préparer la revue sécurité et la démo de la porte S5, puis ouvrir la seule
+   prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
+4. Mettre à jour les ADR si une décision change.

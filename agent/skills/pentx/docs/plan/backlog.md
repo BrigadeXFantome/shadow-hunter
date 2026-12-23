@@ -7,12 +7,13 @@ Dernière mise à jour : 2026-12-23.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
-inclus dans la promotion S3. Sprint 4a `in-progress` : S4a-1 à S4a-3 `done` et
+inclus dans la promotion S3. Sprint 4a `done` : S4a-1 à S4a-3 `done` et
 fusionnés dans `feat/pentx-autonomy` (PR #44 et #45), S4a-4 `done` et fusionné
-via PR #46 (`fb3f1e0`), S4a-5 `review` sur `feat/s4a-5-graph-benchmark`.
+via PR #46 (`fb3f1e0`), S4a-5 `done` et fusionné via PR #47 (`1816fba`).
 Sprint 4b `done` : S4b-1 à S4b-5 `done` et fusionnés dans
-`feat/pentx-autonomy` via PR #48 à #52 (`7f0b983` pour S4b-5). Sprint 5 `todo`.
-Prochaine étape : validation de S4a-5 puis lancement de S5. Seule la porte S5
+`feat/pentx-autonomy` via PR #48 à #52 (`7f0b983` pour S4b-5). Sprint 5
+`in-progress` : S5-1 `in-progress` sur `feat/s5-1-business-impact` ; S5-2 à
+S5-5 `todo`. Prochaine étape : valider et ouvrir la PR S5-1. Seule la porte S5
 promeut vers `main` avec le tag `pentx-autonomy-s5`.
 
 ## Phase 0 — Documentation bootstrap
@@ -107,12 +108,12 @@ le tag `pentx-autonomy-s3`.
 
 ## Sprint 4a — AssetGraph
 
-**Statut : `in-progress` ; aucune tâche `in-progress`.** Dépend de S0–S3.
-S4a-1 à S4a-3 fusionnés dans `feat/pentx-autonomy` via
-`feat/s4a-asset-graph-core` (PR #44 et #45) ; S4a-4 `done` et fusionné via
-PR #46 (`fb3f1e0`) ; S4a-5 `review` sur `feat/s4a-5-graph-benchmark`. Pas de
-porte `main` : livraison dans le programme comme prérequis de S4b/S5. Critères
-d'acceptation : [`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
+**Statut : `done` — aucune tâche `in-progress`.** Dépend de S0–S3. S4a-1 à
+S4a-3 fusionnés dans `feat/pentx-autonomy` via `feat/s4a-asset-graph-core` (PR
+#44 et #45) ; S4a-4 `done` et fusionné via PR #46 (`fb3f1e0`) ; S4a-5 `done` et
+fusionné via PR #47 (`1816fba`). Pas de porte `main` : livraison dans le
+programme comme prérequis de S4b/S5. Critères d'acceptation :
+[`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
@@ -120,7 +121,7 @@ d'acceptation : [`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
 | S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | done |
 | S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | done |
 | S4a-4 | Confiance et invalidation | ADR-0007 | done |
-| S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | review |
+| S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | done |
 
 ## Sprint 4b — Coût dynamique et planner
 
@@ -149,15 +150,16 @@ d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-pla
 
 ## Sprint 5 — Business et UX
 
-**Statut : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S3,
-S4a et S4b. Branche prévue : `feat/s5-business-ux` depuis
-`feat/pentx-autonomy`. **Seule prochaine porte de promotion programme → `main`**,
-avec le tag `pentx-autonomy-s5`. Critères d'acceptation :
+**Statut : `in-progress` — S5-1 `in-progress` sur
+`feat/s5-1-business-impact` ; S5-2 à S5-5 `todo`.** Dépend de S3, S4a et S4b.
+Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
+**Seule prochaine porte de promotion programme → `main`**, avec le tag
+`pentx-autonomy-s5`. Critères d'acceptation :
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S5-1 | Business impact et cost models | ADR-0008 | todo |
+| S5-1 | Business impact et cost models | ADR-0008 | in-progress |
 | S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | todo |
 | S5-3 | Dashboard CLI/Web | ADR-0009 | todo |
 | S5-4 | Modes et notifications | ADR-0009 | todo |

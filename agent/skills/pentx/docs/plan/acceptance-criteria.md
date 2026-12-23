@@ -1,16 +1,17 @@
 # Critères d'acceptation
 
-## État d'avancement (2026-12-21)
+## État d'avancement (2026-12-23)
 
-- Phase 0 et Sprints S0 à S3 : terminés. S0 (PR #20, `a1df4e7`, tag
-  `pentx-autonomy-s0`) et S3 (PR #40, `d08bfbd`, tag `pentx-autonomy-s3`) sont
-  promus dans `main` ; S1 (PR #26) et S2 (PR #27–#32) sont inclus dans la
-  promotion S3. Le durcissement CodeQL (PR #41, 818 tests verts) et la
-  synchronisation `main` (PR #42) précèdent la promotion S3.
-- Sprints S4a, S4b et S5 : `todo`, non démarrés ; aucune tâche n'est
-  `in-progress`. Prochaine étape : cadrage/ouverture de S4a. Seule la porte S5
-  promeut le programme vers `main` avec le tag `pentx-autonomy-s5` ; S4a et S4b
-  ne sont pas des portes `main`.
+- Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
+  `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
+  (PR #40, `d08bfbd`, tag `pentx-autonomy-s3`) sont promus dans `main` ; S1
+  (PR #26) et S2 (PR #27–#32) sont inclus dans la promotion S3. S4a a été
+  clôturé via PR #47 (`1816fba`) ; S4b via PR #48 à #52 (`7f0b983`).
+- Sprint 5 : `in-progress` ; S5-1 est `in-progress` sur
+  `feat/s5-1-business-impact` (implémentation et validation locales effectuées,
+  revue en cours) ; S5-2 à S5-5 sont `todo`. Seule la porte S5 promeut le
+  programme vers `main` avec le tag `pentx-autonomy-s5` ; S4a et S4b ne sont pas
+  des portes `main`.
 
 ## Definition of Done d'une tâche
 
@@ -117,8 +118,9 @@ dans `main` PR #40 (`d08bfbd`), tag `pentx-autonomy-s3`.
 
 ### S4a
 
-**État : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S0–S3 ;
-pas de porte `main`. Critères complets dans
+**État : atteint côté programme (2026-12-23) ; aucune porte `main`.** S4a-1 à
+S4a-5 fusionnés dans `feat/pentx-autonomy` via PR #44 à #47 (S4a-5 `1816fba`).
+Critères complets dans
 [`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
 
 - Replay déterministe et snapshot valide.
@@ -130,8 +132,9 @@ pas de porte `main`. Critères complets dans
 
 ### S4b
 
-**État : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S4a et de
-la baseline S2 ; pas de porte `main`. Critères complets dans
+**État : atteint côté programme (2026-12-23) ; aucune porte `main`.** S4b-1 à
+S4b-5 fusionnés dans `feat/pentx-autonomy` via PR #48 à #52 (S4b-5 `7f0b983`).
+Critères complets dans
 [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-planner.md).
 
 - Même graphe/policy/budget → même plan.
@@ -144,9 +147,9 @@ la baseline S2 ; pas de porte `main`. Critères complets dans
 
 ### S5
 
-**État : `todo`, non démarré ; aucune tâche `in-progress`.** Dépend de S3, S4a
-et S4b ; seule prochaine porte programme → `main` avec le tag
-`pentx-autonomy-s5`. Critères complets dans
+**État : `in-progress` ; S5-1 en cours sur `feat/s5-1-business-impact`, S5-2 à
+S5-5 `todo`.** Dépend de S3, S4a et S4b ; seule prochaine porte programme →
+`main` avec le tag `pentx-autonomy-s5`. Critères complets dans
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 - Impact business labellisé.

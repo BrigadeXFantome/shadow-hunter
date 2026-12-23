@@ -19,7 +19,7 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–3 complete, Sprint 4a in progress (2026-12-22).**
+> **Status: alpha / Sprints 0–4b complete, Sprint 5 in progress (2026-12-23).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
 > shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
@@ -29,20 +29,27 @@
 > handling, `min_confidence`, stale facts, and policy/scope/evidence
 > invalidation) was merged via PR #46 (`fb3f1e0`). S4a-5 (reproducible 10k/50k
 > graph benchmark, ADR-0012 budgets, bounded caches, explicit degraded mode, and
-> secret-free atomic exports) is in review on `feat/s4a-5-graph-benchmark`; S4b
-> (dynamic cost/planner) and S5 (business impact/UX) remain `todo`. No task is in
-> progress, the next step is validating/merging S4a-5, and the only remaining
-> promotion gate to `main` is S5 with tag `pentx-autonomy-s5`. Dynamic cost and
-> full business/UX reporting are not yet delivered, and S4a-5 awaits promotion. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> secret-free atomic exports) was merged via PR #47 (`1816fba`), closing
+> Sprint 4a. S4b (dynamic cost, goal selectors, alternatives, and degraded
+> planner fallback) was closed via PR #52 (`7f0b983`). Sprints 4a and 4b are
+> delivered on the programme branch and are not `main` promotion gates.
+> Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
+> business-impact resolution, optional planner weighting, and rationale v1.2)
+> is validated locally on `feat/s5-1-business-impact` and under review, while
+> S5-2 through S5-5 (executive report, dashboard, modes/notifications,
+> documentation honesty, and release) remain `todo`. The only remaining
+> promotion gate to `main` is S5 with tag `pentx-autonomy-s5`; full business/UX
+> reporting is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended
 > branch-local suspension, the authenticated loopback approval API,
 > content-addressed evidence, atomic risk budgets, bounded calibration,
 > DetectionScore adaptation, branch circuit breaking, canonical action outcomes
-> in Mission Control reports, and planner v1 with deterministic cost/detection
-> ranking, alternatives, rationale, and a budget-safe degraded fallback. The
-> target doctrine is specified in [`docs/`](docs/README.md). Start with
+> in Mission Control reports, the S4a event-sourced AssetGraph with
+> confidence/invalidation and bounded benchmark support, and the S4b dynamic
+> cost engine with goal selectors, alternatives, and a budget-safe degraded
+> fallback. The target doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
 ---

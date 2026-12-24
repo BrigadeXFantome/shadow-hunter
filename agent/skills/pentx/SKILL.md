@@ -20,7 +20,7 @@ metadata:
 > invalidation, and benchmark/privacy) closed via PR #47 (`1816fba`); S4b
 > (dynamic cost, goal selectors, alternatives, and degraded planner fallback)
 > closed via PR #52 (`7f0b983`). Sprints 4a and 4b are not `main` promotion
-> gates. Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
+> gates. Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
 > business-impact resolution, optional planner weighting, and rationale v1.2)
 > was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (print-ready
 > executive summary with A4 HTML and Markdown mirror) was merged via PR #55
@@ -29,15 +29,15 @@ metadata:
 > via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
 > transitions, durable notifications, and gate/mission/observation/CLI
 > integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-> after green CI; S5-5 (documentation honesty and release) is `in-progress`
-> (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only
+> after green CI; S5-5 (documentation honesty and release) is `done` (merged
+> via PR #58, `eacdaf8`). The only
 > remaining `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
 > legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. S5-5 release work is in review; runtime behavior is
-> unchanged.
+> blanket authorization. S5-5 docs are merged; S5 security review, controlled
+> demo, and promotion remain; runtime behavior is unchanged.
 > Where this file conflicts with `docs/adr/` or `docs/VISION.md`, the
 > ADRs/vision win. See `docs/README.md`.
 >

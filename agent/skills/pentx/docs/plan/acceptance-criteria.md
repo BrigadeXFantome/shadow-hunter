@@ -7,12 +7,14 @@
   (PR #40, `d08bfbd`, tag `pentx-autonomy-s3`) sont promus dans `main` ; S1
   (PR #26) et S2 (PR #27–#32) sont inclus dans la promotion S3. S4a a été
   clôturé via PR #47 (`1816fba`) ; S4b via PR #48 à #52 (`7f0b983`).
-- Sprint 5 : `in-progress` ; S5-1 est `done` et fusionné via PR #54 (`15c7347`) ;
+- Sprint 5 (tâches) : `done` ; S5-1 est `done` et fusionné via PR #54 (`15c7347`) ;
   S5-2 est `done` et fusionné via PR #55 (`f2bb154`) ; S5-3 est `done` et
   fusionné via PR #56 (`c351543`) ; S5-4 est `done` et fusionné via PR #57
-  (`ba21b61`) ; S5-5 est `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
+  (`ba21b61`) ; S5-5 est `done` et fusionné dans `feat/s5-business-ux` via
+  PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`).
   Seule la porte S5 promeut le programme vers `main` avec le tag
-  `pentx-autonomy-s5` ; S4a et S4b ne sont pas des portes `main`.
+  `pentx-autonomy-s5` ; revue sécurité, démo contrôlée et promotion restent à
+  faire ; S4a et S4b ne sont pas des portes `main`.
 
 ## Definition of Done d'une tâche
 
@@ -148,11 +150,12 @@ Critères complets dans
 
 ### S5
 
-**État : `in-progress` ; S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
-(`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) ;
-S5-5 `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).**
-Dépend de S3, S4a et S4b ;
-seule prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
+**État : tâches `done` ; porte de promotion S5 restante (revue sécurité, démo
+contrôlée, promotion/tag).** S5-1 fusionné via PR #54 (`15c7347`), S5-2 via
+PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`) et
+S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`).
+Dépend de S3, S4a et S4b ; seule prochaine porte programme → `main` avec le tag
+`pentx-autonomy-s5`.
 Critères complets dans
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 

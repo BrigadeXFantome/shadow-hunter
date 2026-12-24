@@ -71,7 +71,7 @@ Principes de dépendance :
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue) | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | Terminé (tâches) — S5-1 à S5-5 fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`) et #58 (`eacdaf8`) | Oui — seule prochaine porte : revue sécurité, démo contrôlée, promotion et tag `pentx-autonomy-s5` |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité.
@@ -105,12 +105,13 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
   S0 (PR #20, tag `pentx-autonomy-s0`) et S3 (PR #40, tag
   `pentx-autonomy-s3`) sont promus ; S1 (PR #26) et S2 (PR #27–#32) sont inclus
   dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
-  `feat/pentx-autonomy`, sans porte `main`. Le Sprint 5 est `in-progress` :
-  S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`), S5-2 via
-  PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57
-  (`ba21b61`) ; S5-5 (honnêteté documentaire et release) est `in-progress`
-  (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue) ; seule la prochaine porte S5 reste à ouvrir
-  (`pentx-autonomy-s5`).
+  `feat/pentx-autonomy`, sans porte `main`. Les tâches du Sprint 5 sont
+  terminées : S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`),
+  S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57
+  (`ba21b61`) et S5-5 (honnêteté documentaire et release) via PR
+  [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
+  la porte de promotion S5 (revue sécurité, démo contrôlée, promotion et tag)
+  reste à ouvrir (`pentx-autonomy-s5`).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -168,15 +169,13 @@ Phase 0 et Sprints S0 à S4b terminés ; `feat/pentx-autonomy` (`841527b`)
 contient l'ensemble, tandis que `main` (`d08bfbd`) ne porte que les jalons S0 et
 S3 sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` (S1 et S2 inclus
 dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
-Sprint 5 : `in-progress`, S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
-(`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) ;
-S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et
-validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
+Sprint 5 (tâches) : `done`, S5-1 fusionné via PR #54 (`15c7347`), S5-2 via
+PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`) et
+S5-5 (honnêteté documentaire et release) via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
+la porte S5 (revue sécurité, démo contrôlée, promotion/tag) reste à ouvrir.
 
-1. Faire la revue de la PR S5-5 puis la fusionner dans
-   `feat/s5-business-ux`.
-2. Mettre à jour `status.md`/backlog à chaque tâche et tenir les critères
-   d'acceptation S5 à jour.
-3. Préparer la revue sécurité et la démo de la porte S5, puis ouvrir la seule
+1. Préparer la revue sécurité et la démo de la porte S5, puis ouvrir la seule
    prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
-4. Mettre à jour les ADR si une décision change.
+2. Maintenir `status.md`/backlog et les critères d'acceptation S5 à jour ;
+   suivre la marge du benchmark graphe CI (watchpoint non bloquant S5-5).
+3. Mettre à jour les ADR si une décision change.

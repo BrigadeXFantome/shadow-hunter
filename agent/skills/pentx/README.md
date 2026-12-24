@@ -19,7 +19,7 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–4b complete, Sprint 5 in progress (2026-12-24).**
+> **Status: alpha / Sprints 0–4b and Sprint 5 tasks complete; S5 security review and promotion pending (2026-12-24).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
 > shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
@@ -33,7 +33,7 @@
 > Sprint 4a. S4b (dynamic cost, goal selectors, alternatives, and degraded
 > planner fallback) was closed via PR #52 (`7f0b983`). Sprints 4a and 4b are
 > delivered on the programme branch and are not `main` promotion gates.
-> Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
+> Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
 > business-impact resolution, optional planner weighting, and rationale v1.2)
 > was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2
 > (print-ready executive summary with A4 HTML and Markdown mirror) was merged
@@ -43,10 +43,10 @@
 > modes, hash-bound operator transitions, durable notifications, and
 > gate/mission/observation/CLI integration) was merged into
 > `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
-> (documentation honesty and release) is `in-progress` (implementation and
-> local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only remaining promotion gate
-> to `main` is S5 with tag `pentx-autonomy-s5`; full UX/release work is not yet
-> delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> (documentation honesty and release) is `done` (merged into
+> `feat/s5-business-ux` via PR #58, `eacdaf8`). The only remaining promotion
+> gate to `main` is S5 with tag `pentx-autonomy-s5`; S5 security review,
+> controlled demo, and promotion remain. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended

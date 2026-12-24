@@ -184,7 +184,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   JSON outputs remain `Suspected`, and that any `Confirmed` finding without a
   valid replayable artifact is normalized/downgraded to `Suspected`. The release
   checklist now records reproducible verification commands, local Termux
-  evidence, known limitations, and the remaining CI/review/promotion steps.
+  evidence, known limitations, completed CI/review, and the remaining security
+  review/demo, promotion, and tag steps.
 - Documentation now defines the normative target doctrine: Mandate + Risk Budget
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
@@ -290,19 +291,21 @@ All notable changes to the Pentx skill are documented here. The format follows
 - Sprint 4a was closed via PR #47 (`1816fba`, S4a-5) and Sprint 4b via PR #48–#52
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
-- Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
-  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), and
+- Sprint 5 tasks are complete: S5-1 is merged into `feat/s5-business-ux` via PR #54
+  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`),
   S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
   notifications, and gate/mission/observation/CLI integration) via PR #57
-  (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is
-  `in-progress` (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The
-  only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
-- S5 release notes (`pentx-autonomy-s5`, pending review/promotion): this release
-  delivers business-impact labels/ranges, the A4 executive summary, the
-  read-only `pentx observe` CLI/dashboard, canonical Co-Pilot/Auto-Pilot modes
-  with durable notifications, and documentation honesty/release readiness.
-  S5-5 itself has no runtime, CLI, or API migration. Known limitations: there is
-  one agent and one mission branch (`branch_id` defaults to `main`);
-  `--swarm`/`--obscura` are rejected; Phase 4 heuristic outputs remain
-  `Suspected`; local-only validation still requires CI Python 3.11–3.14,
-  CodeQL, security review/demo, promotion to `main`, and tag creation.
+  (`ba21b61`) after green CI, and S5-5 (documentation honesty and release) via
+  PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`).
+  The only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+- S5 release notes (`pentx-autonomy-s5`, pending security review/demo and
+  promotion): this release delivers business-impact labels/ranges, the A4
+  executive summary, the read-only `pentx observe` CLI/dashboard, canonical
+  Co-Pilot/Auto-Pilot modes with durable notifications, and documentation
+  honesty/release readiness. S5-5 itself has no runtime, CLI, or API migration.
+  Known limitations: there is one agent and one mission branch (`branch_id`
+  defaults to `main`); `--swarm`/`--obscura` are rejected; Phase 4 heuristic
+  outputs remain `Suspected`; the CI graph-benchmark margin on Python 3.12 is
+  tight (first S5-5 run measured p95 896.457 ms against the 750 ms CI budget and
+  passed on rerun; follow-up watchpoint). Security review and controlled gate
+  demo, promotion to `main`, and tag creation remain.

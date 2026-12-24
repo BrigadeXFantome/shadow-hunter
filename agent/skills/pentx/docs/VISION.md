@@ -103,12 +103,13 @@ The program is successful when all of the following are true:
 
 This is the target vision, not a description of the completed runtime. As of
 2026-12-24, Phase 0 and Sprints 0–4b are complete and merged into
-`feat/pentx-autonomy`; only S0 and S3 are promoted to `main` under tags
+`feat/pentx-autonomy`, and Sprint 5 tasks are complete on `feat/s5-business-ux`;
+only S0 and S3 are promoted to `main` under tags
 `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3
 milestone). S4a (AssetGraph, confidence/invalidation, benchmark and privacy)
 closed via PR #47 (`1816fba`); S4b (dynamic cost, goal selectors, alternatives,
 and degraded planner fallback) closed via PR #52 (`7f0b983`); neither is a
-`main` promotion gate. Sprint 5 is in progress: S5-1 (local versioned cost
+`main` promotion gate. Sprint 5 tasks are complete: S5-1 (local versioned cost
 models, deterministic read-only business-impact resolution, and optional planner
 weighting with rationale v1.2) was merged into `feat/s5-business-ux` via PR #54
 (`15c7347`); S5-2 (one-page A4 print-ready executive summary and Markdown mirror)
@@ -117,8 +118,7 @@ was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
 #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
 transitions, durable notifications, and gate/mission/observation/CLI
 integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-after green CI; S5-5 (documentation honesty and release) is `in-progress`
-(implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only remaining promotion gate to `main` is S5 with
+after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). The only remaining promotion gate to `main` is S5 with
 tag `pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
 operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
 decisions.

@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 via PR #55 (`f2bb154`); S5-3 (read-only observation service, `pentx observe` CLI, and authenticated local loopback dashboard) via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator transitions, durable notifications, and gate/mission/observation/CLI integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is `in-progress` (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-24).**
+Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 tasks are complete: S5-1 was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 via PR #55 (`f2bb154`); S5-3 (read-only observation service, `pentx observe` CLI, and authenticated local loopback dashboard) via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator transitions, durable notifications, and gate/mission/observation/CLI integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-24).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,15 +9,16 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation delivers the S0–S4b layers on the programme branch
-> (only S0 and S3 promoted to `main`), but does not yet satisfy the full target:
+> The current implementation delivers the S0–S4b and S5 task layers on the
+> programme branch (only S0 and S3 promoted to `main`), with the S5 security
+> review/demo and promotion gate remaining; it does not yet satisfy the full target:
 > S5-1 is merged into `feat/s5-business-ux` via PR #54, S5-2 via PR #55, and
 > S5-3 (read-only observation service, CLI, and authenticated local dashboard)
 > via PR #56 (`c351543`); S5-4 (canonical autonomy modes, hash-bound operator
 > transitions, durable notifications, and gate/mission/observation/CLI
 > integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-> after green CI; S5-5 (documentation honesty and release) is `in-progress`
-> (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review).
+> after green CI; S5-5 (documentation honesty and release) is `done` (merged
+> into `feat/s5-business-ux` via PR #58, `eacdaf8`).
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -103,7 +104,7 @@ only by a new superseding ADR.
 - `main` carries only the S0 and S3 milestones (tags `pentx-autonomy-s0` and
   `pentx-autonomy-s3`); Sprints 4a and 4b are delivered on the programme branch
   and are not `main` promotion gates.
-- Sprint 5 (business impact and UX) is in progress. S5-1 adds local versioned
+- Sprint 5 (business impact and UX) tasks are complete. S5-1 adds local versioned
   cost models and deterministic read-only business-impact resolution
   (`business_impact.py`, `config/cost_models.json`) plus optional planner
   weighting and a validated `impact_weighting` trace in rationale v1.2; it is
@@ -117,9 +118,10 @@ only by a new superseding ADR.
   S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
   notifications, and gate/mission/observation/CLI integration) was merged into
   `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
-  (documentation honesty and release) is `in-progress` (planning, no code
-  written); the only remaining program → `main` promotion gate is S5
-  (`pentx-autonomy-s5`).
+  (documentation honesty and release) is `done` and merged into
+  `feat/s5-business-ux` via PR #58 (`eacdaf8`). The only remaining program →
+  `main` promotion gate is S5 (`pentx-autonomy-s5`); security review, controlled
+  demo, and promotion remain.
 
 ## Who should read what
 

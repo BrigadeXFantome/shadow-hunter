@@ -1,12 +1,14 @@
 # Sprint 5 — Impact business, dashboard et rapport exécutif
 
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
-**Statut :** `in-progress` — S5-1 `done` et fusionné dans
+**Statut :** `done` (tâches) — S5-1 `done` et fusionné dans
 `feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `done` et fusionné dans
 `feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `done` et fusionné dans
 `feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `done` et fusionné dans
-`feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5
-`in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue). Dépend de S3, S4a et S4b.
+`feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5 `done` et
+fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`). La porte de
+promotion S5 (revue sécurité, démo contrôlée, promotion et tag) reste à ouvrir.
+Dépend de S3, S4a et S4b.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag
 `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
@@ -118,10 +120,11 @@ accusés séparés et rédaction, intégration `RiskGate`/mission/observation/CL
 - Notifications : suspension, intégrité, échec de compensation, budget épuisé.
 - Tests : mode, suspension, notification, audit.
 
-### S5-5 — Honnêteté documentaire et release — `in-progress`
+### S5-5 — Honnêteté documentaire et release — `done`
 
-Implémentation et validation locale terminées ; PR de revue en attente. Aucun
-changement de comportement runtime.
+Fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) après CI verte.
+Aucun changement de comportement runtime ; la porte S5 reste soumise à revue
+sécurité, démo contrôlée et promotion.
 
 - Revoir README, README skill, SKILL et `status.md` pour supprimer les promesses
   non implémentées : `--swarm`/`--obscura` indisponibles et rejetés, runtime
@@ -130,8 +133,10 @@ changement de comportement runtime.
 - Mettre à jour `docs/design/reporting.md`, CHANGELOG et notes de version.
 - Compléter la checklist release avec commandes, résultats locaux Termux,
   limites connues, migration et étapes de promotion restantes.
-- Préparer la PR vers `feat/s5-business-ux` ; tag `pentx-autonomy-s5` et PR
-  programme → `main` restent à faire après fusion et CI verte.
+- Préparer la PR vers `feat/s5-business-ux` ; fusionnée via PR #58 (`eacdaf8`).
+  Revue sécurité, démo contrôlée, PR programme → `main` et tag
+  `pentx-autonomy-s5` restent à faire.
+- Suivi non bloquant : premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance.
 
 ## Critères d'acceptation
 

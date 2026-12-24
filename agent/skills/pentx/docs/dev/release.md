@@ -82,7 +82,7 @@ items stay unchecked until they actually complete.
     2 and the documented unavailable message.
   - Relative Markdown link check on changed docs: 92 links across 14 changed
     Markdown files, 0 missing; claim grep clean; `git diff --check` clean.
-- [ ] CI green on Python 3.11–3.14 (tests, quality, CodeQL) for PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58).
+- [x] CI green on Python 3.11–3.14 (tests, quality, CodeQL) for PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58): all checks passed.
 - [ ] PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) reviewed and merged into `feat/s5-business-ux`.
 - [ ] S5 security review and controlled gate demo completed.
 - [ ] Programme branch promoted to `main` via PR, tag `pentx-autonomy-s5`

@@ -4,9 +4,9 @@
 **Statut :** `in-progress` — S5-1 `done` et fusionné dans
 `feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `done` et fusionné dans
 `feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `done` et fusionné dans
-`feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `in-progress`
-(implémenté et validé localement sur `feat/s5-4-autonomy-notifications`,
-PR en attente) ; S5-5 `todo`. Dépend de S3, S4a et S4b.
+`feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `done` et fusionné dans
+`feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5
+`in-progress` (planification, aucun code écrit). Dépend de S3, S4a et S4b.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag
 `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
@@ -103,10 +103,10 @@ Fusionné dans `feat/s5-business-ux` via PR #56 (`c351543`) depuis
   fichiers)/`bandit -lll`/`compileall`/`node --check`, benchmark planner et CLI
   skill-packs OK.
 
-### S5-4 — Modes et notifications — `in-progress`
+### S5-4 — Modes et notifications — `done`
 
-Implémenté et validé localement sur `feat/s5-4-autonomy-notifications` en
-attente de revue/PR : source unique `co_pilot`/`auto_pilot`, ledger
+Fusionné dans `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte :
+source unique `co_pilot`/`auto_pilot`, ledger
 `mode-transitions.jsonl` hash-chaîné, parcours opérateur
 `prepare → analyze → commit` lié au hash et au mandat signé, rétrogradation
 automatique de sécurité, notifications durables `notifications.jsonl` avec
@@ -118,7 +118,9 @@ accusés séparés et rédaction, intégration `RiskGate`/mission/observation/CL
 - Notifications : suspension, intégrité, échec de compensation, budget épuisé.
 - Tests : mode, suspension, notification, audit.
 
-### S5-5 — Honnêteté documentaire et release
+### S5-5 — Honnêteté documentaire et release — `in-progress`
+
+En cours de planification (aucun code écrit).
 
 - Revoir README et SKILL pour supprimer les promesses non implémentées.
 - Mettre à jour `status.md`, ADR, CHANGELOG, notes de version.

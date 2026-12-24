@@ -159,8 +159,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   `sessionStorage`, and no inline script/style. Phase 4 heuristics are surfaced
   as `Suspected`, findings without replayable artifacts are downgraded, and all
   dynamic content is escaped/redacted.
-- S5-4 canonical autonomy modes and durable notifications (implemented and
-  validated locally on `feat/s5-4-autonomy-notifications` pending review/PR):
+- S5-4 canonical autonomy modes and durable notifications (merged into
+  `feat/s5-business-ux` via PR #57, `ba21b61` after green CI):
   `lib/autonomy_mode.py` makes `co_pilot` the default and only allows
   `auto_pilot` through a signed mandate plus an explicit operator
   hash-confirmed `prepare → analyze → commit` workflow, backed by the
@@ -282,9 +282,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
 - Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
-  (`15c7347`), S5-2 via PR #55 (`f2bb154`), and S5-3 via PR #56 (`c351543`);
+  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), and
   S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
-  notifications, and gate/mission/observation/CLI integration) is implemented
-  and validated locally on `feat/s5-4-autonomy-notifications` pending
-  review/PR; S5-5 (documentation honesty and release) remains `todo`. The only
-  remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+  notifications, and gate/mission/observation/CLI integration) via PR #57
+  (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is
+  `in-progress` (planning, no code written). The only remaining promotion gate
+  to `main` is S5 with tag `pentx-autonomy-s5`.

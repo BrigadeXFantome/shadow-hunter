@@ -28,16 +28,16 @@ metadata:
 > authenticated local loopback dashboard) was merged into `feat/s5-business-ux`
 > via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
 > transitions, durable notifications, and gate/mission/observation/CLI
-> integration) is implemented and validated locally on
-> `feat/s5-4-autonomy-notifications` pending review/PR; S5-5 (documentation
-> honesty and release) remains `todo`. The only remaining `main` promotion gate is S5
+> integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
+> after green CI; S5-5 (documentation honesty and release) is `in-progress`
+> (planning, no code written). The only remaining `main` promotion gate is S5
 > (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
 > legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. S5-4 is implemented pending review/PR; S5-5 release
-> work remains target work.
+> blanket authorization. S5-5 release work is in progress (planning, no code
+> written).
 > Where this file conflicts with `docs/adr/` or `docs/VISION.md`, the
 > ADRs/vision win. See `docs/README.md`.
 

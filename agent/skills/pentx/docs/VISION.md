@@ -116,9 +116,9 @@ was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
 `pentx observe`, and authenticated local loopback dashboard) was merged via PR
 #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
 transitions, durable notifications, and gate/mission/observation/CLI
-integration) is implemented and validated locally on
-`feat/s5-4-autonomy-notifications` pending review/PR; S5-5 (documentation
-honesty and release) remains `todo`. The only remaining promotion gate to `main` is S5 with
+integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
+after green CI; S5-5 (documentation honesty and release) is `in-progress`
+(planning, no code written). The only remaining promotion gate to `main` is S5 with
 tag `pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
 operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
 decisions.

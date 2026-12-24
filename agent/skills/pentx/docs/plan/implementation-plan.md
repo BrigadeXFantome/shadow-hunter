@@ -71,7 +71,7 @@ Principes de dépendance :
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 fusionné via PR #54 (`15c7347`) et S5-2 via PR #55 (`f2bb154`) dans `feat/s5-business-ux` ; S5-3 sur `feat/s5-3-observatory` (validation locale faite, revue/PR à faire) ; S5-4 et S5-5 `todo` | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`) et S5-3 via PR #56 (`c351543`) dans `feat/s5-business-ux` ; S5-4 `in-progress` (planification, aucun code écrit) ; S5-5 `todo` | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité.
@@ -107,8 +107,9 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
   dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
   `feat/pentx-autonomy`, sans porte `main`. Le Sprint 5 est `in-progress` :
   S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`), S5-2 via
-  PR #55 (`f2bb154`), S5-3 est en revue/PR sur `feat/s5-3-observatory`, et
-  S5-4 et S5-5 sont `todo` ; seule la prochaine porte S5 reste à ouvrir
+  PR #55 (`f2bb154`) et S5-3 via PR #56 (`c351543`) ; S5-4 (modes et
+  notifications durables) est `in-progress` (planification, aucun code écrit) ;
+  S5-5 reste `todo` ; seule la prochaine porte S5 reste à ouvrir
   (`pentx-autonomy-s5`).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
@@ -168,12 +169,12 @@ contient l'ensemble, tandis que `main` (`d08bfbd`) ne porte que les jalons S0 et
 S3 sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` (S1 et S2 inclus
 dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
 Sprint 5 : `in-progress`, S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
-(`f2bb154`), S5-3 sur `feat/s5-3-observatory` (validation locale effectuée,
-revue/PR à faire), S5-4 et S5-5 `todo`.
+(`f2bb154`) et S5-3 via PR #56 (`c351543`) ; S5-4 `in-progress` (planification,
+aucun code écrit) ; S5-5 `todo`.
 
-1. Finaliser S5-3 (commit, PR vers `feat/s5-business-ux`, revue et merge), puis
-   exécuter S5-4 et S5-5 (modes/notifications, honnêteté documentaire et
-   release).
+1. Présenter et implémenter S5-4 (source unique de mode, notifications
+   durables, parcours `prepare → analyze → commit` lié au hash, tests), puis
+   exécuter S5-5 (honnêteté documentaire et release).
 2. Mettre à jour `status.md`/backlog à chaque tâche et tenir les critères
    d'acceptation S5 à jour.
 3. Préparer la revue sécurité et la démo de la porte S5, puis ouvrir la seule

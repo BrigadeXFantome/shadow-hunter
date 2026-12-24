@@ -3,10 +3,11 @@
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
 **Statut :** `in-progress` — S5-1 `done` et fusionné dans
 `feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `done` et fusionné dans
-`feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `in-progress` sur
-`feat/s5-3-observatory` (implémentation et validation locales terminées, revue à
-faire) ; S5-4 et S5-5 `todo`. Dépend de S3, S4a et S4b. **Seule prochaine
-porte de promotion programme → `main`**, avec le tag `pentx-autonomy-s5`.
+`feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `done` et fusionné dans
+`feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `in-progress`
+(planification, aucun code écrit) ; S5-5 `todo`. Dépend de S3, S4a et S4b.
+**Seule prochaine porte de promotion programme → `main`**, avec le tag
+`pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -74,10 +75,10 @@ et CI effectuées.
   `mission_report.py` 89,4 %), `ruff`, `mypy` (58 fichiers), `bandit -lll`,
   `compileall`, benchmark planner et CLI skill-packs OK ; `git diff --check` OK.
 
-### S5-3 — Dashboard — `in-progress`
+### S5-3 — Dashboard — `done`
 
-Implémenté sur `feat/s5-3-observatory` depuis `feat/s5-business-ux`
-(`f2bb154`) ; validation locale effectuée, revue et PR à faire.
+Fusionné dans `feat/s5-business-ux` via PR #56 (`c351543`) depuis
+`feat/s5-3-observatory` (`f2bb154`) ; validation locale et CI effectuées.
 
 - `lib/observation_service.py` : `ObservationService` et DTO déterministe en
   lecture seule (mission, mode sans invention d'Auto-Pilot, branches, plan
@@ -101,7 +102,11 @@ Implémenté sur `feat/s5-3-observatory` depuis `feat/s5-business-ux`
   fichiers)/`bandit -lll`/`compileall`/`node --check`, benchmark planner et CLI
   skill-packs OK.
 
-### S5-4 — Modes et notifications
+### S5-4 — Modes et notifications — `in-progress`
+
+Planification en cours ; aucun code écrit. À implémenter : source unique de
+résolution/transition de mode, notifications durables et parcours vertical
+`prepare → analyze → commit` avec confirmation liée au hash.
 
 - Bascule Co-Pilot/Auto-Pilot explicite et journalisée ; l'agent ne peut pas
   s'auto-promouvoir.

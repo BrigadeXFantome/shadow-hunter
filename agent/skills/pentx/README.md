@@ -38,11 +38,12 @@
 > was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2
 > (print-ready executive summary with A4 HTML and Markdown mirror) was merged
 > via PR #55 (`f2bb154`). S5-3 (read-only observation service, `pentx observe`
-> CLI, and authenticated local loopback dashboard) is implemented and validated
-> locally on `feat/s5-3-observatory` pending review/PR. S5-4 and S5-5
-> (modes/notifications, documentation honesty, and release) remain `todo`. The
-> only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`;
-> full UX/release work is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> CLI, and authenticated local loopback dashboard) was merged into
+> `feat/s5-business-ux` via PR #56 (`c351543`). S5-4 (modes and durable
+> notifications) is `in-progress` (implementation planning, no code written
+> yet); S5-5 (documentation honesty and release) remains `todo`. The only
+> remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`; full
+> UX/release work is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended

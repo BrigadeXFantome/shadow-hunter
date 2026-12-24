@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 (local versioned cost models, deterministic read-only business-impact resolution, optional planner weighting, and rationale v1.2) was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (one-page A4 print-ready executive summary with Markdown mirror) was merged via PR #55 (`f2bb154`); S5-3 (read-only observation service, `pentx observe` CLI, and authenticated local loopback dashboard) is implemented and validated locally on `feat/s5-3-observatory` pending review/PR; S5-4 and S5-5 (modes/notifications, documentation honesty, and release) remain `todo`. The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-24).**
+Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 is in progress: S5-1 was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 via PR #55 (`f2bb154`); S5-3 (read-only observation service, `pentx observe` CLI, and authenticated local loopback dashboard) via PR #56 (`c351543`). S5-4 (modes and durable notifications) is `in-progress` (implementation planning, no code written yet); S5-5 (documentation honesty and release) remains `todo`. The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-24).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -13,8 +13,9 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > (only S0 and S3 promoted to `main`), but does not yet satisfy the full target:
 > S5-1 is merged into `feat/s5-business-ux` via PR #54, S5-2 via PR #55, and
 > S5-3 (read-only observation service, CLI, and authenticated local dashboard)
-> is implemented and validated locally pending review/PR; S5-4/S5-5 (modes,
-> documentation honesty, and release) remain `todo`.
+> via PR #56 (`c351543`); S5-4 (modes and durable notifications) is
+> `in-progress` (implementation planning, no code written yet); S5-5
+> (documentation honesty and release) remains `todo`.
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -110,10 +111,10 @@ only by a new superseding ADR.
   degradation/coverage), escaped/redacted rendering, and evidence-safe status
   downgrade; it is merged into `feat/s5-business-ux` via PR #55 (`f2bb154`).
   S5-3 adds the read-only observation service, `pentx observe` CLI, and
-  authenticated local loopback dashboard; it is implemented and validated
-  locally on `feat/s5-3-observatory` pending review/PR. S5-4
-  (modes/notifications) and S5-5 (documentation honesty and release) remain
-  `todo`; the only remaining program → `main` promotion gate is S5
+  authenticated local loopback dashboard; it is merged via PR #56 (`c351543`).
+  S5-4 (modes and durable notifications) is `in-progress` (implementation
+  planning, no code written yet); S5-5 (documentation honesty and release)
+  remains `todo`; the only remaining program → `main` promotion gate is S5
   (`pentx-autonomy-s5`).
 
 ## Who should read what

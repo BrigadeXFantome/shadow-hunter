@@ -148,8 +148,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   `Suspected`, and `mission_report.write_summary()` regenerates the compact
   summary from findings and mission context instead of appending the full
   Mission Control section.
-- S5-3 read-only observatory (in progress on `feat/s5-3-observatory`, validated
-  locally): `lib/observation_service.py` builds a deterministic snapshot from
+- S5-3 read-only observatory (merged into `feat/s5-business-ux` via PR #56,
+  `c351543`): `lib/observation_service.py` builds a deterministic snapshot from
   mission state, trace/action journal, approval ledger, findings, reports, and
   graph metadata without mutating mission files or inventing mode/values;
   read-only approval-ledger and action-journal helpers are added. `pentx observe`
@@ -268,7 +268,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
 - Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
-  (`15c7347`) and S5-2 via PR #55 (`f2bb154`); S5-3 is implemented and validated
-  locally on `feat/s5-3-observatory` pending review/PR; S5-4 and S5-5 remain
-  `todo`. The only remaining promotion gate to `main` is S5 with tag
+  (`15c7347`), S5-2 via PR #55 (`f2bb154`), and S5-3 via PR #56 (`c351543`);
+  S5-4 (modes and durable notifications) is `in-progress` (implementation
+  planning, no code written yet); S5-5 (documentation honesty and release)
+  remains `todo`. The only remaining promotion gate to `main` is S5 with tag
   `pentx-autonomy-s5`.

@@ -6,7 +6,7 @@
 `feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `done` et fusionné dans
 `feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `done` et fusionné dans
 `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5
-`in-progress` (implémentation et validation locale terminées ; PR en attente). Dépend de S3, S4a et S4b.
+`in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue). Dépend de S3, S4a et S4b.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag
 `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h

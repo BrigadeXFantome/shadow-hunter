@@ -71,7 +71,7 @@ Principes de dépendance :
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 `in-progress` (implémentation et validation locale terminées ; PR en attente) | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | `in-progress` — S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue) | Oui — seule prochaine porte, tag `pentx-autonomy-s5` |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité.
@@ -109,7 +109,7 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
   S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`), S5-2 via
   PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57
   (`ba21b61`) ; S5-5 (honnêteté documentaire et release) est `in-progress`
-  (implémentation et validation locale terminées ; PR en attente) ; seule la prochaine porte S5 reste à ouvrir
+  (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue) ; seule la prochaine porte S5 reste à ouvrir
   (`pentx-autonomy-s5`).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
@@ -171,7 +171,7 @@ dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
 Sprint 5 : `in-progress`, S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) ;
 S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et
-validation locale terminées ; PR en attente).
+validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
 
 1. Faire la revue de la PR S5-5 puis la fusionner dans
    `feat/s5-business-ux`.

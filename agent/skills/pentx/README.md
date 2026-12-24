@@ -44,7 +44,7 @@
 > gate/mission/observation/CLI integration) was merged into
 > `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
 > (documentation honesty and release) is `in-progress` (implementation and
-> local validation complete; review pending). The only remaining promotion gate
+> local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only remaining promotion gate
 > to `main` is S5 with tag `pentx-autonomy-s5`; full UX/release work is not yet
 > delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal

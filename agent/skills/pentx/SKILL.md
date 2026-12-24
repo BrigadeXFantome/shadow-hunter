@@ -30,7 +30,7 @@ metadata:
 > transitions, durable notifications, and gate/mission/observation/CLI
 > integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
 > after green CI; S5-5 (documentation honesty and release) is `in-progress`
-> (implementation and local validation complete; review pending). The only
+> (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only
 > remaining `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified

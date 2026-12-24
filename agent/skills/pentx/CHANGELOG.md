@@ -295,7 +295,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
   notifications, and gate/mission/observation/CLI integration) via PR #57
   (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is
-  `in-progress` (implementation and local validation complete; PR pending). The
+  `in-progress` (implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The
   only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
 - S5 release notes (`pentx-autonomy-s5`, pending review/promotion): this release
   delivers business-impact labels/ranges, the A4 executive summary, the

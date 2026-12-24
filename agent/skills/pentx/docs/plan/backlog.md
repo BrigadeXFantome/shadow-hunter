@@ -15,7 +15,7 @@ Sprint 4b `done` : S4b-1 à S4b-5 `done` et fusionnés dans
 `in-progress` : S5-1 `done` (fusionné via PR #54, `15c7347`) ; S5-2 `done`
 (fusionné via PR #55, `f2bb154`) ; S5-3 `done` (fusionné via PR #56,
 `c351543`) ; S5-4 `done` (fusionné via PR #57, `ba21b61`) ; S5-5
-`in-progress` (implémentation et validation locale terminées ; PR en attente).
+`in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
 Prochaine étape : revue de la PR S5-5. Seule la
 porte S5 promeut vers `main` avec le tag `pentx-autonomy-s5`.
 
@@ -155,7 +155,7 @@ d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-pla
 
 **Statut : `in-progress` — S5-1 `done` (PR #54, `15c7347`), S5-2 `done`
 (PR #55, `f2bb154`), S5-3 `done` (PR #56, `c351543`), S5-4 `done` (PR #57,
-`ba21b61`), S5-5 `in-progress` (implémentation et validation locale terminées ; PR en attente).** Dépend de
+`ba21b61`), S5-5 `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).** Dépend de
 S3, S4a et S4b.
 Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag

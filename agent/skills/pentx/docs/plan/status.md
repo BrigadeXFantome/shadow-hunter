@@ -35,12 +35,12 @@ observe` (texte/JSON) et console web locale authentifiée par jeton, avec tests
 service/CLI/serveur. S5-4 (modes canoniques, parcours opérateur lié au hash,
 notifications durables et intégration gate/mission/observation/CLI) est `done`
 et fusionné dans `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ;
-S5-5 (honnêteté documentaire et release) est `in-progress` (planification,
-aucun code écrit).
+S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et
+validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
 
-Prochaine étape : exécuter S5-5 (honnêteté documentaire et release) sur
-`feat/s5-business-ux`. La seule prochaine porte de promotion vers `main` est S5
-avec le tag `pentx-autonomy-s5`.
+Prochaine étape : revue de la PR S5-5 puis fusion dans `feat/s5-business-ux`.
+La seule prochaine porte de promotion vers `main` est S5 avec le tag
+`pentx-autonomy-s5`.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`), S4a-5 via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` fusionnée via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -48,6 +48,7 @@ avec le tag `pentx-autonomy-s5`.
 - Branche S5-2 : `feat/s5-2-executive-report` depuis `feat/s5-business-ux` (`15c7347`), fusionnée dans `feat/s5-business-ux` via PR [#55](https://github.com/BrigadeXFantome/shadow-hunter/pull/55) (`f2bb154`, S5-2 `done`).
 - Branche S5-3 : `feat/s5-3-observatory` depuis `feat/s5-business-ux` (`f2bb154`), fusionnée dans `feat/s5-business-ux` via PR [#56](https://github.com/BrigadeXFantome/shadow-hunter/pull/56) (`c351543`, S5-3 `done`).
 - Branche S5-4 : `feat/s5-4-autonomy-notifications` depuis `feat/s5-business-ux` (`c351543`), fusionnée dans `feat/s5-business-ux` via PR [#57](https://github.com/BrigadeXFantome/shadow-hunter/pull/57) (`ba21b61`, S5-4 `done`).
+- Branche S5-5 : `feat/s5-5-docs-release` depuis `feat/s5-business-ux` (`cc37f04`), documentation et validation locale terminées (aucun changement runtime), PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) ouverte vers `feat/s5-business-ux` en attente de revue.
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
@@ -243,7 +244,13 @@ avec le tag `pentx-autonomy-s5`.
   gate/mission/observation adaptés ; validation locale : 1111 tests OK,
   couverture 88,6 %, `ruff`/`mypy` (62 fichiers)/`bandit -lll`/`compileall`/
   `node --check`, `pip-audit`, benchmark planner/graphe et CLI skill-packs OK.
-- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; S5 est `in-progress` avec S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 (honnêteté documentaire et release) est `in-progress` (planification, aucun code écrit) ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
+- Limites runtime explicites (S5-5) : un seul agent et une seule branche de
+  mission (`branch_id` par défaut `main`) ; suspension, budget et circuit
+  breaker sont des contrôles de sûreté/isolation, pas une orchestration
+  multi-agent/multi-branche. `--swarm` et `--obscura` sont indisponibles et
+  rejetés explicitement (code 2). Les heuristiques Phase 4 restent `Suspected`
+  et tout `Confirmed` sans preuve rejouable valide est rétrogradé.
+- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; S5 est `in-progress` avec S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue) ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -282,9 +289,9 @@ avec le tag `pentx-autonomy-s5`.
 
 ## Prochaines actions
 
-1. Exécuter S5-5 (honnêteté documentaire et release) sur
+1. Faire la revue de la PR S5-5 puis la fusionner dans
    `feat/s5-business-ux`.
-2. Après S5, préparer la revue sécurité et la démo de la porte S5, puis la
+2. Après S5-5, préparer la revue sécurité et la démo de la porte S5, puis la
    promotion programme → `main` avec le tag `pentx-autonomy-s5` (seule prochaine
    porte). S4a et S4b ne sont pas des portes `main`.
 
@@ -384,3 +391,4 @@ avec le tag `pentx-autonomy-s5`.
 | 2026-12-24 | S5-3 fusionné dans `feat/s5-business-ux` via PR [#56](https://github.com/BrigadeXFantome/shadow-hunter/pull/56) (`c351543`) après CI verte (quality, tests Python 3.11–3.14, CodeQL) ; S5-3 `done`, S5-4 `in-progress` (planification, aucun code écrit), S5-5 `todo` |
 | 2026-12-24 | S5-4 implémenté sur `feat/s5-4-autonomy-notifications` : `autonomy_mode.py`, `notifications.py`, `mode_cli.py`, intégration `RiskGate`/`Mission`/`ObservationService`/CLI, rétrogradations automatiques et notifications durables ; validation locale : 1111 tests OK, couverture 88,6 %, `ruff`/`mypy` (62 fichiers)/`bandit -lll`/`compileall`/`node --check`, `pip-audit`, benchmark planner/graphe (statut pass, p95 load+plan froid 713,0 ms, warm 696,8 ms, planner 0,574 ms, gate 4,297 ms, pic 31,84 MB) et CLI skill-packs OK ; PR [#57](https://github.com/BrigadeXFantome/shadow-hunter/pull/57) ouverte vers `feat/s5-business-ux` en attente de revue |
 | 2026-12-24 | S5-4 fusionné dans `feat/s5-business-ux` via PR [#57](https://github.com/BrigadeXFantome/shadow-hunter/pull/57) (`ba21b61`) après CI verte ; S5-4 `done`, S5-5 `in-progress` (planification, aucun code écrit) |
+| 2026-12-24 | S5-5 documentation honesty/release implémentée sur `feat/s5-5-docs-release` (docs uniquement, aucun changement runtime) : README, SKILL, reporting, statut, CHANGELOG et checklist release alignés (runtime mono-agent/mono-branche, `--swarm`/`--obscura` indisponibles et rejetés code 2, heuristiques Phase 4 `Suspected`, `Confirmed` sans preuve rejouable rétrogradé) ; validation locale : 1111 tests OK, couverture 88,6 % (sûreté 93,2 %), `ruff`/`mypy` (62 fichiers)/`bandit -lll`/`compileall`/`node --check`, `pip-audit`, benchmarks planner (2 actions économisées) et graphe 10k/50k (`status=pass`), CLI skill-packs/rejets et liens (92 liens, 0 manquant) OK ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) ouverte vers `feat/s5-business-ux` en attente de revue |

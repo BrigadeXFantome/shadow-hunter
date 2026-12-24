@@ -10,7 +10,7 @@
 - Sprint 5 : `in-progress` ; S5-1 est `done` et fusionné via PR #54 (`15c7347`) ;
   S5-2 est `done` et fusionné via PR #55 (`f2bb154`) ; S5-3 est `done` et
   fusionné via PR #56 (`c351543`) ; S5-4 est `done` et fusionné via PR #57
-  (`ba21b61`) ; S5-5 est `in-progress` (planification, aucun code écrit).
+  (`ba21b61`) ; S5-5 est `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).
   Seule la porte S5 promeut le programme vers `main` avec le tag
   `pentx-autonomy-s5` ; S4a et S4b ne sont pas des portes `main`.
 
@@ -150,7 +150,7 @@ Critères complets dans
 
 **État : `in-progress` ; S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) ;
-S5-5 `in-progress` (planification, aucun code écrit).**
+S5-5 `in-progress` (implémentation et validation locale terminées ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) en attente de revue).**
 Dépend de S3, S4a et S4b ;
 seule prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
 Critères complets dans

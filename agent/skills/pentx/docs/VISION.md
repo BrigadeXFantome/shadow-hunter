@@ -118,7 +118,7 @@ was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
 transitions, durable notifications, and gate/mission/observation/CLI
 integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
 after green CI; S5-5 (documentation honesty and release) is `in-progress`
-(planning, no code written). The only remaining promotion gate to `main` is S5 with
+(implementation and local validation complete; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) pending review). The only remaining promotion gate to `main` is S5 with
 tag `pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
 operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
 decisions.

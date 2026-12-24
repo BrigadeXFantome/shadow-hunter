@@ -159,6 +159,20 @@ All notable changes to the Pentx skill are documented here. The format follows
   `sessionStorage`, and no inline script/style. Phase 4 heuristics are surfaced
   as `Suspected`, findings without replayable artifacts are downgraded, and all
   dynamic content is escaped/redacted.
+- S5-4 canonical autonomy modes and durable notifications (implemented and
+  validated locally on `feat/s5-4-autonomy-notifications` pending review/PR):
+  `lib/autonomy_mode.py` makes `co_pilot` the default and only allows
+  `auto_pilot` through a signed mandate plus an explicit operator
+  hash-confirmed `prepare → analyze → commit` workflow, backed by the
+  hash-chained `mission/mode-transitions.jsonl` ledger and automatic journaled
+  safety downgrades; legacy aliases normalize at boundaries and can never
+  activate Auto-Pilot. `lib/notifications.py` adds the durable hash-chained
+  `mission/notifications.jsonl` outbox with separate atomic acknowledgements,
+  deduplication/conflict detection, and secret redaction. `lib/mode_cli.py`
+  exposes `pentx mode` and `pentx notifications`, rejecting agent-originated
+  mode transitions. `RiskGate`, `Mission`, `ObservationService`, and the
+  observation CLI resolve the confirmed ledger as the single source of truth
+  for mode/fallback warnings, notifications, and safety downgrade hooks.
 
 ### Changed
 
@@ -269,7 +283,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   separate `main` gate.
 - Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
   (`15c7347`), S5-2 via PR #55 (`f2bb154`), and S5-3 via PR #56 (`c351543`);
-  S5-4 (modes and durable notifications) is `in-progress` (implementation
-  planning, no code written yet); S5-5 (documentation honesty and release)
-  remains `todo`. The only remaining promotion gate to `main` is S5 with tag
-  `pentx-autonomy-s5`.
+  S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
+  notifications, and gate/mission/observation/CLI integration) is implemented
+  and validated locally on `feat/s5-4-autonomy-notifications` pending
+  review/PR; S5-5 (documentation honesty and release) remains `todo`. The only
+  remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.

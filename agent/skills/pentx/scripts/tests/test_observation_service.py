@@ -186,6 +186,7 @@ class ObservationServiceTests(unittest.TestCase):
                 "findings",
                 "heuristics",
                 "reports",
+                "notifications",
                 "queue",
                 "recent_actions",
                 "integrity",
@@ -196,16 +197,16 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertTrue(payload["read_only"])
         self.assertEqual(payload["mission"]["mission_id"], "mission-obs")
         self.assertEqual(payload["mission"]["target"], "https://example.com")
-        self.assertEqual(
-            payload["mode"],
-            {
-                "value": "co_pilot",
-                "label": "Co-Pilot",
-                "recorded": False,
-                "source": "default",
-                "note": "default; not recorded",
-            },
-        )
+        self.assertEqual(payload["mode"]["value"], "co_pilot")
+        self.assertEqual(payload["mode"]["label"], "Co-Pilot")
+        self.assertFalse(payload["mode"]["recorded"])
+        self.assertEqual(payload["mode"]["source"], "default")
+        self.assertFalse(payload["mode"]["downgraded"])
+        self.assertEqual(payload["notifications"], {
+            "count": 0,
+            "unacked": 0,
+            "events": [],
+        })
         self.assertIsNone(payload["actor"])
         self.assertIsNone(payload["agent"])
         self.assertEqual(payload["knowledge_refs"], [])
@@ -245,16 +246,18 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(self.snapshot(self.state_path)["mission"]["mission_id"], "mission-obs")
 
     def test_mode_metadata_audit_fallback_and_integrity_warnings(self):
+        from autonomy_mode import ModeController
+
         self.write_state(metadata={"mode": {"value": "assisted"}})
         mode = self.snapshot()["mode"]
         self.assertEqual(mode["value"], "co_pilot")
-        self.assertEqual(mode["source"], "state.mode")
-        self.assertTrue(mode["recorded"])
+        self.assertEqual(mode["source"], "default")
+        self.assertFalse(mode["recorded"])
 
         self.write_state(metadata={"mode": "full"})
         mode = self.snapshot()["mode"]
-        self.assertEqual(mode["value"], "auto_pilot")
-        self.assertEqual(mode["label"], "Auto-Pilot")
+        self.assertEqual(mode["value"], "co_pilot")
+        self.assertEqual(mode["label"], "Co-Pilot")
 
         self.write_state(metadata={"mode": "not-a-mode"})
         audit = self.out / "gate-audit.jsonl"
@@ -271,8 +274,8 @@ class ObservationServiceTests(unittest.TestCase):
             encoding="utf-8",
         )
         payload = self.snapshot()
-        self.assertEqual(payload["mode"]["value"], "auto_pilot")
-        self.assertEqual(payload["mode"]["source"], "gate-audit")
+        self.assertEqual(payload["mode"]["value"], "co_pilot")
+        self.assertEqual(payload["mode"]["source"], "default")
         messages = [issue["message"] for issue in payload["integrity"]["issues"]]
         self.assertTrue(any("metadata.mode" in item for item in messages))
         self.assertTrue(any("malformed JSON" in item for item in messages))

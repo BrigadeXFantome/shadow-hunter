@@ -3,7 +3,7 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
-Dernière mise à jour : 2026-12-23.
+Dernière mise à jour : 2026-12-24.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
@@ -14,8 +14,9 @@ Sprint 4b `done` : S4b-1 à S4b-5 `done` et fusionnés dans
 `feat/pentx-autonomy` via PR #48 à #52 (`7f0b983` pour S4b-5). Sprint 5
 `in-progress` : S5-1 `done` (fusionné via PR #54, `15c7347`) ; S5-2 `done`
 (fusionné via PR #55, `f2bb154`) ; S5-3 `done` (fusionné via PR #56,
-`c351543`) ; S5-4 `in-progress` (planification, aucun code écrit) ; S5-5
-`todo`. Prochaine étape : présenter le plan S5-4 puis l'implémenter. Seule la
+`c351543`) ; S5-4 `in-progress` (implémenté et validé localement sur
+`feat/s5-4-autonomy-notifications`, PR en attente) ; S5-5 `todo`. Prochaine
+étape : revue/fusion S5-4 puis S5-5. Seule la
 porte S5 promeut vers `main` avec le tag `pentx-autonomy-s5`.
 
 ## Phase 0 — Documentation bootstrap
@@ -154,7 +155,8 @@ d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-pla
 
 **Statut : `in-progress` — S5-1 `done` (PR #54, `15c7347`), S5-2 `done`
 (PR #55, `f2bb154`), S5-3 `done` (PR #56, `c351543`), S5-4 `in-progress`
-(planification, aucun code écrit), S5-5 `todo`.** Dépend de S3, S4a et S4b.
+(implémenté et validé localement sur `feat/s5-4-autonomy-notifications`, PR
+en attente), S5-5 `todo`.** Dépend de S3, S4a et S4b.
 Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
 **Seule prochaine porte de promotion programme → `main`**, avec le tag
 `pentx-autonomy-s5`. Critères d'acceptation :

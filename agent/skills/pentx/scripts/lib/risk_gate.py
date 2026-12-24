@@ -57,6 +57,7 @@ from approvals import (
     ApprovalStatus,
     LocalApprovalChannel,
 )
+import autonomy_mode
 from destruction_policy import (
     ActionProfile,
     DestructionPolicyError,
@@ -451,19 +452,27 @@ class OperatorGrant:
     operator_id: str = "operator"
     cap: Any = "Critical"
     floor: Any = "Medium"
-    autonomy: str = "assisted"
+    autonomy: str = "co_pilot"
     scope: List[str] = field(default_factory=list)
     expires_at: Optional[str] = None
     manual_overrides: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     quick_approval: bool = False
     autonomous: bool = False
+    autonomy_input: str = ""
+    autonomy_legacy: bool = False
 
     def validate(self, now: Optional[datetime] = None) -> None:
         observed = now or utc_now()
-        if self.autonomy == "adaptive":
-            self.autonomy = "assisted"
-        if self.autonomy not in ("assisted", "full"):
-            raise InvalidOperatorGrant("autonomy must be assisted or full")
+        raw_autonomy = str(self.autonomy or "").strip().lower()
+        if not self.autonomy_input:
+            self.autonomy_input = raw_autonomy
+        normalized = autonomy_mode.normalize_mode(raw_autonomy, allow_legacy=True)
+        if normalized is None:
+            raise InvalidOperatorGrant(
+                "autonomy must be co_pilot or auto_pilot"
+            )
+        self.autonomy = normalized
+        self.autonomy_legacy = autonomy_mode.is_legacy_mode_alias(raw_autonomy)
         if not str(self.operator_id or "").strip():
             raise InvalidOperatorGrant("operator_id must not be empty")
         raw_expiry = self.expires_at
@@ -493,6 +502,8 @@ class OperatorGrant:
             "manual_overrides": dict(self.manual_overrides),
             "quick_approval": bool(self.quick_approval),
             "autonomous": bool(self.autonomous),
+            "autonomy_input": self.autonomy_input,
+            "autonomy_legacy": bool(self.autonomy_legacy),
         }
 
 
@@ -592,6 +603,9 @@ class GateDecision:
     destruction_profile: Optional[ActionProfile] = None
     compensation_plan_hash: str = ""
     compensation_possible: Optional[bool] = None
+    autonomy_mode: str = "co_pilot"
+    autonomy_source: str = "default"
+    autonomy_warning: str = ""
 
     @property
     def allowed(self) -> bool:
@@ -678,6 +692,9 @@ class GateDecision:
             ),
             "compensation_plan_hash": self.compensation_plan_hash,
             "compensation_possible": self.compensation_possible,
+            "autonomy_mode": self.autonomy_mode,
+            "autonomy_source": self.autonomy_source,
+            "autonomy_warning": self.autonomy_warning,
         }
 
 
@@ -957,6 +974,7 @@ class RiskGate:
         branch_id: str = "",
         circuit_breaker: Optional[Any] = None,
         circuit_breaker_state_path: Optional[Any] = None,
+        mode_ledger_path: Optional[Any] = None,
         window_store: Optional[Any] = None,
         destructive_window_store: Optional[Any] = None,
         signed_window_store: Optional[Any] = None,
@@ -989,6 +1007,9 @@ class RiskGate:
         self.safe_mode = bool(safe_mode)
         self.clock = clock or utc_now
         self.audit = audit or GateAudit(Path("output") / "gate-audit.jsonl")
+        self._mode_ledger_path_override = (
+            Path(mode_ledger_path) if mode_ledger_path is not None else None
+        )
         self.quick_approval_prompt = quick_approval_prompt or self._default_prompt
         if approval_channel is None:
             path = (
@@ -1573,6 +1594,11 @@ class RiskGate:
             now=now if now is not None else self.clock(),
             epoch=self._epoch,
         )
+        self._maybe_downgrade_mode(
+            reason_code,
+            reason or str(status.get("reason", "") or "branch suspended"),
+            action=action,
+        )
         self._cache_invalidate("branch_suspended")
         return status
 
@@ -1606,8 +1632,113 @@ class RiskGate:
             scope=scope,
         )
 
+    def _mode_ledger_path(self) -> Path:
+        if self._mode_ledger_path_override is not None:
+            return self._mode_ledger_path_override
+        audit_path = getattr(self.audit, "path", None)
+        base = Path(audit_path).parent if audit_path is not None else Path("output")
+        return base / "mission" / autonomy_mode.MODE_LEDGER_FILENAME
+
+    def _autonomy_resolution(self) -> Dict[str, Any]:
+        store = autonomy_mode.ModeStore(
+            self._mode_ledger_path(),
+            mission_id=str(self.mission_id or ""),
+            clock=self.clock,
+        )
+        errors: List[str] = []
+        try:
+            snapshot = store.snapshot_readonly()
+        except Exception as exc:
+            errors.append(str(exc))
+            snapshot = {
+                "value": autonomy_mode.DEFAULT_MODE,
+                "label": autonomy_mode.MODE_LABELS[autonomy_mode.DEFAULT_MODE],
+                "recorded": False,
+                "source": "default",
+                "warning": f"mode ledger integrity error: {exc}",
+            }
+        mandate = self.mandate
+        mandate_allowed: Optional[bool]
+        if mandate is None:
+            mandate_allowed = False
+        else:
+            mandate_allowed = autonomy_mode.mandate_allows_auto_pilot(mandate)
+        state_mandate = str(
+            self.mandate_id
+            or getattr(mandate, "mandate_id", "")
+            or ""
+        )
+        try:
+            breaker_state = self._get_circuit_breaker().state.value
+        except Exception:
+            breaker_state = "integrity_error"
+        security_clear = breaker_state not in {
+            "suspended",
+            "stopped",
+            "integrity_error",
+        }
+        resolution = autonomy_mode.resolve_effective_mode(
+            snapshot,
+            mandate_allows_auto=mandate_allowed,
+            state_mandate_id=state_mandate,
+            security_clear=security_clear,
+            security_reason=f"circuit breaker state is {breaker_state}",
+        )
+        if snapshot.get("source") != "mode-ledger":
+            grant_autonomy = str(getattr(self.grant, "autonomy", "") or "")
+            grant_legacy = bool(getattr(self.grant, "autonomy_legacy", False))
+            if grant_autonomy == "auto_pilot":
+                warning = (
+                    "legacy autonomy alias cannot activate Auto-Pilot; "
+                    "Co-Pilot retained until a confirmed operator switch"
+                    if grant_legacy
+                    else "Auto-Pilot requires a confirmed operator switch "
+                    "(pentx mode prepare/analyze/commit); Co-Pilot retained"
+                )
+                existing_warning = str(resolution.get("warning", "") or "")
+                if existing_warning and existing_warning not in warning:
+                    warning = f"{existing_warning}; {warning}"
+                resolution["value"] = autonomy_mode.DEFAULT_MODE
+                resolution["label"] = autonomy_mode.MODE_LABELS[
+                    autonomy_mode.DEFAULT_MODE
+                ]
+                resolution["downgraded"] = True
+                resolution["warning"] = warning
+                resolution["note"] = warning
+                resolution["source"] = "grant-fallback"
+            elif grant_legacy:
+                resolution["warning"] = (
+                    f"legacy autonomy alias {getattr(self.grant, 'autonomy_input', '')!r} "
+                    "normalized to Co-Pilot"
+                )
+        if errors and not resolution.get("warning"):
+            resolution["warning"] = errors[0]
+        return resolution
+
+    def _maybe_downgrade_mode(
+        self,
+        reason_code: Any,
+        reason: str = "",
+        *,
+        action: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        try:
+            store = autonomy_mode.ModeStore(
+                self._mode_ledger_path(),
+                mission_id=str(self.mission_id or ""),
+                clock=self.clock,
+            )
+            return store.record_safety_downgrade(
+                reason_code,
+                reason,
+                action=action,
+                now=self.clock(),
+            )
+        except Exception:
+            return None
+
     def _autonomy_mode(self) -> str:
-        return "auto_pilot" if self.grant.autonomy == "full" else "co_pilot"
+        return str(self._autonomy_resolution().get("value", autonomy_mode.DEFAULT_MODE))
 
     def _circuit_is_closed(self) -> bool:
         try:
@@ -1619,6 +1750,7 @@ class RiskGate:
         message = str(exc)
         if "Integrity-Error" not in message:
             message = f"Integrity-Error: {message}"
+        self._maybe_downgrade_mode("integrity_error", message)
         return {
             "schema_version": 1,
             "branch_id": self.branch_id,
@@ -1651,6 +1783,7 @@ class RiskGate:
                 action=action,
             )
         except CircuitBreakerError as exc:
+            self._maybe_downgrade_mode("integrity_error", str(exc))
             raise BudgetIntegrityError(
                 f"circuit breaker budget sync failed: {exc}"
             ) from exc
@@ -1687,11 +1820,21 @@ class RiskGate:
                 action=action,
             )
         except CircuitBreakerError as exc:
+            self._maybe_downgrade_mode("integrity_error", str(exc))
             raise BudgetIntegrityError(
                 f"circuit breaker guard failed: {exc}"
             ) from exc
         if breaker.state.value != previous_state:
             self._cache_invalidate("circuit_changed")
+        if result.state in {
+            CircuitState.SUSPENDED.value,
+            CircuitState.STOPPED.value,
+        }:
+            self._maybe_downgrade_mode(
+                result.reason_code or result.state,
+                result.reason or "branch suspended",
+                action=action,
+            )
         return result
 
     def _release_evaluation_probe(self, reason: str = "decision_denied") -> None:
@@ -3010,6 +3153,21 @@ class RiskGate:
         decision.budget = self.budget_status()
         decision.budget_remaining = int(decision.budget.get("requests_remaining", 0))
         decision.circuit_breaker = self.circuit_breaker_status()
+        autonomy_resolution = self._autonomy_resolution()
+        decision.autonomy_mode = str(
+            autonomy_resolution.get("value", autonomy_mode.DEFAULT_MODE)
+        )
+        decision.autonomy_source = str(
+            autonomy_resolution.get("source", "default")
+        )
+        decision.autonomy_warning = str(
+            autonomy_resolution.get("warning", "") or ""
+        )
+        if autonomy_resolution.get("downgraded"):
+            if "AutonomyFallback" not in decision.labels:
+                decision.labels.append("AutonomyFallback")
+            if decision.autonomy_warning and not decision.operator_notice:
+                decision.operator_notice = decision.autonomy_warning
         self.audit.append(decision.to_dict())
         return decision
 
@@ -3942,6 +4100,9 @@ class RiskGate:
         for label in raw_labels:
             if label and label not in resolved_labels:
                 resolved_labels.append(label)
+        autonomy_resolution = self._autonomy_resolution()
+        if autonomy_resolution.get("downgraded") and "AutonomyFallback" not in resolved_labels:
+            resolved_labels.append("AutonomyFallback")
         if self.gate_absent and "GateAbsent" not in resolved_labels:
             resolved_labels.append("GateAbsent")
         resolved_attestation = (
@@ -3997,7 +4158,11 @@ class RiskGate:
             mode=mode,
             impact_class=impact,
             directive=directive,
-            operator_notice=operator_notice,
+            operator_notice=(
+                operator_notice
+                or str(autonomy_resolution.get("warning", "") or "")
+                or None
+            ),
             human_authority=human_authority,
             authorization=authorization,
             execution_brief=dict(execution_brief or {}),
@@ -4026,6 +4191,11 @@ class RiskGate:
                 if destruction_profile is not None
                 else None
             ),
+            autonomy_mode=str(
+                autonomy_resolution.get("value", autonomy_mode.DEFAULT_MODE)
+            ),
+            autonomy_source=str(autonomy_resolution.get("source", "default")),
+            autonomy_warning=str(autonomy_resolution.get("warning", "") or ""),
         )
         self.audit.append(decision.to_dict())
         return decision
@@ -4078,6 +4248,7 @@ class RiskGate:
         message = str(exc)
         if "Integrity-Error" not in message:
             message = f"Integrity-Error: {message}"
+        self._maybe_downgrade_mode("integrity_error", message)
         return self._finalize(
             GateStatus.DENY,
             verdict,
@@ -5974,6 +6145,10 @@ class RiskGate:
                 )
                 if "Integrity-Error" not in integrity_error:
                     integrity_error = f"Integrity-Error: {integrity_error}"
+        if integrity_error:
+            self._maybe_downgrade_mode(
+                "integrity_error", integrity_error, action=action
+            )
         factor = self._adaptive_factors.get(action, 1.0)
         reduction_codes = set(int(code) for code in config.get("reduction_status_codes", []))
         latency_threshold = float(config.get("latency_threshold_ms", 5000))
@@ -6097,6 +6272,20 @@ class RiskGate:
         detection["score"] = round(float(self._detection_score), 4)
         detection["stable_successes"] = int(detector.stable_successes)
         detection["rate_increased"] = rate_increased
+        breaker_status = self.circuit_breaker_status()
+        breaker_state = str(breaker_status.get("state", "") or "")
+        if breaker_state in ("suspended", "stopped"):
+            self._maybe_downgrade_mode(
+                str(
+                    breaker_status.get("reason_code", "")
+                    or breaker_state
+                ),
+                str(
+                    breaker_status.get("reason", "")
+                    or f"branch circuit {breaker_state}"
+                ),
+                action=action,
+            )
         result = {
             "applied": reduction,
             "factor": self._adaptive_factors[action],
@@ -6111,7 +6300,7 @@ class RiskGate:
             "rate_increased": rate_increased,
             "feedback": feedback.to_dict(),
             "integrity_error": integrity_error,
-            "circuit_breaker": self.circuit_breaker_status(),
+            "circuit_breaker": breaker_status,
         }
         self.audit.append({"type": "feedback", **result})
         return result

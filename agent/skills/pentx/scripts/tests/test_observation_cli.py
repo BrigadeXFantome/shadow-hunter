@@ -96,7 +96,8 @@ class ObservationCliTests(unittest.TestCase):
         output = stdout.getvalue()
         self.assertIn("Pentx Observatoire (lecture seule)", output)
         self.assertIn("mission-cli", output)
-        self.assertIn("Mode : Auto-Pilot — enregistré (source=state.mode)", output)
+        self.assertIn("Mode : Co-Pilot — non enregistré (défaut) (source=default)", output)
+        self.assertIn("state metadata.mode is ignored", output)
         self.assertIn("acteur=operator-cli  agent=agent-cli", output)
         self.assertIn("approval-cli", output)
         self.assertIn("EXPLOIT_SQLI", output)
@@ -107,6 +108,7 @@ class ObservationCliTests(unittest.TestCase):
         self.assertIn("total=2", output)
         self.assertIn("post_exploit", output)
         self.assertIn("Rapport complet (HTML) : report.html (html)", output)
+        self.assertIn("Notifications", output)
         self.assertIn("graphe", output.lower())
         self.assertIn("RECON_SURFACE", output)
         self.assertNotIn("traceback", output.lower())
@@ -128,7 +130,8 @@ class ObservationCliTests(unittest.TestCase):
             payload = json.loads(stdout.getvalue())
             self.assertEqual(payload["schema_version"], "1.0")
             self.assertEqual(payload["mission"]["mission_id"], "mission-cli")
-            self.assertEqual(payload["mode"]["value"], "auto_pilot")
+            self.assertEqual(payload["mode"]["value"], "co_pilot")
+            self.assertEqual(payload["notifications"]["count"], 0)
             self.assertTrue(payload["read_only"])
 
     def test_missing_state_returns_error_without_traceback(self):

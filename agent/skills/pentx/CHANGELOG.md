@@ -137,8 +137,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   cost wrapper, degrades with `cost_unavailable` when required impact is missing,
   and records a bounded validated trace in rationale v1.2 (backward-compatible
   with 1.0/1.1).
-- S5-2 print-ready executive summary (in progress on
-  `feat/s5-2-executive-report`, validated locally): `build_exec_summary()` and
+- S5-2 print-ready executive summary (merged into `feat/s5-business-ux` via PR
+  #55, `f2bb154`): `build_exec_summary()` and
   `build_exec_summary_html()` accept optional mission context and render a
   structured A4 one-page HTML sheet plus Markdown mirror covering scope,
   authorization/mandate, findings and evidence status, separate action outcomes,
@@ -148,6 +148,17 @@ All notable changes to the Pentx skill are documented here. The format follows
   `Suspected`, and `mission_report.write_summary()` regenerates the compact
   summary from findings and mission context instead of appending the full
   Mission Control section.
+- S5-3 read-only observatory (in progress on `feat/s5-3-observatory`, validated
+  locally): `lib/observation_service.py` builds a deterministic snapshot from
+  mission state, trace/action journal, approval ledger, findings, reports, and
+  graph metadata without mutating mission files or inventing mode/values;
+  read-only approval-ledger and action-journal helpers are added. `pentx observe`
+  renders readable text or the same JSON, while `observation_server.py` and
+  `observation_ui/` provide a loopback-only, token-authenticated dashboard with
+  bearer rotation, strict CSP/headers, rate limiting, allowlisted reports,
+  `sessionStorage`, and no inline script/style. Phase 4 heuristics are surfaced
+  as `Suspected`, findings without replayable artifacts are downgraded, and all
+  dynamic content is escaped/redacted.
 
 ### Changed
 
@@ -257,7 +268,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
 - Sprint 5 is in progress: S5-1 is merged into `feat/s5-business-ux` via PR #54
-  (`15c7347`); S5-2 is implemented and validated locally on
-  `feat/s5-2-executive-report` pending review/PR; S5-3 through S5-5 remain
+  (`15c7347`) and S5-2 via PR #55 (`f2bb154`); S5-3 is implemented and validated
+  locally on `feat/s5-3-observatory` pending review/PR; S5-4 and S5-5 remain
   `todo`. The only remaining promotion gate to `main` is S5 with tag
   `pentx-autonomy-s5`.

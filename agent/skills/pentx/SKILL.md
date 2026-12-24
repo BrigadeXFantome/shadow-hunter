@@ -23,18 +23,19 @@ metadata:
 > gates. Sprint 5 is in progress: S5-1 (local versioned cost models, read-only
 > business-impact resolution, optional planner weighting, and rationale v1.2)
 > was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (print-ready
-> executive summary with A4 HTML and Markdown mirror) is implemented and
-> validated locally on `feat/s5-2-executive-report` pending review/PR. S5-3
-> through S5-5 (dashboard, modes/notifications, documentation honesty, and
-> release) remain `todo`. The only remaining `main` promotion gate is S5
-> (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> executive summary with A4 HTML and Markdown mirror) was merged via PR #55
+> (`f2bb154`). S5-3 (read-only observation service, `pentx observe` CLI, and
+> authenticated local loopback dashboard) is implemented and validated locally
+> on `feat/s5-3-observatory` pending review/PR. S5-4 and S5-5
+> (modes/notifications, documentation honesty, and release) remain `todo`. The
+> only remaining `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
 > legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. Full dashboard, mode/UX, and release work
-> (S5-3–S5-5) remains target work. Where this file conflicts with `docs/adr/` or
-> `docs/VISION.md`, the ADRs/vision win. See `docs/README.md`.
+> blanket authorization. S5-4/S5-5 mode/UX and release work remains target work.
+> Where this file conflicts with `docs/adr/` or `docs/VISION.md`, the
+> ADRs/vision win. See `docs/README.md`.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report with

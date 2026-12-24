@@ -279,7 +279,12 @@ class ActionJournal:
                 f"journal record {line_number} has no timestamp"
             )
 
-    def _load_unlocked(self, *, truncate_tail: bool) -> List[Dict[str, Any]]:
+    def _load_unlocked(
+        self,
+        *,
+        truncate_tail: bool,
+        enforce_permissions: bool = True,
+    ) -> List[Dict[str, Any]]:
         self._events = []
         self._event_ids = set()
         self._settled_ids = set()
@@ -292,7 +297,8 @@ class ActionJournal:
         self.truncated_tail = False
         if not self.path.exists():
             return []
-        self._ensure_permissions()
+        if enforce_permissions:
+            self._ensure_permissions()
         data = self.path.read_bytes()
         if not data:
             return []
@@ -400,6 +406,14 @@ class ActionJournal:
     def replay(self) -> List[Dict[str, Any]]:
         """Return all complete events in order, validating the hash chain."""
         return [dict(event) for event in self._load(truncate_tail=False)]
+
+    def replay_readonly(self) -> List[Dict[str, Any]]:
+        """Validate and return complete events without locks or writes."""
+        events = self._load_unlocked(
+            truncate_tail=False,
+            enforce_permissions=False,
+        )
+        return [dict(event) for event in events]
 
     def verify(self) -> int:
         """Validate the journal and return the number of complete events."""

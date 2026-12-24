@@ -839,9 +839,77 @@ class RiskGateTests(unittest.TestCase):
         self.assertEqual(next_decision.profile.concurrency, 3)
         self.assertEqual(next_decision.profile.rate_limit, 5.0)
 
-    def test_adaptive_grant_is_normalized_to_assisted(self):
+    def test_adaptive_grant_is_normalized_to_co_pilot(self):
         gate = self.make_gate(grant=OperatorGrant(autonomy="adaptive"))
-        self.assertEqual(gate.grant.autonomy, "assisted")
+        self.assertEqual(gate.grant.autonomy, "co_pilot")
+        self.assertTrue(gate.grant.autonomy_legacy)
+        self.assertEqual(gate._autonomy_mode(), "co_pilot")
+
+    def test_auto_pilot_requires_confirmed_ledger_and_downgrades_on_safety(self):
+        import autonomy_mode
+        from _gate_fixtures import write_fixture_key, write_fixture_mandate
+
+        mission_dir = self.root / "mission"
+        mission_dir.mkdir(parents=True, exist_ok=True)
+        (mission_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "mission_id": "msn_test_fixture",
+                    "target": "https://example.com",
+                    "goal": "RECON",
+                    "status": "running",
+                    "mandate_id": "mnd_test_fixture",
+                    "branch_id": "main",
+                }
+            ),
+            encoding="utf-8",
+        )
+        mandate_path = self.root / "mandate.json"
+        key_path = write_fixture_key(self.root / "mandate.key")
+        auto_mandate = fixture_mandate(autonomy={"mode": "auto_pilot"})
+        write_fixture_mandate(
+            mandate_path,
+            autonomy={"mode": "auto_pilot"},
+        )
+        fallback_gate = self.make_gate(
+            grant=OperatorGrant(autonomy="auto_pilot"),
+            mandate=auto_mandate,
+        )
+        fallback = fallback_gate.evaluate(
+            "PASSIVE", "RECON", target="example.com"
+        )
+        self.assertEqual(fallback.autonomy_mode, "co_pilot")
+        self.assertIn("confirmed operator switch", fallback.autonomy_warning)
+        self.assertIn("AutonomyFallback", fallback.labels)
+
+        mode = autonomy_mode.ModeController(
+            mission_dir,
+            mandate_path=mandate_path,
+            mandate_key_path=key_path,
+        )
+        proposal = mode.prepare("auto_pilot", actor="operator", reason="test")
+        mode.commit(
+            proposal["proposal_hash"],
+            confirm=proposal["proposal_hash"],
+            actor="operator",
+        )
+        gate = self.make_gate(
+            grant=OperatorGrant(autonomy="auto_pilot"),
+            mandate=auto_mandate,
+        )
+        allowed = gate.evaluate("PASSIVE", "RECON", target="example.com")
+        self.assertEqual(allowed.autonomy_mode, "auto_pilot")
+        self.assertEqual(allowed.autonomy_source, "mode-ledger")
+
+        store = autonomy_mode.ModeStore.for_mission_dir(
+            mission_dir, mission_id="msn_test_fixture"
+        )
+        store.record_safety_downgrade(
+            "budget_exhausted", "budget exhausted", action="main"
+        )
+        downgraded = gate.evaluate("PASSIVE", "RECON", target="example.com")
+        self.assertEqual(downgraded.autonomy_mode, "co_pilot")
+        self.assertEqual(downgraded.autonomy_source, "mode-ledger")
 
     def test_approve_plan_with_specific_approval_id(self):
         gate = self.make_gate()

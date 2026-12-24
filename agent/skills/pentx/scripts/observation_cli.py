@@ -94,6 +94,8 @@ def render_snapshot(payload: Dict[str, Any]) -> str:
     )
     if mode.get("note"):
         lines.append(f"  note : {_text(mode.get('note'))}")
+    if mode.get("warning"):
+        lines.append(f"  avertissement : {_text(mode.get('warning'))}")
     lines.append("")
 
     lines.append("Branches")
@@ -269,6 +271,25 @@ def render_snapshot(payload: Dict[str, Any]) -> str:
         lines.append(
             f"  - {_text(report.get('label'))} : {_text(report.get('name'))} "
             f"({_text(report.get('format'))})"
+        )
+    lines.append("")
+
+    notifications = payload.get("notifications") or {}
+    lines.append("Notifications")
+    events = notifications.get("events") or []
+    if not events:
+        lines.append("  (aucune)")
+    else:
+        lines.append(
+            f"  total={_text(notifications.get('count', len(events)))}  "
+            f"non_acquittees={_text(notifications.get('unacked'))}"
+        )
+    for event in events:
+        lines.append(
+            f"  - [{_text(event.get('severity'))}] "
+            f"{_text(event.get('event_type'))}: {_text(event.get('message'))} "
+            f"(acquittée={_yes_no(event.get('acked'))}, "
+            f"raison={_text(event.get('reason_code'))})"
         )
     lines.append("")
 

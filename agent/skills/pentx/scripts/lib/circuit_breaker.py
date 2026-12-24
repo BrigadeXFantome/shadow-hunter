@@ -737,7 +737,7 @@ class BranchCircuitBreaker:
 
     def _normalize_mode(self, autonomy_mode: Any) -> str:
         value = str(autonomy_mode or "co_pilot").strip().lower()
-        if value in ("auto_pilot", "autopilot", "full", "full_auto"):
+        if value in ("auto_pilot", "autopilot", "auto-pilot"):
             return "auto_pilot"
         return "co_pilot"
 

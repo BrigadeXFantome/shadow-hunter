@@ -16,7 +16,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
+import autonomy_mode
 import findings_schema
+import notifications
 import report_gen
 from action_journal import ActionJournal
 from approvals import ApprovalStatus, inspect_approval_ledger_readonly
@@ -48,18 +50,6 @@ HEURISTIC_FILES: Tuple[Tuple[str, str], ...] = (
     ("credential-dumping.json", "credential_dumping"),
 )
 
-_MODE_ALIASES = {
-    "assisted": "co_pilot",
-    "adaptive": "co_pilot",
-    "co_pilot": "co_pilot",
-    "copilot": "co_pilot",
-    "co-pilot": "co_pilot",
-    "full": "auto_pilot",
-    "auto_pilot": "auto_pilot",
-    "autopilot": "auto_pilot",
-    "auto-pilot": "auto_pilot",
-}
-_MODE_LABELS = {"co_pilot": "Co-Pilot", "auto_pilot": "Auto-Pilot"}
 _ACTIVE_STATES = frozenset({"active", "closed", "ok"})
 _CONTEXTUAL_STATES = frozenset(
     {"open", "half_open", "suspended", "awaiting_approval", "pending", "cooling_down"}
@@ -186,10 +176,7 @@ def _tone(state: Optional[str]) -> str:
 
 
 def _normalize_mode(value: Any) -> Optional[str]:
-    text = str(value or "").strip().lower()
-    if not text:
-        return None
-    return _MODE_ALIASES.get(text)
+    return autonomy_mode.normalize_mode(value, allow_legacy=True)
 
 
 def _add_issue(
@@ -235,16 +222,15 @@ def _read_state(
 def _scan_gate_audit(
     path: Path,
     issues: List[Dict[str, str]],
-) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
-    audit_mode: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     latest_decision: Optional[Dict[str, Any]] = None
     if not path.exists():
-        return None, None
+        return None
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         _add_issue(issues, "gate-audit", "warning", f"gate audit unreadable: {exc}")
-        return None, None
+        return None
     malformed = 0
     invalid_objects = 0
     for line in text.splitlines():
@@ -259,11 +245,6 @@ def _scan_gate_audit(
         if not isinstance(payload, dict):
             invalid_objects += 1
             continue
-        grant = payload.get("operator_grant")
-        if isinstance(grant, Mapping):
-            mapped = _normalize_mode(grant.get("autonomy"))
-            if mapped is not None:
-                audit_mode = mapped
         if isinstance(payload.get("budget"), Mapping) or isinstance(
             payload.get("circuit_breaker"), Mapping
         ):
@@ -282,50 +263,38 @@ def _scan_gate_audit(
             "warning",
             f"gate audit contains {invalid_objects} non-object record(s)",
         )
-    return audit_mode, latest_decision
+    return latest_decision
 
 
 def _resolve_mode(
     metadata: Mapping[str, Any],
-    audit_mode: Optional[str],
+    mode_snapshot: Mapping[str, Any],
+    state: Mapping[str, Any],
     issues: List[Dict[str, str]],
 ) -> Dict[str, Any]:
     if "mode" in metadata:
-        raw_mode = metadata.get("mode")
-        candidate: Any = raw_mode
-        if isinstance(raw_mode, Mapping):
-            candidate = raw_mode.get("value", raw_mode.get("mode"))
-        mapped = _normalize_mode(candidate)
-        if mapped is not None:
-            return {
-                "value": mapped,
-                "label": _MODE_LABELS[mapped],
-                "recorded": True,
-                "source": "state.mode",
-                "note": "enregistré dans l'état de mission",
-            }
-        if raw_mode not in (None, ""):
-            _add_issue(
-                issues,
-                "state.mode",
-                "warning",
-                "state metadata.mode is not a recognized autonomy mode; ignored",
-            )
-    if audit_mode is not None:
-        return {
-            "value": audit_mode,
-            "label": _MODE_LABELS[audit_mode],
-            "recorded": True,
-            "source": "gate-audit",
-            "note": "dernier grant opérateur de gate-audit",
-        }
-    return {
-        "value": "co_pilot",
-        "label": _MODE_LABELS["co_pilot"],
-        "recorded": False,
-        "source": "default",
-        "note": "default; not recorded",
-    }
+        _add_issue(
+            issues,
+            "state.mode",
+            "warning",
+            "state metadata.mode is ignored; the confirmed mode ledger is authoritative",
+        )
+    resolved = autonomy_mode.resolve_effective_for_observation(
+        mode_snapshot,
+        state=state,
+    )
+    if resolved.get("source") == "mode-ledger" and not resolved.get("downgraded"):
+        resolved["note"] = (
+            "confirmed transition from the mode ledger "
+            f"(sequence {resolved.get('sequence', 0)})"
+        )
+    elif not resolved.get("note"):
+        resolved["note"] = (
+            "default; no confirmed mode transition"
+            if not resolved.get("recorded")
+            else "effective mode resolved from the confirmed mode ledger"
+        )
+    return resolved
 
 
 def _project_raw_journal_plan(
@@ -1451,10 +1420,33 @@ class ObservationService:
         metadata: Dict[str, Any] = (
             raw_metadata if isinstance(raw_metadata, dict) else {}
         )
-        audit_mode, gate_decision = _scan_gate_audit(
+        gate_decision = _scan_gate_audit(
             self.out_dir / "gate-audit.jsonl", issues
         )
-        mode = _resolve_mode(metadata, audit_mode, issues)
+        mode_snapshot, mode_errors, _mode_events = (
+            autonomy_mode.inspect_mode_readonly(
+                self.mission_dir,
+                mission_id=str(raw.get("mission_id", "")),
+            )
+        )
+        for error in mode_errors:
+            _add_issue(issues, "mode", "error", error)
+        mode = _resolve_mode(metadata, mode_snapshot, raw, issues)
+        notification_events, notification_errors = (
+            notifications.inspect_notifications_readonly(
+                notifications.default_notification_path(self.mission_dir),
+                mission_id=str(raw.get("mission_id", "")),
+            )
+        )
+        for error in notification_errors:
+            _add_issue(issues, "notifications", "error", error)
+        notification_section = {
+            "count": len(notification_events),
+            "unacked": sum(
+                1 for event in notification_events if not event.get("acked")
+            ),
+            "events": notification_events,
+        }
         breaker = _build_circuit_breaker(raw)
         branches = _build_branches(raw, breaker)
         budget = _build_budget(raw, gate_decision)
@@ -1529,6 +1521,7 @@ class ObservationService:
             "findings": findings,
             "heuristics": heuristics,
             "reports": reports,
+            "notifications": notification_section,
             "queue": queue,
             "recent_actions": recent_actions,
             "integrity": {

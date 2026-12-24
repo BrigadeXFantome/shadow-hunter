@@ -21,6 +21,8 @@ from action_journal import (
     JOURNAL_FILENAME,
     SUSPENDED,
 )
+import autonomy_mode
+import notifications
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from baseline_calibration import CalibrationResult
 from mandate import MandateError, MandateMissing
@@ -292,7 +294,7 @@ class MissionController:
         scope_resolver: Optional[Callable[[str], Any]] = None,
         approve_plan: Optional[bool] = None,
         approve_actions: Optional[Iterable[str]] = None,
-        autonomy: str = "assisted",
+        autonomy: str = "co_pilot",
         session: Optional[SessionRecord] = None,
         session_root: Any = None,
         session_name: Optional[str] = None,
@@ -450,11 +452,16 @@ class MissionController:
             for item in (approve_actions or [])
             if str(item).strip()
         ]
-        self.autonomy = str(autonomy or "assisted").strip().lower()
-        if self.autonomy == "adaptive":
-            self.autonomy = "assisted"
-        if self.autonomy not in ("assisted", "full"):
-            raise ValueError("autonomy must be assisted or full")
+        self.autonomy_input = str(autonomy or "co_pilot").strip().lower()
+        normalized_autonomy = autonomy_mode.normalize_mode(
+            self.autonomy_input, allow_legacy=True
+        )
+        if normalized_autonomy is None:
+            raise ValueError("autonomy must be co_pilot or auto_pilot")
+        self.autonomy = normalized_autonomy
+        self.autonomy_legacy = autonomy_mode.is_legacy_mode_alias(
+            self.autonomy_input
+        )
         self.interactive = (
             sys.stdin.isatty() and sys.stdout.isatty()
             if interactive is None
@@ -475,6 +482,10 @@ class MissionController:
         ).strip() or "main"
         self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
+        if self.gate is not None:
+            self.gate._mode_ledger_path_override = (
+                self.mission_dir / autonomy_mode.MODE_LEDGER_FILENAME
+            )
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
         self.profile_path = self.mission_dir / "target-profile.json"
@@ -2001,9 +2012,28 @@ class MissionController:
                     "restored",
                 )
             return True
-        if self.autonomy == "full":
-            print("  [MISSION] autonomy=full; running without a plan approval")
+        if hasattr(self.gate, "_autonomy_resolution"):
+            resolution = self.gate._autonomy_resolution()
+            effective_mode = str(resolution.get("value", "co_pilot"))
+            warning = str(resolution.get("warning", "") or "")
+        else:
+            effective_mode = (
+                "auto_pilot" if self.autonomy == "auto_pilot" else "co_pilot"
+            )
+            warning = ""
+        if effective_mode == "auto_pilot":
+            print(
+                "  [MISSION] mode=auto_pilot confirmed by operator; "
+                "running without a plan approval"
+            )
             return True
+        if warning:
+            print(f"  [MISSION] {warning}")
+        if self.autonomy == "auto_pilot" and not warning:
+            print(
+                "  [MISSION] Auto-Pilot requires a confirmed operator switch; "
+                "Co-Pilot retained"
+            )
         if self.approve_plan is True:
             payload = self.gate.approve_plan(
                 self.target,
@@ -2282,6 +2312,28 @@ class MissionController:
             state.no_new_rounds += 1
         if result.status in ("error", "Compensation-Failed"):
             state.error = result.error or result.reason
+        if result.status == "Compensation-Failed":
+            message = (
+                f"compensation failed for {result.action_id}: "
+                f"{result.error or result.reason}"
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="compensation_failure",
+                severity="critical",
+                dedupe_key=(
+                    f"compensation:{result.action_id}:{state.iteration}"
+                ),
+                message=message,
+                action_id=result.action_id,
+                reason_code="compensation_failed",
+                details={
+                    "event": "compensation_failed",
+                    "action_id": result.action_id,
+                    "status": result.status,
+                    "attempts": result.attempts,
+                },
+            )
         if result.resistance:
             observation = {
                 "action_id": result.action_id,
@@ -2347,6 +2399,93 @@ class MissionController:
             f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
         )
 
+    def _emit_mission_notification(
+        self,
+        state: MissionState,
+        *,
+        event_type: str,
+        dedupe_key: str,
+        message: str,
+        severity: str = "warning",
+        action_id: str = "",
+        reason_code: str = "",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        try:
+            notifications.emit_notification(
+                self.mission_dir,
+                mission_id=str(state.mission_id or ""),
+                event_type=event_type,
+                severity=severity,
+                dedupe_key=dedupe_key,
+                message=message,
+                branch_id=str(state.branch_id or "main"),
+                action_id=action_id,
+                reason_code=reason_code,
+                details=details,
+                clock=self.gate.clock if self.gate is not None else None,
+            )
+        except Exception as exc:
+            print(
+                f"  [MISSION] notification write failed "
+                f"({type(exc).__name__}: {exc})"
+            )
+
+    def _record_safety_downgrade(
+        self,
+        state: MissionState,
+        reason_code: str,
+        reason: str,
+        *,
+        action: str = "",
+    ) -> None:
+        try:
+            store = autonomy_mode.ModeStore.for_mission_dir(
+                self.mission_dir,
+                mission_id=str(state.mission_id or ""),
+                clock=self.gate.clock if self.gate is not None else None,
+            )
+            store.record_safety_downgrade(
+                reason_code,
+                reason,
+                action=action or str(state.branch_id or ""),
+            )
+        except Exception as exc:
+            print(
+                f"  [MISSION] mode downgrade record failed "
+                f"({type(exc).__name__}: {exc})"
+            )
+
+    def _sync_mode_notice(self, state: MissionState) -> None:
+        if self.gate is None or not hasattr(self.gate, "_autonomy_resolution"):
+            resolution: Dict[str, Any] = {}
+        else:
+            try:
+                resolution = self.gate._autonomy_resolution()
+            except Exception as exc:
+                resolution = {
+                    "warning": f"autonomy mode resolution failed: {exc}"
+                }
+        warning = str(resolution.get("warning", "") or "")
+        if not warning:
+            return
+        if any(
+            isinstance(notice, dict) and notice.get("notice") == warning
+            for notice in state.operator_notices
+        ):
+            return
+        state.operator_notices.append(
+            {
+                "action_id": "mode.resolve",
+                "mode": str(
+                    resolution.get("value", autonomy_mode.DEFAULT_MODE)
+                ),
+                "impact_class": "autonomy",
+                "notice": warning,
+                "reason_code": "autonomy_fallback",
+            }
+        )
+
     def _sync_circuit_state(self, state: MissionState) -> bool:
         if self.gate is None:
             state.branch_id = state.branch_id or self.branch_id
@@ -2380,6 +2519,26 @@ class MissionController:
                         "reason_code": "circuit_integrity_error",
                     }
                 )
+            self._record_safety_downgrade(
+                state, "integrity_error", message, action=state.branch_id
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="integrity",
+                severity="critical",
+                dedupe_key=(
+                    f"integrity:{state.branch_id}:"
+                    f"{snapshot.get('transition_seq', state.iteration)}:{message}"
+                ),
+                message=message,
+                action_id=state.branch_id,
+                reason_code="circuit_integrity_error",
+                details={
+                    "event": "circuit_integrity_error",
+                    "state": breaker_state,
+                    "transition_seq": snapshot.get("transition_seq"),
+                },
+            )
             return False
         if breaker_state not in (
             "closed",
@@ -2394,6 +2553,21 @@ class MissionController:
             state.safe_mode = True
             state.stop_reason = message
             state.error = message
+            self._record_safety_downgrade(
+                state, "integrity_error", message, action=state.branch_id
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="integrity",
+                severity="critical",
+                dedupe_key=(
+                    f"integrity:{state.branch_id}:{breaker_state}:{message}"
+                ),
+                message=message,
+                action_id=state.branch_id,
+                reason_code="circuit_integrity_error",
+                details={"event": "unknown_breaker_state", "state": breaker_state},
+            )
             return False
         state.branch_state = (
             "active" if breaker_state == "closed" else breaker_state
@@ -2463,6 +2637,44 @@ class MissionController:
                     "suspended_at": suspension["suspended_at"],
                     "action_required": suspension["action_required"],
                 }
+            )
+            cause = str(suspension["reason_code"] or "").lower()
+            cause_text = str(suspension["reason"] or "").lower()
+            if "compensation" in cause or "compensation" in cause_text:
+                event_type = "compensation_failure"
+                severity = "critical"
+            elif breaker_state == "stopped":
+                event_type = "budget_exhausted"
+                severity = "critical"
+            else:
+                event_type = "suspension"
+                severity = "warning"
+            self._record_safety_downgrade(
+                state,
+                suspension["reason_code"] or reason_code,
+                notice,
+                action=state.branch_id,
+            )
+            self._emit_mission_notification(
+                state,
+                event_type=event_type,
+                severity=severity,
+                dedupe_key=(
+                    f"breaker:{state.branch_id}:{sequence}:"
+                    f"{breaker_state}:{suspension['reason_code']}"
+                ),
+                message=notice,
+                action_id=state.branch_id,
+                reason_code=suspension["reason_code"] or reason_code,
+                details={
+                    "event": "circuit_transition",
+                    "state": breaker_state,
+                    "transition_seq": sequence,
+                    "budget_remaining": suspension["budget_remaining"],
+                    "budget_limit": suspension["budget_limit"],
+                    "scope": suspension["scope"],
+                    "action_required": suspension["action_required"],
+                },
             )
         if breaker_state == "stopped":
             state.status = "budget_exhausted"
@@ -2769,6 +2981,7 @@ class MissionController:
             self._write_summary(state)
             return state
         branch_available = self._sync_circuit_state(state)
+        self._sync_mode_notice(state)
         if (
             not self.fresh
             and not branch_available

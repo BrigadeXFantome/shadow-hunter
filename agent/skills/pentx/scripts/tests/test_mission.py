@@ -25,6 +25,8 @@ from baseline_calibration import (
     CalibrationSample,
 )
 from mission import MissionController, MissionState
+from autonomy_mode import ModeController, ModeStore
+import notifications
 from planner import Planner
 from risk_engine import RiskManager
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -125,16 +127,36 @@ class MissionTests(unittest.TestCase):
         self.out = Path(self.tempdir.name)
         self.manager = RiskManager()
 
-    def gate(self, ledger_root=None):
+    def gate(self, ledger_root=None, auto_pilot=False):
         root = Path(ledger_root) if ledger_root is not None else self.out
+        mandate = fixture_mandate(
+            **({"autonomy": {"mode": "auto_pilot"}} if auto_pilot else {})
+        )
         return RiskGate(
             manager=self.manager,
             operator_grant=OperatorGrant(),
             audit=GateAudit(root / "gate-audit.jsonl"),
             approval_ledger_path=str(root / "mission" / "approvals.jsonl"),
-            mandate=fixture_mandate(),
+            mandate=mandate,
             mandate_key=FIXTURE_KEY,
         )
+
+    def activate_auto(self, controller):
+        controller._save_state(controller._load_state())
+        mode = ModeController(
+            controller.mission_dir,
+            mandate=controller.gate.mandate,
+            clock=controller.gate.clock,
+        )
+        proposal = mode.prepare(
+            "auto_pilot", actor="operator", reason="unit test switch"
+        )
+        mode.commit(
+            proposal["proposal_hash"],
+            confirm=proposal["proposal_hash"],
+            actor="operator",
+        )
+        return proposal
 
     @staticmethod
     def persistence_registry():
@@ -306,13 +328,54 @@ class MissionTests(unittest.TestCase):
             self.assertIsNotNone(controller.registry.get(action_id))
 
     def test_autonomy_full_runs_without_plan_approval(self):
-        controller = self.controller(approve_plan=None, autonomy="full")
-        self.assertEqual(controller.autonomy, "full")
+        controller = self.controller(
+            approve_plan=None,
+            autonomy="auto_pilot",
+            gate=self.gate(auto_pilot=True),
+        )
+        self.activate_auto(controller)
+        self.assertEqual(controller.autonomy, "auto_pilot")
         state = controller.run()
 
         self.assertEqual(state.status, "done")
         self.assertIsNone(state.human_authorization)
         self.assertEqual(controller.executor.calls[-1], "report.generate")
+
+    def test_circuit_stop_notifies_and_downgrades_confirmed_auto_mode(self):
+        controller = self.controller(
+            autonomy="auto_pilot",
+            gate=self.gate(auto_pilot=True),
+        )
+        self.activate_auto(controller)
+        state = controller._load_state()
+        controller.gate.circuit_breaker_status = lambda: {
+            "branch_id": "main",
+            "state": "stopped",
+            "reason_code": "budget_exhausted",
+            "reason": "branch budget exhausted",
+            "transition_seq": 12,
+            "budget_remaining": 0,
+            "budget_limit": 100,
+            "action_required": "operator review",
+            "scope": "branch:main",
+        }
+        self.assertFalse(controller._sync_circuit_state(state))
+        self.assertEqual(state.status, "budget_exhausted")
+        rows, errors = notifications.inspect_notifications_readonly(
+            notifications.default_notification_path(controller.mission_dir),
+            mission_id=state.mission_id,
+        )
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any(row["event_type"] == "budget_exhausted" for row in rows)
+        )
+        store = ModeStore.for_mission_dir(
+            controller.mission_dir, mission_id=state.mission_id
+        )
+        self.assertEqual(store.snapshot_readonly()["value"], "co_pilot")
+        self.assertTrue(
+            any(row["event_type"] == "mode_changed" for row in rows)
+        )
 
     def test_resume_plan_with_explicit_approval_id(self):
         controller = self.controller(approve_plan=None)
@@ -352,7 +415,7 @@ class MissionTests(unittest.TestCase):
             ).run()
 
     def test_action_approval_pauses_and_resumes_via_cli_preapproval(self):
-        gate = self.gate()
+        gate = self.gate(auto_pilot=True)
         executor = ActionGateExecutor(gate)
         controller = self.controller(
             gate=gate,
@@ -360,9 +423,10 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
         )
+        self.activate_auto(controller)
         paused = controller.run()
 
         self.assertEqual(paused.status, "awaiting_approval")
@@ -371,7 +435,7 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(paused.pending_approval_id)
         self.assertEqual(paused.action_history[-1]["status"], "blocked")
 
-        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_gate = self.gate(ledger_root=paused.out_dir, auto_pilot=True)
         resumed_executor = ActionGateExecutor(resumed_gate)
         resumed_executor.rows = list(executor.rows)
         resumed = self.controller(
@@ -381,7 +445,7 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
             approve_actions=["EXPLOIT_SQLI"],
         ).run()
@@ -392,24 +456,26 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(resumed.pending_approval_id, "")
 
     def test_resume_action_with_explicit_approval_id(self):
-        gate = self.gate()
+        gate = self.gate(auto_pilot=True)
         executor = ActionGateExecutor(gate)
-        paused = self.controller(
+        controller = self.controller(
             gate=gate,
             executor=executor,
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
-        ).run()
+        )
+        self.activate_auto(controller)
+        paused = controller.run()
         approval_id = paused.pending_approval_id
         self.assertTrue(approval_id)
 
         ledger = ApprovalLedger(gate.approval_channel.ledger.path)
         ledger.decide(approval_id, "approve", actor="operator", source="unittest")
 
-        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_gate = self.gate(ledger_root=paused.out_dir, auto_pilot=True)
         resumed_executor = ActionGateExecutor(resumed_gate)
         resumed_executor.rows = list(executor.rows)
         resumed = self.controller(
@@ -419,7 +485,7 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
             approval_id=approval_id,
         ).run()

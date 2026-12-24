@@ -96,6 +96,9 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/mandate.py`, `lib/scope_resolver.py`, `lib/risk_budget.py`, and
   `lib/destruction_policy.py` must not import the planner or reporting layers.
 - `lib/asset_graph.py` must not import tool adapters.
+- `lib/runtime_contracts.py` is pure validation/serialization vocabulary; it
+  must not import services, planners, or executors, or perform direct
+  filesystem, network, subprocess, or code-loading I/O.
 - `lib/dynamic_cost.py` may read graph snapshots but must not mutate them.
 - Reporting reads evidence and graph state; it must not execute actions.
 - New runtime dependencies require an ADR.

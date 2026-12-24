@@ -3,6 +3,29 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
+## Runtime contracts (C1)
+
+Shared immutable values live in `scripts/lib/runtime_contracts.py` (ADR-0013).
+They are validation-only vocabulary: they do not replace the gate, mandate,
+scope, budget, approvals, or evidence controls.
+
+| Contract | Required content | Normative rule |
+|---|---|---|
+| `ActorRef` | `actor_id`, `kind` (`operator`, `agent`, `service`, `system`) | Only explicit `kind="operator"` passes `require_operator()`; identifiers never grant authority. |
+| `ExecutionContext` | `request_id`, `mission_id`, `branch_id`, `actor`, optional `session_ref`, `mandate_id` | Carried explicitly per command; no ambient identity. `session_ref` avoids the reserved `session_id` secret-scanner key. |
+| `BranchLease` | `lease_id`, `mission_id`, `branch_id`, `holder`, `epoch`, `acquired_at`, `expires_at`, optional `released_at` | Half-open active window `[acquired_at, expires_at)`. `assert_active(...)` rejects released, future, expired, mismatched, or stale-epoch writers. One active writer lease per mission branch; observation never acquires a lease. |
+| `AgentSpec` | `agent_id`, `name`, `version`, `capabilities`, `module_ids`, `description` | Declarative metadata only; grants no scope, capability, or destructive authority. |
+| `ModuleManifest` | `module_id`, `version`, `commands`, `capabilities`, `dependencies`, `description` | No entrypoints, paths, or code; no self-dependency; capabilities still require registry and gate checks. |
+| `KnowledgeRef` | `ref_id`, `kind`, content `sha256`, `mission_id`, optional `source`, `label` | Pointer only, no content/path/secret; `assert_for_mission(mission_id)` rejects cross-mission references. |
+
+Envelopes carry exactly `contract`, `schema_version` (`1.0`), and declared
+fields. Missing/unknown/mistyped fields, invalid identifiers, naive
+timestamps, and secret-like values fail closed with `RuntimeContractError`
+(`runtime_contract_invalid`). Canonical JSON and `sha256:` digests are
+deterministic; the contract module performs no direct I/O. Durable lease state
+and atomic epoch changes are implemented by later command services under
+ADR-0011.
+
 ## Gate pipeline
 
 Input:
@@ -166,6 +189,7 @@ AttestationResult`
 | `integrity_error` | Stop execution; read-only/simulation |
 | `tool_unavailable` | Remove action; re-plan |
 | `compensation_failed` | Notify; keep state; no further destructive action |
+| `runtime_contract_invalid` | Reject value/operation before persistence or execution |
 
 ## Timeouts and resource limits
 

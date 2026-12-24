@@ -39,8 +39,8 @@ hard-deny override). Do not delete them blindly.
   `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
   `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
   `destruction_policy`, `destructive_window`, `baseline_calibration`,
-  `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`)
-  >= 90%.
+  `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`,
+  `runtime_contracts`) >= 90%.
 - Coverage is a floor, not a substitute for invariant tests.
 
 ## Required security tests

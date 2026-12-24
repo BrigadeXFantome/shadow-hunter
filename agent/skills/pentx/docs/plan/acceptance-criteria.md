@@ -1,6 +1,6 @@
 # Critères d'acceptation
 
-## État d'avancement (2026-12-23)
+## État d'avancement (2026-12-24)
 
 - Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
   `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
@@ -8,8 +8,9 @@
   (PR #26) et S2 (PR #27–#32) sont inclus dans la promotion S3. S4a a été
   clôturé via PR #47 (`1816fba`) ; S4b via PR #48 à #52 (`7f0b983`).
 - Sprint 5 : `in-progress` ; S5-1 est `done` et fusionné via PR #54 (`15c7347`) ;
-  S5-2 est `in-progress` sur `feat/s5-2-executive-report` (implémentation et
-  validation locales effectuées, revue/PR à faire) ; S5-3 à S5-5 sont `todo`.
+  S5-2 est `done` et fusionné via PR #55 (`f2bb154`) ; S5-3 est `in-progress`
+  sur `feat/s5-3-observatory` (implémentation et validation locales effectuées,
+  revue/PR à faire) ; S5-4 et S5-5 sont `todo`.
   Seule la porte S5 promeut le programme vers `main` avec le tag
   `pentx-autonomy-s5` ; S4a et S4b ne sont pas des portes `main`.
 
@@ -147,8 +148,9 @@ Critères complets dans
 
 ### S5
 
-**État : `in-progress` ; S5-1 fusionné via PR #54 (`15c7347`), S5-2 en revue sur
-`feat/s5-2-executive-report`, S5-3 à S5-5 `todo`.** Dépend de S3, S4a et S4b ;
+**État : `in-progress` ; S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55
+(`f2bb154`), S5-3 en revue sur `feat/s5-3-observatory`, S5-4 et S5-5 `todo`.**
+Dépend de S3, S4a et S4b ;
 seule prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
 Critères complets dans
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).

@@ -2,9 +2,10 @@
 
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
 **Statut :** `in-progress` — S5-1 `done` et fusionné dans
-`feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `in-progress` sur
-`feat/s5-2-executive-report` (implémentation et validation locales terminées,
-revue à faire) ; S5-3 à S5-5 `todo`. Dépend de S3, S4a et S4b. **Seule prochaine
+`feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `done` et fusionné dans
+`feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `in-progress` sur
+`feat/s5-3-observatory` (implémentation et validation locales terminées, revue à
+faire) ; S5-4 et S5-5 `todo`. Dépend de S3, S4a et S4b. **Seule prochaine
 porte de promotion programme → `main`**, avec le tag `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
@@ -41,10 +42,10 @@ et CI effectuées.
   absence de valeur inventée, unités non normalisées, invalidation de cache,
   absence d'appel réseau, pondération et fallback, roundtrip rationale).
 
-### S5-2 — Rapport exécutif — `in-progress`
+### S5-2 — Rapport exécutif — `done`
 
-Implémenté sur `feat/s5-2-executive-report` depuis `feat/s5-business-ux`
-(`15c7347`) ; validation locale effectuée, revue et PR à faire.
+Fusionné dans `feat/s5-business-ux` via PR #55 (`f2bb154`) ; validation locale
+et CI effectuées.
 
 - `report_gen.py` : `build_exec_summary()` et `build_exec_summary_html()`
   acceptent un contexte mission optionnel ; `run()` recharge
@@ -73,14 +74,32 @@ Implémenté sur `feat/s5-2-executive-report` depuis `feat/s5-business-ux`
   `mission_report.py` 89,4 %), `ruff`, `mypy` (58 fichiers), `bandit -lll`,
   `compileall`, benchmark planner et CLI skill-packs OK ; `git diff --check` OK.
 
-### S5-3 — Dashboard
+### S5-3 — Dashboard — `in-progress`
 
-- CLI et Web local : mission/branches, action courante, alternatives, coût,
-  budget, DetectionScore, confiance/conflits, approbations en attente, raison de
-  suspension.
-- Couleurs : bleu actif, jaune contextuel, rouge ephemeral/Tier 3 ; always
-  accompagnées de texte/icône.
-- Tests : état, couleurs accessibles, auth, pas de secret.
+Implémenté sur `feat/s5-3-observatory` depuis `feat/s5-business-ux`
+(`f2bb154`) ; validation locale effectuée, revue et PR à faire.
+
+- `lib/observation_service.py` : `ObservationService` et DTO déterministe en
+  lecture seule (mission, mode sans invention d'Auto-Pilot, branches, plan
+  courant/alternatives, coût/budget, DetectionScore, circuit breaker, graphe,
+  findings avec preuve rejouable, heuristiques Phase 4 `Suspected`, file unifiée
+  approbations/suspensions, rapports allowlistés, intégrité et issues) ; aucune
+  mutation de la mission, aucun secret, aucune requête réseau.
+- `observation_cli.py` et dispatch `pentx observe` : sortie texte lisible et
+  JSON identique au service, options `--mission-dir`, `--json`, `--serve`,
+  `--bind`, `--port`, `--rate-limit`, `--token-file` ; `--json` et `--serve`
+  mutuellement exclusifs.
+- `observation_server.py` et `observation_ui/` : console web locale loopback
+  authentifiée par jeton Bearer rotatif (`approval_api`), `sessionStorage`,
+  CSP/headers stricts, `Cache-Control: no-store`, rate limit, GET uniquement,
+  rapports allowlistés sans traversée de répertoire, aucune fuite de jeton.
+- Couleurs accessibles : bleu actif, jaune contextuel, rouge ephemeral/Tier 3,
+  toujours accompagnées de texte/icône.
+- Tests : `test_observation_service.py` (19), `test_observation_cli.py` (8),
+  `test_observation_server.py` (9) ; validation locale : 1097 tests OK,
+  couverture 89,1 % (`observation_service.py` 88,4 %), `ruff`/`mypy` (61
+  fichiers)/`bandit -lll`/`compileall`/`node --check`, benchmark planner et CLI
+  skill-packs OK.
 
 ### S5-4 — Modes et notifications
 

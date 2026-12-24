@@ -12,7 +12,7 @@
 ![Tools](https://img.shields.io/badge/Tools-30+-red.svg)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen.svg)
 
-**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes full penetration testing and generates detailed Proof-of-Concept for every finding.
+**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes penetration testing and produces evidence-backed reports. `Confirmed` findings require a replayable Proof-of-Concept (PoC) artifact; heuristic Phase 4 outputs and findings without valid replayable evidence remain `Suspected`.
 
 [![GitHub Stars](https://img.shields.io/github/stars/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)
 [![GitHub Forks](https://img.shields.io/github/forks/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)
@@ -43,9 +43,10 @@
 > modes, hash-bound operator transitions, durable notifications, and
 > gate/mission/observation/CLI integration) was merged into
 > `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
-> (documentation honesty and release) is `in-progress` (planning, no code
-> written). The only remaining promotion gate to `main` is S5 with tag
-> `pentx-autonomy-s5`; full UX/release work is not yet delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> (documentation honesty and release) is `in-progress` (implementation and
+> local validation complete; review pending). The only remaining promotion gate
+> to `main` is S5 with tag `pentx-autonomy-s5`; full UX/release work is not yet
+> delivered. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended
@@ -57,6 +58,15 @@
 > cost engine with goal selectors, alternatives, and a budget-safe degraded
 > fallback. The target doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
+
+> **Runtime model (2026-12-24):** Pentx runs a single agent on one mission
+> branch at a time (`branch_id` defaults to `main`). Branch suspension, risk
+> budgets, circuit breaking, and branch-local state are isolation and safety
+> controls, not parallel multi-agent or multi-branch orchestration.
+> `--swarm` and `--obscura` are unavailable and explicitly rejected with exit
+> code 2 (`--swarm is unavailable: the swarm orchestrator module is not
+> installed`; `--obscura is unavailable: the obscura wrapper is not
+> installed`). Use the default mission or legacy single-phase runs.
 
 ---
 
@@ -82,7 +92,7 @@
 │  ✅ 5-Phase Engine      │  Recon → Scan → Vuln → Exploit → Report  │
 │  ✅ 30+ Tools           │  nmap, nuclei, sqlmap, ffuf, owscan...  │
 │  ✅ Auto-Install        │  Missing tools via onex (370+ tools)     │
-│  ✅ PoC Generation      │  Every finding with proof-of-concept     │
+│  ✅ PoC Capture         │  Replayable artifacts; unverified labels │
 │  ✅ Multi-Format Reports│  HTML, Markdown, JSON, CSV, SARIF        │
 │  ✅ Non-Standard Ports  │  Full support for custom ports           │
 │  ✅ Cross-Validation    │  Two-source confirmation for accuracy    │
@@ -458,7 +468,7 @@ output/sessions/<session-id>/
 ├── phase1-recon/        # recon assets, live hosts, nuclei, findings
 ├── phase2-scan/         # nmap XML, ffuf, nikto, findings
 ├── phase3-vuln/         # SQLi, LFI/XSS/SSRF PoCs + findings
-├── phase4-exploit/      # PoC artifacts, banner verification
+├── phase4-exploit/      # Captured PoC artifacts, heuristic JSON, banner checks
 ├── report.html          # HTML report (exec + PoC cards)
 ├── report.md            # Full technical Markdown report
 ├── exec-summary.md      # Print-ready leadership summary (Markdown mirror)
@@ -466,11 +476,13 @@ output/sessions/<session-id>/
 ├── findings-merged.json # Machine-readable findings
 ├── findings.csv         # CSV for spreadsheets
 ├── findings.sarif       # SARIF for CI/CD
-└── poc-full/            # Per-finding PoC .txt artifacts
+└── poc-full/            # PoC .txt files only for captured request/response
 ```
 
-Legacy single-phase runs (`--phase`, `--legacy-pipeline`, `--swarm`) keep
-writing directly to `output/` and do not create a session manifest.
+Legacy single-phase runs (`--phase`, `--legacy-pipeline`) keep writing directly
+to `output/` and do not create a session manifest. `--swarm` and `--obscura`
+are rejected with exit code 2 and are not runnable: the swarm orchestrator
+module and obscura wrapper are not installed.
 
 ---
 

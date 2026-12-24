@@ -1,6 +1,6 @@
 ---
 name: pentx
-description: Advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) agent that uses advanced web-app and server pentest tools (nmap, nuclei, sqlmap, httpx, ffuf, nikto, amass) to perform recon, scanning, vuln assessment, exploitation with detailed PoC, and reporting. Generates detailed proof-of-concept for every finding. Only run against authorized targets.
+description: Advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) agent that uses advanced web-app and server pentest tools (nmap, nuclei, sqlmap, httpx, ffuf, nikto, amass) to perform recon, scanning, vuln assessment, exploitation with captured PoC evidence, and reporting. Produces evidence-backed reports: Confirmed findings require a replayable proof-of-concept artifact; heuristic Phase 4 outputs remain Suspected. Only run against authorized targets.
 compatibility: Requires python3 with requests+beautifulsoup4. Works best with nmap nuclei httpx sqlmap ffuf nikto amass subfinder installed.
 metadata:
   phases: "5"
@@ -30,20 +30,28 @@ metadata:
 > transitions, durable notifications, and gate/mission/observation/CLI
 > integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
 > after green CI; S5-5 (documentation honesty and release) is `in-progress`
-> (planning, no code written). The only remaining `main` promotion gate is S5
-> (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> (implementation and local validation complete; review pending). The only
+> remaining `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
 > legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
-> blanket authorization. S5-5 release work is in progress (planning, no code
-> written).
+> blanket authorization. S5-5 release work is in review; runtime behavior is
+> unchanged.
 > Where this file conflicts with `docs/adr/` or `docs/VISION.md`, the
 > ADRs/vision win. See `docs/README.md`.
+>
+> **Runtime model:** Pentx runs a single agent on one mission branch at a time
+> (`branch_id` defaults to `main`). Suspension, budgets, and circuit breaking
+> are branch-scoped safety controls, not parallel multi-agent or multi-branch
+> orchestration. `--swarm` and `--obscura` are unavailable and rejected with
+> exit code 2; only the default mission and legacy single-phase runs execute.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
-penetration testing** in order and produces a detailed report with
-**working Proof-of-Concept (PoC)** for every confirmed vulnerability.
+penetration testing** in order and produces a detailed report. A `Confirmed`
+finding requires a replayable Proof-of-Concept (PoC) artifact; heuristic
+Phase 4 outputs and findings without valid replayable evidence remain
+`Suspected`.
 
 ---
 
@@ -358,20 +366,28 @@ breakdown, useful for targeted reruns or debugging.
 **Command:** `python3 pentx.py <target> --phase 3`
 **Deliverable:** `output/phase3-vuln/{sqlmap/, findings.jsonl}`
 - SQLi (sqlmap, safe `--batch`), LFI/XSS/SSRF probes, security-headers, TLS check.
-- **Every confirmed vuln gets a PoC** (captured request/response).
+- **A confirmed finding requires a replayable PoC** (captured request/response); without one it remains `Suspected`.
 
-### Phase 4 — Exploitation & PoC Generation
+### Phase 4 — Exploitation & PoC Capture
 **Command:** `python3 pentx.py <target> --phase 4`
-**Deliverable:** `output/phase4-exploit/{findings.jsonl, poc/*.txt}`
-- Safe, reversible validation only.
+**Deliverable:** `output/phase4-exploit/{findings.jsonl, poc/*.txt, heuristic JSON}`
+- Authorized, bounded validation only; no destructive action bypasses the gate.
 - sqlmap `--dump` (one table) for confirmed SQLi; default-cred test; banner grab.
-- PoC artifact files generated per finding.
+- Captured PoC artifacts are written when a request/response is available, not
+  automatically for every finding.
+- Phase 4 heuristic JSON outputs (`post-exploit.json`, `lateral-movement.json`,
+  `data-exfil.json`, `persistence.json`, `token-theft.json`,
+  `credential-dumping.json`) are always labelled `Suspected` in the observation
+  service/dashboard and never counted as `Confirmed`.
 
 ### Phase 5 — Reporting
 **Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
 **Deliverable:** `output/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
-- Merges all findings, dedups, classifies Confirmed/Potential/Info.
-- Full technical report, print-ready executive summary, and detailed PoC for each finding.
+- Merges findings, deduplicates, and normalizes statuses: `Confirmed` requires a
+  valid replayable artifact; otherwise the finding is downgraded to `Suspected`.
+- Full technical report, print-ready executive summary, and PoC details only
+  where captured request/response evidence exists; heuristic outputs remain
+  `Suspected`.
 - CSV and SARIF 2.1.0 exports for spreadsheets and CI/CD.
 
 > See `references/methodology.md` for the detailed methodology, PoC template, and
@@ -381,8 +397,9 @@ breakdown, useful for targeted reruns or debugging.
 
 ## PoC Format (enforced)
 
-Every Confirmed finding MUST include a reproducible PoC. The report generator
-emits, for each finding:
+Every `Confirmed` finding MUST include a replayable, artifact-backed PoC.
+Findings without valid evidence are normalized to `Suspected`. For findings
+with captured request/response evidence, the report generator emits:
 
 1. **Description** + CWE + affected endpoint/parameter.
 2. **Evidence** — raw tool output.
@@ -393,7 +410,8 @@ emits, for each finding:
 5. **Remediation** — specific, actionable fix.
 6. **Impact** — what an attacker achieves.
 
-PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt`.
+PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt` only
+when captured request/response evidence is present.
 
 ---
 

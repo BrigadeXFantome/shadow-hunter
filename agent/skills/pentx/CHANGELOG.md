@@ -176,6 +176,15 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Changed
 
+- S5-5 documentation honesty and release readiness (documentation-only; no
+  runtime behavior change): README, SKILL, reporting design, status, and release
+  docs now state that `--swarm`/`--obscura` are unavailable and explicitly
+  rejected, that execution is single-agent/single-mission-branch (`branch_id`
+  defaults to `main`) rather than parallel orchestration, that Phase 4 heuristic
+  JSON outputs remain `Suspected`, and that any `Confirmed` finding without a
+  valid replayable artifact is normalized/downgraded to `Suspected`. The release
+  checklist now records reproducible verification commands, local Termux
+  evidence, known limitations, and the remaining CI/review/promotion steps.
 - Documentation now defines the normative target doctrine: Mandate + Risk Budget
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
@@ -286,5 +295,14 @@ All notable changes to the Pentx skill are documented here. The format follows
   S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
   notifications, and gate/mission/observation/CLI integration) via PR #57
   (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is
-  `in-progress` (planning, no code written). The only remaining promotion gate
-  to `main` is S5 with tag `pentx-autonomy-s5`.
+  `in-progress` (implementation and local validation complete; PR pending). The
+  only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+- S5 release notes (`pentx-autonomy-s5`, pending review/promotion): this release
+  delivers business-impact labels/ranges, the A4 executive summary, the
+  read-only `pentx observe` CLI/dashboard, canonical Co-Pilot/Auto-Pilot modes
+  with durable notifications, and documentation honesty/release readiness.
+  S5-5 itself has no runtime, CLI, or API migration. Known limitations: there is
+  one agent and one mission branch (`branch_id` defaults to `main`);
+  `--swarm`/`--obscura` are rejected; Phase 4 heuristic outputs remain
+  `Suspected`; local-only validation still requires CI Python 3.11–3.14,
+  CodeQL, security review/demo, promotion to `main`, and tag creation.

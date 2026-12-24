@@ -19,6 +19,14 @@ A `Confirmed` finding requires:
 
 Artifacts are content-addressed and stored with restricted permissions.
 
+On load, `findings_schema.migrate_finding()` normalizes findings: a `Confirmed`
+finding without a valid replayable artifact is downgraded to `Suspected`, so
+reports and the observation service never present it as confirmed. Phase 4
+heuristic JSON files (`post-exploit.json`, `lateral-movement.json`,
+`data-exfil.json`, `persistence.json`, `token-theft.json`, and
+`credential-dumping.json`) are surfaced by `ObservationService` as `Suspected`
+heuristic items and are never counted as confirmed findings.
+
 ## Statuses
 
 Finding statuses are `Suspected` and `Confirmed`; a `Confirmed` finding still

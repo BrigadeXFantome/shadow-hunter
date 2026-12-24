@@ -35,12 +35,12 @@ observe` (texte/JSON) et console web locale authentifiée par jeton, avec tests
 service/CLI/serveur. S5-4 (modes canoniques, parcours opérateur lié au hash,
 notifications durables et intégration gate/mission/observation/CLI) est `done`
 et fusionné dans `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ;
-S5-5 (honnêteté documentaire et release) est `in-progress` (planification,
-aucun code écrit).
+S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et
+validation locale terminées ; PR en attente).
 
-Prochaine étape : exécuter S5-5 (honnêteté documentaire et release) sur
-`feat/s5-business-ux`. La seule prochaine porte de promotion vers `main` est S5
-avec le tag `pentx-autonomy-s5`.
+Prochaine étape : revue de la PR S5-5 puis fusion dans `feat/s5-business-ux`.
+La seule prochaine porte de promotion vers `main` est S5 avec le tag
+`pentx-autonomy-s5`.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`), S4a-5 via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` fusionnée via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -243,7 +243,13 @@ avec le tag `pentx-autonomy-s5`.
   gate/mission/observation adaptés ; validation locale : 1111 tests OK,
   couverture 88,6 %, `ruff`/`mypy` (62 fichiers)/`bandit -lll`/`compileall`/
   `node --check`, `pip-audit`, benchmark planner/graphe et CLI skill-packs OK.
-- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; S5 est `in-progress` avec S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 (honnêteté documentaire et release) est `in-progress` (planification, aucun code écrit) ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
+- Limites runtime explicites (S5-5) : un seul agent et une seule branche de
+  mission (`branch_id` par défaut `main`) ; suspension, budget et circuit
+  breaker sont des contrôles de sûreté/isolation, pas une orchestration
+  multi-agent/multi-branche. `--swarm` et `--obscura` sont indisponibles et
+  rejetés explicitement (code 2). Les heuristiques Phase 4 restent `Suspected`
+  et tout `Confirmed` sans preuve rejouable valide est rétrogradé.
+- `main` : `d08bfbd`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`) et S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; S5 est `in-progress` avec S5-1 fusionné via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`) et S5-4 via PR #57 (`ba21b61`) dans `feat/s5-business-ux` ; S5-5 (honnêteté documentaire et release) est `in-progress` (implémentation et validation locale terminées ; PR en attente) ; la seule prochaine porte vers `main` est S5 (`pentx-autonomy-s5`).
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -282,9 +288,9 @@ avec le tag `pentx-autonomy-s5`.
 
 ## Prochaines actions
 
-1. Exécuter S5-5 (honnêteté documentaire et release) sur
+1. Faire la revue de la PR S5-5 puis la fusionner dans
    `feat/s5-business-ux`.
-2. Après S5, préparer la revue sécurité et la démo de la porte S5, puis la
+2. Après S5-5, préparer la revue sécurité et la démo de la porte S5, puis la
    promotion programme → `main` avec le tag `pentx-autonomy-s5` (seule prochaine
    porte). S4a et S4b ne sont pas des portes `main`.
 

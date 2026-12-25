@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import math
@@ -33,7 +34,8 @@ from target_profile import TargetProfile
 BENCHMARK_SCHEMA_VERSION = "1.0"
 DEFAULT_NODES = 10000
 DEFAULT_EDGES = 50000
-DEFAULT_SAMPLES = 5
+DEFAULT_SAMPLES = 20
+DEFAULT_WARMUPS = 2
 DEFAULT_SEED = 1492
 DEFAULT_TIMESTAMP = "2026-12-21T12:00:00Z"
 
@@ -233,6 +235,7 @@ class GraphBenchmarkReport:
     nodes: int
     edges: int
     samples: int
+    warmups: int
     seed: int
     environment: Dict[str, Any]
     thresholds: Dict[str, Any]
@@ -261,6 +264,7 @@ class GraphBenchmarkReport:
                 "reproducible": True,
             },
             "samples": int(self.samples),
+            "warmups": int(self.warmups),
             "environment": dict(self.environment),
             "thresholds": dict(self.thresholds),
             "metrics": {
@@ -278,7 +282,7 @@ class GraphBenchmarkReport:
             "",
             f"Synthetic reproducible fixture: **{self.nodes}** nodes / "
             f"**{self.edges}** edges (seed `{self.seed}`), "
-            f"{self.samples} samples.",
+            f"{self.samples} samples, {self.warmups} warm-ups.",
             "",
             "| Metric | p50 | p95 | max |",
             "|---|---:|---:|---:|",
@@ -326,7 +330,7 @@ class GraphBenchmarkRunner:
         node_count: int = DEFAULT_NODES,
         edge_count: int = DEFAULT_EDGES,
         samples: int = DEFAULT_SAMPLES,
-        warmups: int = 1,
+        warmups: int = DEFAULT_WARMUPS,
         seed: int = DEFAULT_SEED,
         budget: Optional[PerformanceBudget] = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -386,6 +390,8 @@ class GraphBenchmarkRunner:
         for _ in range(self.warmups):
             graph = AssetGraph.from_snapshot(snapshot)
             self._plan(planner, graph, findings, now=now, policy=policy)
+            del graph
+        gc.collect()
 
         cold_load: List[float] = []
         cold_plan: List[float] = []
@@ -394,8 +400,8 @@ class GraphBenchmarkRunner:
         warm_plan: List[float] = []
         warm_total: List[float] = []
         planner_decision: List[float] = []
-        graph: Optional[AssetGraph] = None
         for index in range(self.samples):
+            gc.collect()
             clear_graph_caches()
             started = self.clock()
             graph = AssetGraph.from_snapshot(snapshot)
@@ -405,6 +411,8 @@ class GraphBenchmarkRunner:
             cold_load.append((loaded - started) * 1000.0)
             cold_plan.append((planned - loaded) * 1000.0)
             cold_total.append((planned - started) * 1000.0)
+            del graph
+            gc.collect()
 
             warm_started = self.clock()
             warm_graph = AssetGraph.from_snapshot(snapshot)
@@ -443,7 +451,8 @@ class GraphBenchmarkRunner:
             planner_decision.append(
                 (self.clock() - decision_started) * 1000.0
             )
-            del graph, warm_graph, decision_state, decision_profile, confidence
+            del warm_graph, decision_state, decision_profile, confidence
+            gc.collect()
 
         gate_times = self._measure_gate()
         memory = self._measure_memory(snapshot)
@@ -470,6 +479,7 @@ class GraphBenchmarkRunner:
             nodes=self.node_count,
             edges=self.edge_count,
             samples=self.samples,
+            warmups=self.warmups,
             seed=self.seed,
             environment=environment,
             thresholds=thresholds,
@@ -575,7 +585,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--warmups",
         type=int,
-        default=1,
+        default=DEFAULT_WARMUPS,
         help="unmeasured warm-up iterations",
     )
     parser.add_argument(
@@ -613,6 +623,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--output",
         help="write the report to this path instead of stdout",
+    )
+    parser.add_argument(
+        "--json-output",
+        help="also write the machine-readable JSON report to this path",
     )
     parser.add_argument(
         "--no-enforce",
@@ -654,6 +668,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
     else:
         print(text)
+    if args.json_output:
+        try:
+            json_path = Path(args.json_output)
+            json_path.parent.mkdir(parents=True, exist_ok=True)
+            json_path.write_text(
+                json.dumps(report.to_dict(), indent=2, sort_keys=True).rstrip()
+                + "\n"
+            )
+        except OSError as exc:
+            print(
+                f"graph benchmark JSON output failed: {exc}", file=sys.stderr
+            )
+            return 2
     if report.failures and not args.no_enforce:
         print(
             "graph benchmark threshold failure:\n- "

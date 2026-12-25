@@ -124,6 +124,99 @@ def upsert_edge_event(
     )
 
 
+def full_node_row(**overrides):
+    row = {
+        "id": "host-1",
+        "type": "Host",
+        "version": 1,
+        "confidence": 0.0,
+        "source": "recon",
+        "labels": [],
+        "properties": {},
+        "created_at": TS,
+        "updated_at": TS,
+        "observed_at": "",
+        "trust": 1.0,
+        "provenance": [],
+        "signals": [],
+        "conflict_state": "none",
+        "evidence_ids": [],
+        "invalidated": False,
+        "invalidated_at": "",
+        "invalidated_by": "",
+        "invalidated_reason": "",
+        "superseded_by": "",
+    }
+    row.update(overrides)
+    return row
+
+
+def full_edge_row(**overrides):
+    row = {
+        "id": "e1",
+        "from": "host-1",
+        "to": "svc-1",
+        "type": "hosts",
+        "dimension": "structural",
+        "version": 1,
+        "confidence": 0.0,
+        "source": "snapshot",
+        "labels": [],
+        "properties": {},
+        "created_at": TS,
+        "updated_at": TS,
+        "observed_at": "",
+        "trust": 1.0,
+        "provenance": [],
+        "signals": [],
+        "conflict_state": "none",
+        "evidence_ids": [],
+        "invalidated": False,
+        "invalidated_at": "",
+        "invalidated_by": "",
+        "invalidated_reason": "",
+        "superseded_by": "",
+    }
+    row.update(overrides)
+    return row
+
+
+def partial_node_row(row):
+    return {
+        key: row[key]
+        for key in ("id", "type", "version", "source", "created_at", "updated_at")
+    }
+
+
+def partial_edge_row(row):
+    return {
+        key: row[key]
+        for key in ("id", "from", "to", "type", "created_at", "updated_at")
+    }
+
+
+def capture_exception(call):
+    try:
+        call()
+    except Exception as exc:
+        return exc
+    raise AssertionError("expected an exception")
+
+
+def snapshot_with(nodes, edges):
+    header_graph = AssetGraph(mission_id=MISSION)
+    upsert_node_event(header_graph, "header-node", "Host")
+    return {
+        "schema_version": GRAPH_SCHEMA_VERSION,
+        "mission_id": MISSION,
+        "graph_version": 1,
+        "last_event_hash": header_graph.last_event_hash,
+        "policy_version": "",
+        "nodes": deepcopy(nodes),
+        "edges": deepcopy(edges),
+    }
+
+
 class AssetGraphModelTest(unittest.TestCase):
     def setUp(self):
         self.graph = AssetGraph(mission_id=MISSION)
@@ -908,6 +1001,364 @@ class AssetGraphModelTest(unittest.TestCase):
                 created_at=TS,
                 updated_at=TS,
             )
+
+    def _assert_same_failure(self, reference_call, parsed_call):
+        expected = capture_exception(reference_call)
+        actual = capture_exception(parsed_call)
+        self.assertIs(type(actual), type(expected))
+        self.assertEqual(str(actual), str(expected))
+
+    def test_snapshot_fast_paths_match_direct_model_validation(self):
+        spaced_node = full_node_row(id="host rich", source="recon source")
+        rich_node = full_node_row(
+            id="host-rich",
+            version=2,
+            confidence=0.75,
+            labels=["prod", "edge"],
+            properties={"address": "10.0.0.5", "ports": [443, 8443]},
+            updated_at=TS_LATER,
+            observed_at=TS_CUSTOM,
+            trust=0.8,
+            provenance=[{"artifact": "art-1"}],
+            signals=[{"kind": "replay", "value": 2}],
+            conflict_state="resolved",
+            evidence_ids=["ev-0"],
+        )
+        invalidated_node = full_node_row(
+            id="host-old",
+            version=2,
+            confidence=0.4,
+            labels=["legacy"],
+            invalidated=True,
+            invalidated_at=TS_CUSTOM,
+            invalidated_by="analyst",
+            invalidated_reason="gone",
+            superseded_by="host-rich",
+        )
+        for row in (full_node_row(), spaced_node, rich_node, invalidated_node):
+            with self.subTest(kind="node", row=row):
+                parsed = AssetGraph._node_from_snapshot(deepcopy(row))
+                reference = GraphNode(**deepcopy(row))
+                self.assertEqual(parsed.to_dict(), reference.to_dict())
+
+        default_node = GraphNode(
+            id="host-1",
+            type="Host",
+            version=1,
+            confidence=0.0,
+            source="recon",
+            created_at=TS,
+            updated_at=TS,
+        )
+        full_default_node = default_node.to_dict()
+        for row in (full_default_node, partial_node_row(full_default_node)):
+            with self.subTest(kind="default-node", row=row):
+                parsed = AssetGraph._node_from_snapshot(deepcopy(row))
+                self.assertEqual(parsed.to_dict(), default_node.to_dict())
+
+        spaced_edge = full_edge_row(
+            id="e rich",
+            **{"from": "host rich", "to": "svc 1"},
+            source="recon source",
+        )
+        rich_edge = full_edge_row(
+            id="e-rich",
+            version=2,
+            confidence=0.65,
+            source="recon",
+            labels=["prod"],
+            properties={"port": 443},
+            updated_at=TS_LATER,
+            observed_at=TS_CUSTOM,
+            trust=0.9,
+            provenance=[{"artifact": "art-1"}],
+            signals=[{"kind": "replay", "value": 2}],
+            conflict_state="resolved",
+            evidence_ids=["ev-0"],
+        )
+        invalidated_edge = full_edge_row(
+            id="e-old",
+            version=2,
+            confidence=0.3,
+            source="recon",
+            invalidated=True,
+            invalidated_at=TS_CUSTOM,
+            invalidated_by="analyst",
+            invalidated_reason="gone",
+            superseded_by="e-rich",
+        )
+
+        def edge_reference(row):
+            kwargs = deepcopy(row)
+            kwargs["from_id"] = kwargs.pop("from")
+            kwargs["to_id"] = kwargs.pop("to")
+            return GraphEdge(**kwargs)
+
+        for row in (
+            full_edge_row(),
+            spaced_edge,
+            rich_edge,
+            invalidated_edge,
+        ):
+            with self.subTest(kind="edge", row=row):
+                parsed = AssetGraph._edge_from_snapshot(deepcopy(row))
+                reference = edge_reference(row)
+                self.assertEqual(parsed.to_dict(), reference.to_dict())
+
+        default_edge = GraphEdge(
+            id="e1",
+            from_id="host-1",
+            to_id="svc-1",
+            type="hosts",
+            source="snapshot",
+            created_at=TS,
+            updated_at=TS,
+        )
+        full_default_edge = default_edge.to_dict()
+        for row in (full_default_edge, partial_edge_row(full_default_edge)):
+            with self.subTest(kind="default-edge", row=row):
+                parsed = AssetGraph._edge_from_snapshot(deepcopy(row))
+                self.assertEqual(parsed.to_dict(), default_edge.to_dict())
+
+        full_snapshot = snapshot_with(
+            [
+                full_node_row(),
+                full_node_row(id="svc-1", type="Service"),
+            ],
+            [full_edge_row()],
+        )
+        partial_snapshot = snapshot_with(
+            [
+                partial_node_row(full_node_row()),
+                partial_node_row(full_node_row(id="svc-1", type="Service")),
+            ],
+            [partial_edge_row(full_edge_row())],
+        )
+        restored_full = AssetGraph.from_snapshot(full_snapshot)
+        restored_partial = AssetGraph.from_snapshot(partial_snapshot)
+        self.assertEqual(restored_full.to_dict(), restored_partial.to_dict())
+        self.assertEqual(
+            restored_full.get_node("host-1").to_dict(), full_node_row()
+        )
+        self.assertEqual(restored_full.get_edge("e1").to_dict(), full_edge_row())
+
+    def test_snapshot_invalid_rows_match_direct_model_validation(self):
+        node_overrides = [
+            {"id": ""},
+            {"id": " bad id"},
+            {"id": "x" * 300},
+            {"id": 7},
+            {"type": "Unknown"},
+            {"type": None},
+            {"version": 0},
+            {"version": True},
+            {"version": "1"},
+            {"confidence": -0.1},
+            {"confidence": 1.1},
+            {"confidence": float("inf")},
+            {"confidence": True},
+            {"confidence": "0.5"},
+            {"source": ""},
+            {"source": " bad source"},
+            {"created_at": "not-a-timestamp"},
+            {"updated_at": "2026-12-20T12:00:00Z"},
+            {"observed_at": "not-a-timestamp"},
+            {"trust": -0.1},
+            {"trust": True},
+            {"labels": ["bad\nlabel"]},
+            {"labels": "prod"},
+            {"properties": {"bad": {1, 2}}},
+            {"conflict_state": "unknown"},
+            {"evidence_ids": [" bad id"]},
+            {"invalidated": "yes"},
+            {"invalidated": True},
+            {"invalidated_at": "2026-12-20T12:00:00Z"},
+            {"invalidated_by": 7},
+            {"invalidated_by": " bad actor"},
+            {"invalidated_reason": "bad\nreason"},
+            {"superseded_by": " bad id"},
+        ]
+        node_reference = {
+            "id": "host-1",
+            "type": "Host",
+            "version": 1,
+            "confidence": 0.0,
+            "source": "recon",
+            "created_at": TS,
+            "updated_at": TS,
+        }
+        for overrides in node_overrides:
+            full_row = full_node_row()
+            full_row.update(overrides)
+            partial_row = partial_node_row(full_node_row())
+            partial_row.update(overrides)
+            direct_full = dict(node_reference)
+            direct_full.update(overrides)
+            direct_partial = dict(node_reference)
+            direct_partial.update(overrides)
+            with self.subTest(kind="node", overrides=overrides):
+                self._assert_same_failure(
+                    lambda: GraphNode(**deepcopy(direct_full)),
+                    lambda: AssetGraph._node_from_snapshot(deepcopy(full_row)),
+                )
+                self._assert_same_failure(
+                    lambda: GraphNode(**deepcopy(direct_partial)),
+                    lambda: AssetGraph._node_from_snapshot(deepcopy(partial_row)),
+                )
+
+        edge_overrides = [
+            {"id": ""},
+            {"id": " bad id"},
+            {"from": ""},
+            {"from": " bad id"},
+            {"to": ""},
+            {"to": " bad id"},
+            {"type": "Unknown"},
+            {"dimension": "behavioral"},
+            {"dimension": "unknown"},
+            {"version": 0},
+            {"version": True},
+            {"confidence": -0.1},
+            {"confidence": float("nan")},
+            {"source": ""},
+            {"source": " bad source"},
+            {"created_at": "not-a-timestamp"},
+            {"updated_at": "2026-12-20T12:00:00Z"},
+            {"observed_at": "not-a-timestamp"},
+            {"trust": 2.0},
+            {"labels": ["bad\nlabel"]},
+            {"properties": {"bad": {1, 2}}},
+            {"conflict_state": "unknown"},
+            {"evidence_ids": [" bad id"]},
+            {"invalidated": "yes"},
+            {"invalidated": True},
+            {"invalidated_at": "2026-12-20T12:00:00Z"},
+            {"invalidated_by": 7},
+            {"invalidated_by": " bad actor"},
+            {"invalidated_reason": "bad\nreason"},
+            {"superseded_by": " bad id"},
+        ]
+        edge_reference = {
+            "id": "e1",
+            "from_id": "host-1",
+            "to_id": "svc-1",
+            "type": "hosts",
+            "source": "snapshot",
+            "created_at": TS,
+            "updated_at": TS,
+        }
+
+        def direct_edge_kwargs(overrides):
+            kwargs = deepcopy(edge_reference)
+            for key, value in overrides.items():
+                mapped = {"from": "from_id", "to": "to_id"}.get(key, key)
+                kwargs[mapped] = deepcopy(value)
+            return kwargs
+
+        for overrides in edge_overrides:
+            full_row = full_edge_row()
+            full_row.update(overrides)
+            partial_row = partial_edge_row(full_edge_row())
+            partial_row.update(overrides)
+            with self.subTest(kind="edge", overrides=overrides):
+                self._assert_same_failure(
+                    lambda: GraphEdge(**direct_edge_kwargs(overrides)),
+                    lambda: AssetGraph._edge_from_snapshot(deepcopy(full_row)),
+                )
+                self._assert_same_failure(
+                    lambda: GraphEdge(**direct_edge_kwargs(overrides)),
+                    lambda: AssetGraph._edge_from_snapshot(deepcopy(partial_row)),
+                )
+
+    def test_snapshot_secret_scan_matches_complete_and_partial_rows(self):
+        secret = "AKIAIOSFODNN7EXAMPLE"
+        node_variants = [
+            ("id", secret),
+            ("source", secret),
+            ("invalidated_by", secret),
+            ("invalidated_reason", secret),
+            ("superseded_by", secret),
+            ("labels", [secret]),
+            ("evidence_ids", [secret]),
+            ("properties", {"note": secret}),
+            ("provenance", [{"artifact": secret}]),
+            ("signals", [{"kind": secret}]),
+            ("properties", {"token": "abc"}),
+        ]
+        for field, value in node_variants:
+            node_full = full_node_row(**{field: value})
+            nodes_full = [
+                node_full,
+                full_node_row(id="svc-1", type="Service"),
+            ]
+            nodes_partial = [
+                partial_node_row(full_node_row()),
+                partial_node_row(full_node_row(id="svc-1", type="Service")),
+            ]
+            nodes_partial[0][field] = deepcopy(value)
+            for label, snapshot in (
+                (
+                    "full",
+                    snapshot_with(nodes_full, [full_edge_row()]),
+                ),
+                (
+                    "partial",
+                    snapshot_with(
+                        nodes_partial,
+                        [partial_edge_row(full_edge_row())],
+                    ),
+                ),
+            ):
+                with self.subTest(kind="node", field=field, value=value, label=label):
+                    error = capture_exception(
+                        lambda snapshot=snapshot: AssetGraph.from_snapshot(snapshot)
+                    )
+                    self.assertIsInstance(error, GraphSecretError)
+                    self.assertNotIn(secret, str(error))
+
+        edge_variants = [
+            ("id", secret),
+            ("from", secret),
+            ("to", secret),
+            ("source", secret),
+            ("invalidated_by", secret),
+            ("invalidated_reason", secret),
+            ("superseded_by", secret),
+            ("labels", [secret]),
+            ("evidence_ids", [secret]),
+            ("properties", {"note": secret}),
+            ("provenance", [{"artifact": secret}]),
+            ("signals", [{"kind": secret}]),
+            ("properties", {"token": "abc"}),
+        ]
+        for field, value in edge_variants:
+            edge_full = full_edge_row(**{field: value})
+            nodes_full = [
+                full_node_row(),
+                full_node_row(id="svc-1", type="Service"),
+            ]
+            nodes_partial = [
+                partial_node_row(full_node_row()),
+                partial_node_row(full_node_row(id="svc-1", type="Service")),
+            ]
+            edge_partial = partial_edge_row(full_edge_row())
+            edge_partial[field] = deepcopy(value)
+            for label, snapshot in (
+                (
+                    "full",
+                    snapshot_with(nodes_full, [edge_full]),
+                ),
+                (
+                    "partial",
+                    snapshot_with(nodes_partial, [edge_partial]),
+                ),
+            ):
+                with self.subTest(kind="edge", field=field, value=value, label=label):
+                    error = capture_exception(
+                        lambda snapshot=snapshot: AssetGraph.from_snapshot(snapshot)
+                    )
+                    self.assertIsInstance(error, GraphSecretError)
+                    self.assertNotIn(secret, str(error))
 
     def test_snapshot_roundtrip_and_validation(self):
         upsert_node_event(

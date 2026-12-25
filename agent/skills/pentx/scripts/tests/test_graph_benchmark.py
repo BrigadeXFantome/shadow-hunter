@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import io
 import json
 import sys
@@ -13,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from benchmark_graph import (
+    DEFAULT_SAMPLES,
+    DEFAULT_WARMUPS,
     GraphBenchmarkRunner,
     main,
     summarize_samples,
@@ -62,6 +65,7 @@ class GraphBenchmarkTests(unittest.TestCase):
         self.assertEqual(payload["fixture"]["edges"], 400)
         self.assertEqual(payload["fixture"]["seed"], 11)
         self.assertEqual(payload["samples"], 2)
+        self.assertEqual(payload["warmups"], 0)
         self.assertFalse(payload["environment"]["network"])
         for metric in (
             "cold_load_ms",
@@ -87,8 +91,16 @@ class GraphBenchmarkTests(unittest.TestCase):
         markdown = report.markdown()
         self.assertIn("# Graph Benchmark", markdown)
         self.assertIn("`cold_load_plan_ms`", markdown)
+        self.assertIn("2 samples, 0 warm-ups.", markdown)
         self.assertIn("Status: **pass**", markdown)
         self.assertNotIn("Failures:", markdown)
+
+    def test_default_iteration_policy(self):
+        self.assertEqual(DEFAULT_SAMPLES, 20)
+        self.assertEqual(DEFAULT_WARMUPS, 2)
+        parameters = inspect.signature(GraphBenchmarkRunner).parameters
+        self.assertEqual(parameters["samples"].default, 20)
+        self.assertEqual(parameters["warmups"].default, 2)
 
     def test_threshold_failure_marks_report_degraded(self):
         report = self.runner(
@@ -209,6 +221,40 @@ class GraphBenchmarkTests(unittest.TestCase):
             self.assertEqual(stderr.getvalue(), "")
             payload = json.loads(stdout.getvalue())
             self.assertEqual(payload["status"], "fail")
+
+    def test_cli_json_output_writes_json_and_prints_markdown(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            output = Path(tempdir) / "nested" / "bench.json"
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main(
+                    [
+                        "--nodes",
+                        "120",
+                        "--edges",
+                        "400",
+                        "--samples",
+                        "1",
+                        "--warmups",
+                        "0",
+                        "--budget-ms",
+                        "60000",
+                        "--planner-budget-ms",
+                        "5000",
+                        "--gate-budget-ms",
+                        "5000",
+                        "--json-output",
+                        str(output),
+                    ]
+                )
+            self.assertEqual(code, 0)
+            self.assertIn("# Graph Benchmark", stdout.getvalue())
+            self.assertIn("Status: **pass**", stdout.getvalue())
+            payload = json.loads(output.read_text())
+            self.assertEqual(payload["status"], "pass")
+            self.assertEqual(payload["samples"], 1)
+            self.assertEqual(payload["warmups"], 0)
+            self.assertEqual(payload["fixture"]["nodes"], 120)
 
     def test_cli_reports_invalid_input(self):
         stderr = io.StringIO()

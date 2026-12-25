@@ -46,11 +46,29 @@ jobs:
       - name: Verify benchmark JSON output
         run: python benchmark_planner.py --json --output /tmp/pentx-benchmark.json
       - name: Run graph benchmark
-        run: python benchmark_graph.py
-      - name: Verify graph benchmark JSON output
         run: |
-          python benchmark_graph.py --json --output /tmp/pentx-graph-benchmark.json
-          python -c "import json; data = json.load(open('/tmp/pentx-graph-benchmark.json')); assert data['status'] == 'pass'; assert data['fixture']['nodes'] == 10000 and data['fixture']['edges'] == 50000; assert data['metrics']['cold_load_plan_ms']['p95_ms'] <= data['thresholds']['graph_load_plan_ms']; assert data['memory']['peak_mb'] <= data['thresholds']['max_memory_mb']"
+          python benchmark_graph.py --json-output /tmp/pentx-graph-benchmark.json
+          python - <<'PY'
+          import json
+
+          with open("/tmp/pentx-graph-benchmark.json", encoding="utf-8") as handle:
+              data = json.load(handle)
+          assert data["status"] == "pass"
+          assert data["fixture"]["nodes"] == 10000 and data["fixture"]["edges"] == 50000
+          assert data["samples"] == 20 and data["warmups"] == 2
+          assert data["metrics"]["cold_load_plan_ms"]["p95_ms"] <= data["thresholds"]["graph_load_plan_ms"]
+          assert data["memory"]["peak_mb"] <= data["thresholds"]["max_memory_mb"]
+          print(
+              "Graph benchmark JSON check: "
+              f"status={data['status']} "
+              f"samples={data['samples']} warmups={data['warmups']} "
+              f"p95_cold_load_plan_ms={data['metrics']['cold_load_plan_ms']['p95_ms']} "
+              f"budget_ms={data['thresholds']['graph_load_plan_ms']} "
+              f"p95_planner_decision_ms={data['metrics']['planner_decision_ms']['p95_ms']} "
+              f"p95_gate_decision_ms={data['metrics']['gate_decision_ms']['p95_ms']} "
+              f"peak_mb={data['memory']['peak_mb']}"
+          )
+          PY
       - name: Verify skill-pack CLI
         run: python pentx.py --list-skill-packs
 

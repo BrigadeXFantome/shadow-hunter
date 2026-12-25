@@ -4,12 +4,34 @@
 from __future__ import annotations
 
 import math
+import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
+import confidence
 from action_registry import ActionRegistry, ActionSpec
+from business_impact import (
+    BusinessImpactError,
+    BusinessImpactWeighting,
+    ImpactCriterion,
+    ImpactWeightingTrace,
+    coerce_business_impact_weighting,
+)
+from decision_rationale import (
+    FALLBACK_REASON_PRIORITY,
+    DecisionRationale,
+    RejectedAlternative,
+)
 from destruction_policy import DestructionPolicyError
+from dynamic_cost import CostInputs, CostUnavailableError
 from execution_policy import authorization_tier_for_action, coerce_destruction_policy
+from path_search import (
+    PathCostEvaluationError,
+    PathSearchError,
+    PathSearchResult,
+    search_path,
+)
 from risk_budget import estimate_action_budget
 from skill_router import SkillRouter
 from technique_card import TechniqueCard, catalog_for_registry
@@ -171,6 +193,197 @@ class PlanAlternative:
 
 
 @dataclass(frozen=True)
+class _CostCacheEntry:
+    key: Tuple[Any, ...]
+    cost: float
+    expires_at: float
+    policy_version: str
+    graph_version: str
+    scope_fingerprint: str
+
+
+class PlannerCostCache:
+    """Bounded cost cache keyed by policy, scope, and graph version."""
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = 60.0,
+        max_entries: int = 256,
+        clock: Optional[Callable[[], float]] = None,
+    ):
+        self.ttl_seconds = min(max(0.001, float(ttl_seconds)), 3600.0)
+        self.max_entries = min(max(1, int(max_entries)), 4096)
+        self.clock = clock or time.monotonic
+        self._entries: "OrderedDict[Tuple[Any, ...], _CostCacheEntry]" = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+        self.expirations = 0
+        self.invalidations = 0
+        self.corruptions = 0
+        self.last_invalidation_reason = ""
+
+    @property
+    def size(self) -> int:
+        try:
+            return len(self._entries)
+        except Exception:
+            return 0
+
+    def __len__(self) -> int:
+        return self.size
+
+    @staticmethod
+    def make_key(
+        action_id: Any,
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        detection: Any = 0.0,
+        tier: Any = 0,
+        requests: Any = 1,
+        concurrency: Any = 1,
+        destructive: Any = 0.0,
+    ) -> Tuple[Any, ...]:
+        return (
+            str(action_id),
+            str(policy_version),
+            str(graph_version),
+            str(scope_fingerprint),
+            round(float(detection), 6),
+            int(tier),
+            int(requests),
+            int(concurrency),
+            round(float(destructive), 6),
+        )
+
+    def _prune(self, now: float) -> None:
+        expired = []
+        for key, entry in list(self._entries.items()):
+            if not isinstance(entry, _CostCacheEntry) or not isinstance(
+                entry.expires_at, (int, float)
+            ):
+                expired.append(key)
+                self.corruptions += 1
+            elif now >= float(entry.expires_at):
+                expired.append(key)
+                self.expirations += 1
+        for key in expired:
+            self._entries.pop(key, None)
+
+    def get(
+        self,
+        key: Tuple[Any, ...],
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        now: Optional[float] = None,
+    ) -> Optional[float]:
+        try:
+            observed = float(self.clock() if now is None else now)
+            self._prune(observed)
+            entry = self._entries.get(key)
+            if entry is None:
+                self.misses += 1
+                return None
+            if (
+                not isinstance(entry, _CostCacheEntry)
+                or entry.key != key
+                or not isinstance(entry.cost, (int, float))
+                or not math.isfinite(float(entry.cost))
+                or entry.policy_version != str(policy_version)
+                or entry.graph_version != str(graph_version)
+                or entry.scope_fingerprint != str(scope_fingerprint)
+            ):
+                self.corruptions += 1
+                self._entries.pop(key, None)
+                self.misses += 1
+                return None
+            if observed >= float(entry.expires_at):
+                self.expirations += 1
+                self._entries.pop(key, None)
+                self.misses += 1
+                return None
+            self._entries.move_to_end(key)
+            self.hits += 1
+            return float(entry.cost)
+        except Exception:
+            self.corruptions += 1
+            self.misses += 1
+            try:
+                self._entries.pop(key, None)
+            except Exception:
+                pass
+            return None
+
+    def put(
+        self,
+        key: Tuple[Any, ...],
+        cost: float,
+        *,
+        policy_version: Any = "",
+        graph_version: Any = "",
+        scope_fingerprint: Any = "",
+        now: Optional[float] = None,
+        ttl_seconds: Optional[float] = None,
+    ) -> bool:
+        try:
+            if not math.isfinite(float(cost)) or float(cost) < 0.0:
+                return False
+            observed = float(self.clock() if now is None else now)
+            ttl = self.ttl_seconds if ttl_seconds is None else float(ttl_seconds)
+            ttl = min(max(0.001, ttl), self.ttl_seconds)
+            self._prune(observed)
+            if key not in self._entries and len(self._entries) >= self.max_entries:
+                while len(self._entries) >= self.max_entries:
+                    self._entries.popitem(last=False)
+                    self.evictions += 1
+            self._entries[key] = _CostCacheEntry(
+                key=tuple(key),
+                cost=float(cost),
+                expires_at=observed + ttl,
+                policy_version=str(policy_version),
+                graph_version=str(graph_version),
+                scope_fingerprint=str(scope_fingerprint),
+            )
+            self._entries.move_to_end(key)
+            return True
+        except Exception:
+            self.corruptions += 1
+            return False
+
+    def invalidate(self, reason: str = "") -> None:
+        try:
+            self._entries.clear()
+        except Exception:
+            self._entries = OrderedDict()
+        self.invalidations += 1
+        self.last_invalidation_reason = str(reason or "")
+
+    def clear(self) -> None:
+        self.invalidate("clear")
+
+    def stats(self) -> Dict[str, Any]:
+        total = self.hits + self.misses
+        return {
+            "size": self.size,
+            "max_entries": self.max_entries,
+            "ttl_seconds": self.ttl_seconds,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": (float(self.hits) / total) if total else 0.0,
+            "evictions": self.evictions,
+            "expirations": self.expirations,
+            "invalidations": self.invalidations,
+            "corruptions": self.corruptions,
+            "last_invalidation_reason": self.last_invalidation_reason,
+        }
+
+
+@dataclass(frozen=True)
 class Plan:
     action: ActionSpec
     target: str
@@ -182,12 +395,21 @@ class Plan:
     alternatives: Tuple[PlanAlternative, ...]
     rationale: str
     degraded: bool = False
+    fallback_reason: str = ""
+    graph_degraded: bool = False
     policy_version: str = PLANNER_POLICY_VERSION
     detection_score: float = 0.0
+    disambiguation: bool = False
+    disambiguation_reason: str = ""
+    decision_rationale: Optional[DecisionRationale] = None
 
     @property
     def action_id(self) -> str:
         return self.action.action_id
+
+    @property
+    def disambiguation_needed(self) -> bool:
+        return bool(self.disambiguation)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -207,8 +429,18 @@ class Plan:
             "alternatives": [alternative.to_dict() for alternative in self.alternatives],
             "rationale": str(self.rationale),
             "degraded": bool(self.degraded),
+            "fallback_reason": str(self.fallback_reason),
+            "graph_degraded": bool(self.graph_degraded),
             "policy_version": str(self.policy_version),
             "detection_score": round(float(self.detection_score), 4),
+            "disambiguation": bool(self.disambiguation),
+            "disambiguation_needed": bool(self.disambiguation),
+            "disambiguation_reason": str(self.disambiguation_reason),
+            "decision_rationale": (
+                None
+                if self.decision_rationale is None
+                else self.decision_rationale.to_dict()
+            ),
         }
 
 
@@ -240,9 +472,11 @@ class Planner:
         cards: Optional[Iterable[TechniqueCard]] = None,
         router: Optional[SkillRouter] = None,
         destruction_policy: Any = None,
+        cost_cache: Optional[Any] = None,
     ):
         self.registry = registry or ActionRegistry()
         self.destruction_policy = coerce_destruction_policy(destruction_policy)
+        self.cost_cache = cost_cache if cost_cache is not None else PlannerCostCache()
         if router is not None:
             self.router = router
             self.cards = tuple(router.cards)
@@ -322,6 +556,16 @@ class Planner:
         budget: Any = None,
         detection_score: Any = None,
         policy: Any = None,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
+        graph_version: Any = None,
+        scope_fingerprint: Any = None,
+        degraded_mode: bool = False,
+        graph_degraded: bool = False,
+        performance_budget: Any = None,
+        business_impact: Any = None,
     ) -> Optional[ActionSpec]:
         current = self.plan(
             state,
@@ -331,6 +575,16 @@ class Planner:
             budget=budget,
             detection_score=detection_score,
             policy=policy,
+            graph_confidence=graph_confidence,
+            graph=graph,
+            now=now,
+            confidence_policy=confidence_policy,
+            graph_version=graph_version,
+            scope_fingerprint=scope_fingerprint,
+            degraded_mode=degraded_mode,
+            graph_degraded=graph_degraded,
+            performance_budget=performance_budget,
+            business_impact=business_impact,
         )
         return current.action if current is not None else None
 
@@ -355,11 +609,7 @@ class Planner:
             except ValueError:
                 return 1.0, True
         name = cls._risk_action(action)
-        if name in _CONFIDENCE_BY_RISK_ACTION:
-            return float(_CONFIDENCE_BY_RISK_ACTION[name]), False
-        if name.startswith("EXPLOIT_"):
-            return 0.80, False
-        return 0.30, False
+        return float(confidence.min_confidence_for_action(name)), False
 
     @classmethod
     def _expected_value_for_action(
@@ -403,24 +653,85 @@ class Planner:
             or name in _EVIDENCE_RISK_ACTIONS
         )
 
+    @staticmethod
+    def _graph_confidence_lookup(
+        graph_confidence: Any,
+        finding: Mapping[str, Any],
+    ) -> Tuple[bool, Any]:
+        if not isinstance(graph_confidence, Mapping):
+            return False, None
+        for key_name in ("key", "finding_key", "node_id", "id"):
+            raw_key = finding.get(key_name)
+            if raw_key in (None, ""):
+                continue
+            key = str(raw_key)
+            if key in graph_confidence:
+                return True, graph_confidence.get(key)
+        return False, None
+
     @classmethod
-    def _actual_confidence(cls, action: ActionSpec, findings: Iterable[Any]) -> float:
+    def _confidence_entry_value(
+        cls,
+        entry: Any,
+        fallback: float,
+    ) -> float:
+        if isinstance(entry, Mapping):
+            if "confidence" not in entry:
+                return 0.0
+            raw = entry.get("confidence")
+        elif hasattr(entry, "confidence") and not callable(
+            getattr(entry, "confidence")
+        ):
+            raw = getattr(entry, "confidence")
+        else:
+            raw = entry
+        try:
+            return _number(raw, "graph confidence", 0.0, 1.0)
+        except ValueError:
+            return 0.0 if entry is not None else fallback
+
+    @classmethod
+    def _actual_confidence(
+        cls,
+        action: ActionSpec,
+        findings: Iterable[Any],
+        *,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
+    ) -> float:
         if not cls._requires_evidence(action):
             return 1.0
+        findings_list = list(findings or [])
+        mapping: Any = graph_confidence
+        if mapping is not None and not isinstance(mapping, Mapping):
+            if hasattr(mapping, "nodes") and hasattr(mapping, "edges"):
+                graph = mapping
+                mapping = None
+        if mapping is None and graph is not None:
+            mapping = confidence.confidence_map_from_graph(
+                graph, findings_list, now=now, policy=confidence_policy
+            )
         best = 0.0
-        for finding in findings or []:
+        for finding in findings_list:
             if not isinstance(finding, Mapping):
                 continue
             if str(finding.get("status", "")) != "Confirmed":
                 continue
             raw = finding.get("confidence")
             if raw is None:
-                value = 1.0
+                raw_value = 1.0
             else:
                 try:
-                    value = _number(raw, "finding confidence", 0.0, 1.0)
+                    raw_value = _number(raw, "finding confidence", 0.0, 1.0)
                 except ValueError:
-                    value = 0.0
+                    raw_value = 0.0
+            has_graph, entry = cls._graph_confidence_lookup(mapping, finding)
+            if has_graph:
+                value = cls._confidence_entry_value(entry, raw_value)
+            else:
+                value = raw_value
             if value > best:
                 best = value
         return best
@@ -688,6 +999,170 @@ class Planner:
             and self._applicable(action, state, findings_list)
         ]
 
+    def invalidate_cost_cache(self, reason: str = "") -> None:
+        invalidate = getattr(self.cost_cache, "invalidate", None)
+        if callable(invalidate):
+            invalidate(reason)
+
+    def cost_cache_stats(self) -> Dict[str, Any]:
+        stats = getattr(self.cost_cache, "stats", None)
+        if not callable(stats):
+            return {}
+        try:
+            value = stats()
+        except Exception:
+            return {}
+        return dict(value) if isinstance(value, Mapping) else {}
+
+    @staticmethod
+    def _select_fallback_reason(reasons: Iterable[str]) -> str:
+        present = {str(reason) for reason in reasons if reason}
+        for reason in FALLBACK_REASON_PRIORITY:
+            if reason in present:
+                return reason
+        return ""
+
+    @staticmethod
+    def _planner_budget_exceeded(performance_budget: Any, started: float) -> bool:
+        if performance_budget is None:
+            return False
+        elapsed_ms = max(0.0, (time.monotonic() - started) * 1000.0)
+        if isinstance(performance_budget, Mapping):
+            if performance_budget.get("enforce_degraded", True) is False:
+                return False
+            raw = performance_budget.get("planner_decision_ms")
+            if raw is None or isinstance(raw, bool):
+                return False
+            try:
+                limit = float(raw)
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(limit) or limit <= 0.0:
+                return False
+            return elapsed_ms > limit
+        if getattr(performance_budget, "enforce_degraded", True) is False:
+            return False
+        method = getattr(performance_budget, "planner_exceeded", None)
+        if not callable(method):
+            return False
+        try:
+            result = method(elapsed_ms)
+        except Exception:
+            return False
+        if isinstance(result, tuple):
+            return bool(result[0]) if result else False
+        return bool(result)
+
+    @staticmethod
+    def _path_cost_unavailable(path_result: Any) -> bool:
+        if path_result is None or getattr(path_result, "status", "") != "no_path":
+            return False
+        pruned = getattr(path_result, "pruned", ()) or ()
+        return any(
+            getattr(item, "reason", "") == "cost_unavailable"
+            for item in pruned
+        )
+
+    @staticmethod
+    def _impact_cost_provider(
+        cost_provider: Callable[[Any], Any],
+        graph: Any,
+        weighting: BusinessImpactWeighting,
+        scope: str,
+    ) -> Callable[[Any], Any]:
+        criteria: Dict[str, ImpactCriterion] = {}
+
+        def weighted_provider(edge: Any) -> Any:
+            raw = cost_provider(edge)
+            if raw is None:
+                return None
+            inputs = (
+                raw if isinstance(raw, CostInputs) else CostInputs.from_value(raw)
+            )
+            try:
+                node = graph.get_node(edge.to_id)
+            except Exception:
+                return raw
+            if not weighting.resolver.is_impact_bearing(node):
+                return raw
+            key = str(getattr(node, "id", ""))
+            criterion = criteria.get(key)
+            if criterion is None:
+                try:
+                    criterion = weighting.for_node(node, scope)
+                except Exception as exc:
+                    raise CostUnavailableError(
+                        "business impact unavailable",
+                        reason="cost_unavailable",
+                        action_id=inputs.action_id,
+                    ) from exc
+                criteria[key] = criterion
+            if criterion.weighted_score is None:
+                raise CostUnavailableError(
+                    "business impact is not quantified",
+                    reason="cost_unavailable",
+                    action_id=inputs.action_id,
+                )
+            combined = round(
+                max(
+                    float(inputs.business_impact),
+                    float(criterion.weighted_score),
+                ),
+                6,
+            )
+            if combined == inputs.business_impact:
+                return raw
+            payload = inputs.to_dict()
+            payload["business_impact"] = combined
+            return CostInputs.from_value(payload)
+
+        return weighted_provider
+
+    @staticmethod
+    def _impact_weighting_trace(
+        graph: Any,
+        goal: Any,
+        weighting: BusinessImpactWeighting,
+        scope: str,
+        path_result: Optional[PathSearchResult],
+    ) -> ImpactWeightingTrace:
+        raw_target_id = getattr(goal, "target_id", None)
+        if raw_target_id is None and isinstance(goal, Mapping):
+            raw_target_id = goal.get("target_id")
+        target: Optional[ImpactCriterion] = None
+        if raw_target_id is not None:
+            try:
+                target_node = graph.get_node(str(raw_target_id))
+            except Exception:
+                target_node = None
+            if (
+                target_node is not None
+                and weighting.resolver.is_impact_bearing(target_node)
+            ):
+                target = weighting.for_node(target_node, scope)
+        path_criteria: List[ImpactCriterion] = []
+        truncated = False
+        if (
+            path_result is not None
+            and getattr(path_result, "found", False)
+            and path_result.path is not None
+        ):
+            for node_id in path_result.path.node_ids:
+                try:
+                    node = graph.get_node(node_id)
+                except Exception:
+                    continue
+                if weighting.resolver.is_impact_bearing(node):
+                    path_criteria.append(weighting.for_node(node, scope))
+            if len(path_criteria) > 64:
+                path_criteria = path_criteria[:64]
+                truncated = True
+        return weighting.trace(
+            target=target,
+            path=path_criteria,
+            path_truncated=truncated,
+        )
+
     def plan(
         self,
         state: Any,
@@ -697,13 +1172,50 @@ class Planner:
         budget: Any = None,
         detection_score: Any = None,
         policy: Any = None,
+        graph_confidence: Any = None,
+        graph: Any = None,
+        now: Any = None,
+        confidence_policy: Any = None,
+        graph_version: Any = None,
+        scope_fingerprint: Any = None,
+        degraded_mode: bool = False,
+        graph_degraded: bool = False,
+        performance_budget: Any = None,
+        goal: Any = None,
+        source_id: Any = None,
+        cost_provider: Optional[Callable[[Any], Any]] = None,
+        path_limits: Any = None,
+        path_algorithm: str = "auto",
+        path_k: int = 2,
+        path_heuristic: Optional[Callable[[str], Any]] = None,
+        path_engine: Any = None,
+        business_impact: Any = None,
     ) -> Optional[Plan]:
-        degraded = False
+        started = time.monotonic()
+        graph_degraded_active = bool(graph_degraded)
+        fallback_reasons: List[str] = []
+        if degraded_mode:
+            fallback_reasons.append("degraded_mode")
+        if graph_degraded_active:
+            fallback_reasons.append("graph_degraded")
+        cache_graph_version = (
+            str(graph_version)
+            if graph_version is not None
+            else str(getattr(graph, "graph_version", "") or "")
+        )
+        cache_scope_fingerprint = str(scope_fingerprint or "")
         try:
             resolved_policy = PlannerPolicy.from_value(policy)
         except Exception:
             resolved_policy = PlannerPolicy()
-            degraded = True
+            fallback_reasons.append("invalid_policy")
+        weighting: Optional[BusinessImpactWeighting] = None
+        if business_impact is not None:
+            try:
+                weighting = coerce_business_impact_weighting(business_impact)
+            except Exception:
+                fallback_reasons.append("cost_unavailable")
+                weighting = None
 
         snapshot, budget_error = self._budget_snapshot(budget)
         if snapshot is None:
@@ -711,7 +1223,7 @@ class Planner:
 
         detection, detection_degraded = self._detection_value(detection_score)
         if detection_degraded:
-            degraded = True
+            fallback_reasons.append("invalid_detection_score")
         if snapshot.active and snapshot.current_detection_score > detection:
             detection = snapshot.current_detection_score
 
@@ -766,26 +1278,53 @@ class Planner:
                 action, card, resolved_policy
             )
             if value_degraded:
-                degraded = True
+                fallback_reasons.append("invalid_value_metadata")
             min_confidence, confidence_config_degraded = (
                 self._min_confidence_for_action(action)
             )
             if confidence_config_degraded:
-                degraded = True
+                fallback_reasons.append("invalid_confidence_metadata")
             try:
                 requests, concurrency, destructive = self._reservation_for(action)
-                expected_cost = self._cost_for(
-                    action,
-                    resolved_policy,
-                    detection,
-                    tier,
-                    requests,
-                    destructive,
+                cache_key = self.cost_cache.make_key(
+                    action.action_id,
+                    policy_version=resolved_policy.version,
+                    graph_version=cache_graph_version,
+                    scope_fingerprint=cache_scope_fingerprint,
+                    detection=detection,
+                    tier=tier,
+                    requests=requests,
+                    concurrency=concurrency,
+                    destructive=destructive,
                 )
+                cached_cost = self.cost_cache.get(
+                    cache_key,
+                    policy_version=resolved_policy.version,
+                    graph_version=cache_graph_version,
+                    scope_fingerprint=cache_scope_fingerprint,
+                )
+                if cached_cost is not None:
+                    expected_cost = float(cached_cost)
+                else:
+                    expected_cost = self._cost_for(
+                        action,
+                        resolved_policy,
+                        detection,
+                        tier,
+                        requests,
+                        destructive,
+                    )
+                    self.cost_cache.put(
+                        cache_key,
+                        expected_cost,
+                        policy_version=resolved_policy.version,
+                        graph_version=cache_graph_version,
+                        scope_fingerprint=cache_scope_fingerprint,
+                    )
             except Exception:
                 requests, concurrency, destructive = 1, 1, 0.0
                 expected_cost = 0.0
-                degraded = True
+                fallback_reasons.append("cost_unavailable")
 
             reservation = {
                 "requests": int(requests),
@@ -798,7 +1337,14 @@ class Planner:
             elif confidence_config_degraded:
                 rejection = "invalid_min_confidence"
             else:
-                actual_confidence = self._actual_confidence(action, findings_list)
+                actual_confidence = self._actual_confidence(
+                    action,
+                    findings_list,
+                    graph_confidence=graph_confidence,
+                    graph=graph,
+                    now=now,
+                    confidence_policy=confidence_policy,
+                )
                 if actual_confidence + 1e-9 < min_confidence:
                     rejection = "confidence_below_minimum"
             if not rejection:
@@ -823,6 +1369,11 @@ class Planner:
                 )
             )
 
+        confidence_blocked = [
+            candidate
+            for candidate in candidates
+            if candidate.rejection == "confidence_below_minimum"
+        ]
         feasible = [candidate for candidate in candidates if not candidate.rejection]
         if not feasible:
             return None
@@ -842,22 +1393,31 @@ class Planner:
             )
 
         selected = min(phase_group, key=_rank)
+        disambiguation_reason = (
+            "confidence_below_minimum"
+            if confidence_blocked and not self._requires_evidence(selected.action)
+            else ""
+        )
         alternatives: List[PlanAlternative] = []
+        selected_value = round(selected.expected_value, 6)
+        selected_cost = round(selected.expected_cost, 6)
         for candidate in candidates:
             if candidate is selected:
                 continue
             reason = candidate.rejection
+            candidate_value = round(candidate.expected_value, 6)
+            candidate_cost = round(candidate.expected_cost, 6)
             if not reason:
                 if int(candidate.action.phase) > first_phase:
                     reason = "later_phase"
-                elif candidate.expected_value < selected.expected_value:
+                elif candidate_value < selected_value:
                     reason = "lower_expected_value"
                 elif (
-                    candidate.expected_value == selected.expected_value
+                    candidate_value == selected_value
                     and candidate.tier > selected.tier
                 ):
                     reason = "higher_risk_at_equal_value"
-                elif candidate.expected_cost > selected.expected_cost:
+                elif candidate_cost > selected_cost:
                     reason = "higher_expected_cost"
                 else:
                     reason = "action_id_tie_break"
@@ -888,6 +1448,145 @@ class Planner:
                 )
             )
 
+        budget_blocked = self._planner_budget_exceeded(
+            performance_budget, started
+        )
+        if budget_blocked:
+            fallback_reasons.append("planner_decision_budget")
+        path_result: Optional[PathSearchResult] = None
+        if goal is not None:
+            if graph is None:
+                raise PathSearchError("goal requires graph")
+            if source_id is None:
+                raise PathSearchError("goal requires source_id")
+            if not callable(cost_provider):
+                raise PathSearchError("goal requires cost_provider")
+            skip_path = bool(
+                graph_degraded_active
+                or budget_blocked
+                or fallback_reasons
+            )
+            if not skip_path:
+                search_provider = cost_provider
+                if weighting is not None and weighting.enabled:
+                    search_provider = Planner._impact_cost_provider(
+                        cost_provider,
+                        graph,
+                        weighting,
+                        cache_scope_fingerprint,
+                    )
+                try:
+                    path_result = search_path(
+                        graph,
+                        goal=goal,
+                        source_id=source_id,
+                        cost_provider=search_provider,
+                        engine=path_engine,
+                        algorithm=path_algorithm,
+                        k=path_k,
+                        limits=path_limits,
+                        heuristic=path_heuristic,
+                    )
+                except PathCostEvaluationError:
+                    fallback_reasons.append("cost_unavailable")
+                    path_result = None
+                if path_result is not None:
+                    if path_result.degraded:
+                        fallback_reasons.append("path_limit_exceeded")
+                    elif self._path_cost_unavailable(path_result):
+                        fallback_reasons.append("cost_unavailable")
+                    if self._planner_budget_exceeded(
+                        performance_budget, started
+                    ):
+                        fallback_reasons.append("planner_decision_budget")
+                        path_result = None
+        if self._planner_budget_exceeded(performance_budget, started):
+            fallback_reasons.append("planner_decision_budget")
+            path_result = None
+        impact_trace: Optional[ImpactWeightingTrace] = None
+        if weighting is not None and graph is not None and goal is not None:
+            try:
+                impact_trace = Planner._impact_weighting_trace(
+                    graph,
+                    goal,
+                    weighting,
+                    cache_scope_fingerprint,
+                    path_result,
+                )
+            except BusinessImpactError:
+                fallback_reasons.append("cost_unavailable")
+                impact_trace = None
+                path_result = None
+            if (
+                weighting.enabled
+                and impact_trace is not None
+                and impact_trace.missing_required
+            ):
+                fallback_reasons.append("cost_unavailable")
+                path_result = None
+        fallback_reason = self._select_fallback_reason(fallback_reasons)
+        degraded = bool(fallback_reason)
+
+        target = self._target_for(state, profile)
+        decision_alternatives: List[RejectedAlternative] = []
+        for alternative in alternatives:
+            reason = alternative.reason_rejected
+            if reason == "no other executable alternative was feasible":
+                reason = "no_alternative_feasible"
+            decision_alternatives.append(
+                RejectedAlternative(
+                    action_id=alternative.action_id,
+                    reason=reason,
+                    target="" if alternative.action_id == "halt" else target,
+                    expected_cost=alternative.expected_cost,
+                    expected_value=alternative.expected_value,
+                    tier=alternative.tier,
+                    min_confidence=alternative.min_confidence,
+                    reservation=dict(alternative.reservation),
+                )
+            )
+        if path_result is not None and path_result.path is not None:
+            selected_path = path_result.path
+            for path_alternative in path_result.alternatives:
+                if round(path_alternative.total_cost, 6) > round(
+                    selected_path.total_cost, 6
+                ):
+                    reason = "higher_path_cost"
+                elif path_alternative.hops > selected_path.hops:
+                    reason = "more_hops_at_equal_cost"
+                else:
+                    reason = "path_id_tie_break"
+                first_step = (
+                    path_alternative.steps[0] if path_alternative.steps else None
+                )
+                decision_alternatives.append(
+                    RejectedAlternative(
+                        action_id=(
+                            first_step.action_id
+                            if first_step is not None
+                            else "path"
+                        ),
+                        reason=reason,
+                        expected_cost=round(path_alternative.total_cost, 6),
+                        tier=(
+                            max(
+                                step.tier for step in path_alternative.steps
+                            )
+                            if path_alternative.steps
+                            else None
+                        ),
+                        min_confidence=(
+                            min(
+                                step.confidence
+                                for step in path_alternative.steps
+                            )
+                            if path_alternative.steps
+                            else None
+                        ),
+                        path=path_alternative,
+                    )
+                )
+
         parts = [
             f"selected {selected.action.action_id} at phase {first_phase}",
             f"cost={selected.expected_cost:.6f}",
@@ -905,12 +1604,66 @@ class Planner:
                 else str(snapshot.requests_remaining)
             )
             parts.append(f"budget_requests_remaining={remaining}")
+        if disambiguation_reason:
+            parts.append(f"disambiguation_required={disambiguation_reason}")
+        if path_result is not None:
+            if path_result.found and path_result.path is not None:
+                parts.append("path_status=found")
+                parts.append(f"path_cost={path_result.path.total_cost:.6f}")
+                parts.append(f"path_hops={path_result.path.hops}")
+                if path_result.alternatives:
+                    parts.append(
+                        f"path_alternatives={len(path_result.alternatives)}"
+                    )
+            else:
+                parts.append(f"path_status={path_result.status}")
         if degraded:
             parts.append("degraded_fallback")
+            if fallback_reason:
+                parts.append(f"fallback_reason={fallback_reason}")
+        if graph_degraded_active:
+            parts.append("graph_degraded=true")
+        if impact_trace is not None:
+            parts.append(f"impact_weight={impact_trace.weight:.2f}")
+            if impact_trace.target is not None:
+                parts.append(
+                    f"impact_label={impact_trace.target.impact_label}"
+                )
+            if impact_trace.applied:
+                parts.append("impact_weighting=applied")
         rationale = "; ".join(parts)
+        decision_rationale = DecisionRationale(
+            action_id=selected.action.action_id,
+            target=target,
+            expected_cost=selected.expected_cost,
+            expected_value=selected.expected_value,
+            tier=selected.tier,
+            min_confidence=selected.min_confidence,
+            reservation=dict(selected.reservation),
+            alternatives=tuple(decision_alternatives),
+            rationale=rationale,
+            goal=None if path_result is None else path_result.goal,
+            path=None if path_result is None else path_result.path,
+            path_search=path_result,
+            degraded=degraded,
+            fallback_reason=fallback_reason,
+            graph_degraded=graph_degraded_active,
+            policy_version=resolved_policy.version,
+            graph_version=(
+                path_result.graph_version
+                if path_result is not None
+                else cache_graph_version
+            ),
+            scope_fingerprint=(
+                (path_result.scope_fingerprint or cache_scope_fingerprint)
+                if path_result is not None
+                else cache_scope_fingerprint
+            ),
+            impact_weighting=impact_trace,
+        )
         return Plan(
             action=selected.action,
-            target=self._target_for(state, profile),
+            target=target,
             expected_cost=selected.expected_cost,
             expected_value=selected.expected_value,
             tier=selected.tier,
@@ -919,6 +1672,11 @@ class Planner:
             alternatives=tuple(alternatives),
             rationale=rationale,
             degraded=degraded,
+            fallback_reason=fallback_reason,
+            graph_degraded=graph_degraded_active,
             policy_version=resolved_policy.version,
             detection_score=detection,
+            disambiguation=bool(disambiguation_reason),
+            disambiguation_reason=disambiguation_reason,
+            decision_rationale=decision_rationale,
         )

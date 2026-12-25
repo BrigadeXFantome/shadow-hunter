@@ -1,6 +1,8 @@
 # Sprint 0 — Fondations de sûreté
 
 **Branche :** `feat/s0-fondations` depuis `feat/pentx-autonomy`
+**Statut :** terminé ; porte programme PR #19 (`4149c25`), promu dans `main`
+via PR #20 (`a1df4e7`) avec le tag `pentx-autonomy-s0`
 **Effort :** 6–8 j-h
 **Objectif :** rendre le socle sûr et testable, sans activer de nouvelle
 autonomie. Co-Pilot reste le défaut ; le comportement produit ne doit pas
@@ -28,7 +30,7 @@ tests, puis mergés dans `feat/s0-fondations`.
 **Fichiers :** `scripts/lib/action_journal.py` (nouveau), `action_executor.py`,
 `mission.py`, tests.
 
-**État :** mergé dans le sprint via la PR #10 ; PR #11 vers le programme.
+**État :** mergé dans le sprint via la PR #10 et dans le programme via la PR #11 ; inclus dans le jalon S0 et promu dans `main` via la PR #20.
 
 Sous-tâches :
 
@@ -179,7 +181,7 @@ dans le rapport.
 **Fichiers :** `pentx_common.py`, `agent/models.json`, `pentx.py`,
 `report_gen.py`, tests.
 
-**État :** mergé dans la branche sprint via la PR #16.
+**État :** mergé dans la branche sprint via la PR #16 ; inclus dans le jalon S0 et promu dans `main` via la PR #20.
 
 Sous-tâches :
 
@@ -215,10 +217,12 @@ Sous-tâches :
   `cache-dependency-path`).
 - `ruff`, typecheck (`mypy` ou `pyright`), `bandit`, `pip-audit`, coverage.
 - Seuils de couverture : global 85 % sur le cœur (`lib/` hors wrappers legacy
-  explicitement exclus jusqu'à S0-6), 90 % sur les modules de sûreté. Tant que
-  les nouveaux modules n'existent pas, le seuil 90 % s'applique à `approvals`,
-  `execution_policy` et `risk_policy`.
-- Benchmark planner + futur benchmark graphe.
+  explicitement exclus jusqu'à S0-6), 90 % sur les modules de sûreté. Le seuil
+  90 % s'applique aux modules de sûreté présents (à l'origine `approvals`,
+  `execution_policy` et `risk_policy` ; la liste courante est tenue dans
+  `status.md`).
+- Benchmark planner + benchmark graphe (`scripts/benchmark_graph.py`, prévu et
+  encore absent en S4a `todo`).
 - CodeQL pour Python (analyse statique de sécurité).
 - Déclencher les tests sur les PR vers `feat/pentx-autonomy` et sur les push de
   la branche programme.
@@ -298,8 +302,8 @@ classe hard-deny.
 - Aucune nouvelle autonomie activée ; Co-Pilot reste le défaut.
 - Baseline de performance enregistrée.
 - `status.md`, ADR et backlog à jour.
-- PR `feat/s0-fondations` → `feat/pentx-autonomy`, puis PR programme → `main`,
-  tag `pentx-autonomy-s0`.
+- PR `feat/s0-fondations` → `feat/pentx-autonomy` (PR #19, `4149c25`), puis PR
+  programme → `main` (PR #20, `a1df4e7`) et tag `pentx-autonomy-s0` : fusionnées.
 
 ## Démo de fin de sprint
 

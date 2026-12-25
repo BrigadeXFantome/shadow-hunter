@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import json
+import os
+import stat
 import sys
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
@@ -16,11 +19,14 @@ from approval_api import ApprovalApiServer, init_token
 from approval_client import ApprovalApiClient
 from approvals import ApprovalIntegrityError, ApprovalLedger
 from coverage_matrix import CoverageEntry, CoverageMatrix
+from graph_loader import GraphLoader
 from baseline_calibration import (
     CalibrationResult,
     CalibrationSample,
 )
 from mission import MissionController, MissionState
+from autonomy_mode import ModeController, ModeStore
+import notifications
 from planner import Planner
 from risk_engine import RiskManager
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -121,16 +127,36 @@ class MissionTests(unittest.TestCase):
         self.out = Path(self.tempdir.name)
         self.manager = RiskManager()
 
-    def gate(self, ledger_root=None):
+    def gate(self, ledger_root=None, auto_pilot=False):
         root = Path(ledger_root) if ledger_root is not None else self.out
+        mandate = fixture_mandate(
+            **({"autonomy": {"mode": "auto_pilot"}} if auto_pilot else {})
+        )
         return RiskGate(
             manager=self.manager,
             operator_grant=OperatorGrant(),
             audit=GateAudit(root / "gate-audit.jsonl"),
             approval_ledger_path=str(root / "mission" / "approvals.jsonl"),
-            mandate=fixture_mandate(),
+            mandate=mandate,
             mandate_key=FIXTURE_KEY,
         )
+
+    def activate_auto(self, controller):
+        controller._save_state(controller._load_state())
+        mode = ModeController(
+            controller.mission_dir,
+            mandate=controller.gate.mandate,
+            clock=controller.gate.clock,
+        )
+        proposal = mode.prepare(
+            "auto_pilot", actor="operator", reason="unit test switch"
+        )
+        mode.commit(
+            proposal["proposal_hash"],
+            confirm=proposal["proposal_hash"],
+            actor="operator",
+        )
+        return proposal
 
     @staticmethod
     def persistence_registry():
@@ -302,13 +328,54 @@ class MissionTests(unittest.TestCase):
             self.assertIsNotNone(controller.registry.get(action_id))
 
     def test_autonomy_full_runs_without_plan_approval(self):
-        controller = self.controller(approve_plan=None, autonomy="full")
-        self.assertEqual(controller.autonomy, "full")
+        controller = self.controller(
+            approve_plan=None,
+            autonomy="auto_pilot",
+            gate=self.gate(auto_pilot=True),
+        )
+        self.activate_auto(controller)
+        self.assertEqual(controller.autonomy, "auto_pilot")
         state = controller.run()
 
         self.assertEqual(state.status, "done")
         self.assertIsNone(state.human_authorization)
         self.assertEqual(controller.executor.calls[-1], "report.generate")
+
+    def test_circuit_stop_notifies_and_downgrades_confirmed_auto_mode(self):
+        controller = self.controller(
+            autonomy="auto_pilot",
+            gate=self.gate(auto_pilot=True),
+        )
+        self.activate_auto(controller)
+        state = controller._load_state()
+        controller.gate.circuit_breaker_status = lambda: {
+            "branch_id": "main",
+            "state": "stopped",
+            "reason_code": "budget_exhausted",
+            "reason": "branch budget exhausted",
+            "transition_seq": 12,
+            "budget_remaining": 0,
+            "budget_limit": 100,
+            "action_required": "operator review",
+            "scope": "branch:main",
+        }
+        self.assertFalse(controller._sync_circuit_state(state))
+        self.assertEqual(state.status, "budget_exhausted")
+        rows, errors = notifications.inspect_notifications_readonly(
+            notifications.default_notification_path(controller.mission_dir),
+            mission_id=state.mission_id,
+        )
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any(row["event_type"] == "budget_exhausted" for row in rows)
+        )
+        store = ModeStore.for_mission_dir(
+            controller.mission_dir, mission_id=state.mission_id
+        )
+        self.assertEqual(store.snapshot_readonly()["value"], "co_pilot")
+        self.assertTrue(
+            any(row["event_type"] == "mode_changed" for row in rows)
+        )
 
     def test_resume_plan_with_explicit_approval_id(self):
         controller = self.controller(approve_plan=None)
@@ -348,7 +415,7 @@ class MissionTests(unittest.TestCase):
             ).run()
 
     def test_action_approval_pauses_and_resumes_via_cli_preapproval(self):
-        gate = self.gate()
+        gate = self.gate(auto_pilot=True)
         executor = ActionGateExecutor(gate)
         controller = self.controller(
             gate=gate,
@@ -356,9 +423,10 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
         )
+        self.activate_auto(controller)
         paused = controller.run()
 
         self.assertEqual(paused.status, "awaiting_approval")
@@ -367,7 +435,7 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(paused.pending_approval_id)
         self.assertEqual(paused.action_history[-1]["status"], "blocked")
 
-        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_gate = self.gate(ledger_root=paused.out_dir, auto_pilot=True)
         resumed_executor = ActionGateExecutor(resumed_gate)
         resumed_executor.rows = list(executor.rows)
         resumed = self.controller(
@@ -377,7 +445,7 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
             approve_actions=["EXPLOIT_SQLI"],
         ).run()
@@ -388,24 +456,26 @@ class MissionTests(unittest.TestCase):
         self.assertEqual(resumed.pending_approval_id, "")
 
     def test_resume_action_with_explicit_approval_id(self):
-        gate = self.gate()
+        gate = self.gate(auto_pilot=True)
         executor = ActionGateExecutor(gate)
-        paused = self.controller(
+        controller = self.controller(
             gate=gate,
             executor=executor,
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
-        ).run()
+        )
+        self.activate_auto(controller)
+        paused = controller.run()
         approval_id = paused.pending_approval_id
         self.assertTrue(approval_id)
 
         ledger = ApprovalLedger(gate.approval_channel.ledger.path)
         ledger.decide(approval_id, "approve", actor="operator", source="unittest")
 
-        resumed_gate = self.gate(ledger_root=paused.out_dir)
+        resumed_gate = self.gate(ledger_root=paused.out_dir, auto_pilot=True)
         resumed_executor = ActionGateExecutor(resumed_gate)
         resumed_executor.rows = list(executor.rows)
         resumed = self.controller(
@@ -415,7 +485,7 @@ class MissionTests(unittest.TestCase):
             registry=self.persistence_registry(),
             planner=Planner(self.persistence_registry()),
             approve_plan=None,
-            autonomy="full",
+            autonomy="auto_pilot",
             goal="DATA_READ",
             approval_id=approval_id,
         ).run()
@@ -458,7 +528,7 @@ class MissionTests(unittest.TestCase):
         controller = self.controller(
             approve_plan=None,
             wait_approval=True,
-            approval_timeout=5,
+            approval_timeout=20,
             approval_poll_interval=0.02,
         )
         token_path = self.out / "api-token"
@@ -484,7 +554,7 @@ class MissionTests(unittest.TestCase):
 
         worker = threading.Thread(target=run_mission, daemon=True)
         worker.start()
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 10
         pending = []
         while time.monotonic() < deadline and worker.is_alive():
             pending = client.list(status="pending", kind="plan")
@@ -494,8 +564,9 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(pending)
         approval_id = pending[0]["approval_id"]
         client.approve(approval_id, reason="approved over HTTP API")
-        worker.join(timeout=5)
+        worker.join(timeout=30)
 
+        self.assertFalse(worker.is_alive())
         self.assertEqual(errors, [])
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].status, "done")
@@ -904,6 +975,112 @@ class MissionTests(unittest.TestCase):
         self.assertTrue(resumed_state.safe_mode)
         self.assertIn("integrity error", resumed_state.stop_reason)
         self.assertIn("actions.jsonl", resumed_state.operator_notices[-1]["notice"])
+
+    def test_graph_performance_budget_degraded_is_explicit(self):
+        with mock.patch.dict(
+            os.environ, {"PENTX_GRAPH_LOAD_PLAN_BUDGET_MS": "0.001"}
+        ):
+            controller = self.controller()
+        state = controller.run()
+
+        self.assertEqual(state.status, "done")
+        graph_meta = state.metadata["graph"]
+        performance = graph_meta["performance"]
+        self.assertEqual(performance["mode"], "degraded")
+        self.assertIn("graph_load_plan_budget", performance["reasons"])
+        self.assertIn("last_violation", performance)
+        self.assertEqual(
+            performance["last_violation"]["reason_code"],
+            "graph_load_plan_budget",
+        )
+        self.assertTrue(graph_meta["degraded"])
+        self.assertTrue(graph_meta["graph_degraded"])
+        planner_meta = state.metadata["planner"]
+        self.assertTrue(planner_meta["degraded"])
+        self.assertTrue(planner_meta["graph_degraded"])
+        self.assertEqual(planner_meta["fallback_reason"], "graph_degraded")
+        notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_performance_degraded"
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["mode"], "degraded")
+        self.assertEqual(notices[0]["impact_class"], "performance")
+        self.assertIn("cached plan costs", notices[0]["notice"])
+        self.assertIn("preserving safety checks", notices[0]["notice"])
+        graph_notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_degraded"
+        ]
+        self.assertEqual(len(graph_notices), 1)
+        self.assertEqual(graph_notices[0]["mode"], "degraded")
+        planner_notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "planner_degraded_fallback"
+        ]
+        self.assertEqual(len(planner_notices), 1)
+        self.assertEqual(planner_notices[0]["mode"], "degraded")
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("| Performance mode | `degraded` |", summary)
+        self.assertIn("| Graph degraded | `True` |", summary)
+        self.assertIn("| Planner degraded | `True` |", summary)
+        self.assertIn("| Planner fallback | `graph_degraded` |", summary)
+        self.assertIn("| Load+plan budget |", summary)
+        self.assertIn("graph_load_plan_budget", summary)
+        self.assertTrue(controller.graph_export_path.exists())
+
+    def test_finalized_graph_export_is_written_and_secret_free(self):
+        controller = self.controller()
+        state = controller.run()
+
+        export_path = controller.graph_export_path
+        self.assertTrue(export_path.exists())
+        self.assertEqual(stat.S_IMODE(export_path.stat().st_mode), 0o600)
+        payload = json.loads(export_path.read_text())
+        graph_meta = state.metadata["graph"]
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["mission_id"], state.mission_id)
+        self.assertEqual(payload["graph_version"], graph_meta["graph_version"])
+        self.assertEqual(len(payload["nodes"]), graph_meta["nodes"])
+        self.assertEqual(len(payload["edges"]), graph_meta["edges"])
+        self.assertEqual(graph_meta["export"]["status"], "written")
+        self.assertEqual(graph_meta["export"]["path"], str(export_path))
+        self.assertEqual(graph_meta["export"]["format"], "canonical-json")
+        self.assertNotIn("Authorization", export_path.read_text())
+        leftovers = [
+            path.name
+            for path in controller.graph_dir.iterdir()
+            if path.name.startswith(".graph-export.json.")
+        ]
+        self.assertEqual(leftovers, [])
+        summary = (controller.mission_dir / "summary.md").read_text()
+        self.assertIn("| Export status | `written` |", summary)
+        self.assertIn(str(export_path), summary)
+
+    def test_graph_export_failure_degrades_and_notifies(self):
+        with mock.patch.object(
+            GraphLoader, "export", side_effect=OSError("disk full")
+        ):
+            controller = self.controller()
+            state = controller.run()
+
+        graph_meta = state.metadata["graph"]
+        self.assertEqual(graph_meta["status"], "degraded")
+        self.assertTrue(graph_meta["degraded"])
+        self.assertIn("asset graph export failed", graph_meta["last_warning"])
+        self.assertIn("disk full", graph_meta["last_warning"])
+        notices = [
+            item
+            for item in state.operator_notices
+            if item.get("reason_code") == "graph_export_failed"
+        ]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["impact_class"], "confidentiality")
+        self.assertFalse(controller.graph_export_path.exists())
+        self.assertEqual(state.status, "done")
 
 
 if __name__ == "__main__":

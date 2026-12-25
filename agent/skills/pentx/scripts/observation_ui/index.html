@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Pentx — Observatoire (lecture seule)</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
+  <header class="topbar">
+    <div class="brand">
+      <p class="eyebrow">Pentx</p>
+      <h1>Observatoire de mission</h1>
+      <p class="subtitle">Lecture seule — aucune action, approbation ou changement de mode n’est effectué depuis cette console.</p>
+    </div>
+    <div class="auth-panel" aria-label="Authentification">
+      <p id="auth-state" class="auth-state">Jeton requis pour consulter les données.</p>
+      <form id="token-form" class="token-form" autocomplete="off">
+        <label for="token-input">Jeton opérateur</label>
+        <div class="token-row">
+          <input id="token-input" name="token" type="password" autocomplete="off" spellcheck="false" required aria-describedby="token-help">
+          <button id="connect-btn" type="submit" class="btn-primary">Se connecter</button>
+        </div>
+        <p id="token-help" class="help">Le jeton reste uniquement dans l’onglet courant (sessionStorage) et n’est jamais placé dans l’URL.</p>
+      </form>
+      <button id="logout-btn" type="button" class="btn-secondary" hidden>Effacer le jeton</button>
+    </div>
+  </header>
+
+  <div id="stale-banner" class="banner banner-warning" role="status" hidden>
+    Données potentiellement obsolètes — le dernier rafraîchissement a échoué. Les informations affichées datent du dernier chargement réussi.
+  </div>
+  <div id="error-banner" class="banner banner-risk" role="alert" hidden></div>
+
+  <main id="contenu">
+    <div class="toolbar">
+      <p id="last-updated" class="muted">Aucun snapshot chargé.</p>
+      <button id="refresh-btn" type="button" class="btn-secondary" hidden>Rafraîchir</button>
+    </div>
+
+    <section class="card" aria-labelledby="titre-mission">
+      <h2 id="titre-mission">Mission</h2>
+      <div id="mission-content"><p class="muted">Connectez-vous avec le jeton opérateur pour afficher le snapshot.</p></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-mode">
+      <h2 id="titre-mode">Mode d’autonomie</h2>
+      <div id="mode-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-plan">
+      <h2 id="titre-plan">Action courante et plan</h2>
+      <div id="plan-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-file">
+      <h2 id="titre-file">File d’attente opérateur</h2>
+      <p class="help">Consultation uniquement : aucune approbation ni reprise n’est possible ici.</p>
+      <div id="queue-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-branches">
+      <h2 id="titre-branches">Branches</h2>
+      <div id="branches-content"></div>
+    </section>
+
+    <div class="two-col">
+      <section class="card" aria-labelledby="titre-budget">
+        <h2 id="titre-budget">Budget</h2>
+        <div id="budget-content"></div>
+      </section>
+      <section class="card" aria-labelledby="titre-detection">
+        <h2 id="titre-detection">Détection</h2>
+        <div id="detection-content"></div>
+      </section>
+    </div>
+
+    <div class="two-col">
+      <section class="card" aria-labelledby="titre-breaker">
+        <h2 id="titre-breaker">Circuit breaker et suspension</h2>
+        <div id="breaker-content"></div>
+      </section>
+      <section class="card" aria-labelledby="titre-graph">
+        <h2 id="titre-graph">Graphe d’attaque</h2>
+        <div id="graph-content"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="titre-findings">
+      <h2 id="titre-findings">Findings</h2>
+      <div id="findings-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-heuristiques">
+      <h2 id="titre-heuristiques">Heuristiques</h2>
+      <div id="heuristics-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-rapports">
+      <h2 id="titre-rapports">Rapports</h2>
+      <p class="help">Seuls les rapports autorisés sont servis. Les identifiants, preuves brutes et jetons ne sont jamais inclus dans les liens.</p>
+      <div id="reports-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-actions">
+      <h2 id="titre-actions">Actions récentes</h2>
+      <div id="recent-content"></div>
+    </section>
+
+    <section class="card" aria-labelledby="titre-integrite">
+      <h2 id="titre-integrite">Intégrité des données</h2>
+      <div id="integrity-content"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p><strong>Convention de lecture :</strong> bleu = actif/en cours, jaune = contexte ou attention, rouge = éphémère/Tier 3. Chaque indicateur comporte un libellé et une icône, jamais la couleur seule.</p>
+    <p class="muted">Console locale limitée à loopback. Aucun outil offensif, aucune décision d’approbation et aucune modification de mission ne sont exposés.</p>
+  </footer>
+</body>
+</html>

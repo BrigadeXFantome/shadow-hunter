@@ -35,11 +35,56 @@ hard-deny override). Do not delete them blindly.
   `pyproject.toml`; S0-6 covers their command construction with targeted
   injection tests. Rejoining the coverage perimeter requires an integration
   harness and remains a tracked follow-up.
-- Safety modules (`mandate`, `scope_resolver`, `risk_budget`,
-  `destruction_policy`, `action_journal`) >= 90%. Until those modules exist,
-  the same 90% gate applies to `approvals`, `execution_policy`, `risk_policy`,
-  `action_journal`, and `scope_context`; the list extends as modules land.
+- Safety modules (`approvals`, `execution_policy`, `risk_policy`,
+  `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
+  `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
+  `destruction_policy`, `destructive_window`, `baseline_calibration`,
+  `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`,
+  `runtime_contracts`, `module_registry`, `module_bindings`) >= 90%.
 - Coverage is a floor, not a substitute for invariant tests.
+- C1 command runtime tests cover registry closure, validation order,
+  authorization, durable lease lifecycle/epochs/expiry, idempotency replay and
+  conflict, secret-free audits, invalid results, crash recovery, corrupt logs,
+  read-only projections, and the `branch.resume` pilot path.
+- C2 registry tests cover strict catalog syntax/limits/secret rejection,
+  duplicate/missing/cyclic declarations, topological ordering, exact
+  `CommandRegistry` coherence, read-only module/agent projections, and
+  observation schema `1.2` module/agent projections (carried in `1.3`).
+- C3 binding tests cover immutable `module_id` → `CommandSpec` assignment,
+  missing/duplicate/extra/ambiguous/wrong-owner/unknown bindings, collection
+  limits and malformed values, secret-free errors, exhaustive validation with
+  `ModuleRegistry.commands()`, the `mission-core` → `branch.resume` pilot
+  binding, absence of dynamic loading, and read-only observation `schema 1.3`
+  `bindings` projection/integrity errors.
+
+C1–C3 are merged into `feat/s5-business-ux` and included in the S5 gate. The
+`pentx command` CLI is not part of S5: the C4 CLI tests (`test_command_cli.py`)
+remain uncommitted WIP on `feat/c4-command-cli` and are not part of S5 CI or
+coverage claims. After the S5 gate, C4 resumes only after fixing the `pentx.py`
+help regression and the premature `MissionController` instantiation at
+`command_cli.py:454`.
+
+## Deferred proposal tests (not current S5 tests)
+
+D1–D6 and E1–E4 are proposals to validate, not committed work. Before any
+implementation, each accepted proposal must add fail-closed tests:
+
+- `scope.propose`: evidence/justification required; auto-inclusion only for
+  targets covered by the initial signed mandate; operator approval required for
+  any expansion; denylist/forbidden-zone override attempts rejected; versioned
+  scope transitions and stale/ambiguous proposals rejected.
+- Mandatory traffic proxy: active-scope filtering and rate limiting at the
+  network boundary; bypass/proxy unavailable fails closed; replayable evidence
+  verifies and integrates with `ObservationService`.
+- Sandboxed shell/Kali: isolated ephemeral container, bounded resources, no host
+  secret/path escape, `BranchLease`/`ActorRef`/`request_id` correlation, stale
+  or mismatched context rejected before execution.
+- `tool.propose`: prototype cannot exit sandbox or be loaded directly; static
+  analysis/validation and operator approval are mandatory before promotion into
+  `ModuleRegistry`; failed/rejected promotion stays unrunnable.
+- Persistent planner / bounded orchestration (after D1 and D2): deterministic
+  replay across restarts, bounded fan-out/depth/timeouts, duplicate-work and
+  stale-lease rejection, audit correlation.
 
 ## Required security tests
 
@@ -69,8 +114,18 @@ python3 -m pip install -r requirements.txt
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
 python3 benchmark_planner.py
 python3 benchmark_graph.py
+python3 benchmark_graph.py --json --output /tmp/pentx-graph-benchmark.json
 python3 pentx.py --list-skill-packs
 ```
 
-CI runs the same checks on Python 3.11–3.14, plus Ruff, mypy, Bandit,
-pip-audit, coverage, and CodeQL.
+`benchmark_graph.py` generates deterministic 10k/50k synthetic snapshots,
+clears caches for cold load measurements, exercises warm load+plan, planner
+decisions, and the no-network gate, records p95/memory, and fails when the
+ADR-0012 `PerformanceBudget` is exceeded. Budgets can be reviewed or overridden
+with `PENTX_GRAPH_LOAD_PLAN_BUDGET_MS`, `PENTX_PLANNER_DECISION_BUDGET_MS`,
+`PENTX_GATE_DECISION_BUDGET_MS`, and `PENTX_GRAPH_MAX_MEMORY_MB`; the benchmark
+uses the 750 ms CI budget by default and 1,000 ms when Termux is detected.
+
+CI runs the same checks on Python 3.11–3.14, including both benchmark scripts
+and JSON output validation, plus Ruff, mypy, Bandit, pip-audit, coverage, and
+CodeQL.

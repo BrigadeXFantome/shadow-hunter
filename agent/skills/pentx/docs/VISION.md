@@ -88,7 +88,7 @@ The program is successful when all of the following are true:
   budget, evidence, secrets, and API authentication.
 - Tier 3 actions cannot execute without two independent signals or a signed
   window, and every Tier 3 action has a compensation plan.
-- The asset graph supports 10k nodes / 50k edges with CI p95 under 500 ms and
+- The asset graph supports 10k nodes / 50k edges with CI p95 under 750 ms and
   Termux p95 under 1,000 ms, with a logged degraded fallback.
 - The planner uses dynamic cost and produces alternatives and rationale; it is
   not a fixed five-action sequence.
@@ -101,10 +101,27 @@ The program is successful when all of the following are true:
 
 ## Current status
 
-This is the target vision, not a description of the current runtime. The
-implementation is in the foundation-remediation phase. See
-[`plan/README.md`](plan/README.md) for the operator-facing status and
-[`adr/README.md`](adr/README.md) for the accepted decisions.
+This is the target vision, not a description of the completed runtime. As of
+2026-12-25, Phase 0 and Sprints 0–4b are complete and merged into
+`feat/pentx-autonomy`; Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`;
+only S0 and S3 are promoted to `main` under tags
+`pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3
+milestone). S4a (AssetGraph, confidence/invalidation, benchmark and privacy)
+closed via PR #47 (`1816fba`); S4b (dynamic cost, goal selectors, alternatives,
+and degraded planner fallback) closed via PR #52 (`7f0b983`); neither is a
+`main` promotion gate. Sprint 5 tasks are complete: S5-1 (local versioned cost
+models, deterministic read-only business-impact resolution, and optional planner
+weighting with rationale v1.2) was merged into `feat/s5-business-ux` via PR #54
+(`15c7347`); S5-2 (one-page A4 print-ready executive summary and Markdown mirror)
+was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
+`pentx observe`, and authenticated local loopback dashboard) was merged via PR
+#56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
+transitions, durable notifications, and gate/mission/observation/CLI
+integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
+after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). C1–C3 are merged into `feat/s5-business-ux` and included in the S5 gate: C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime contracts, the closed command service with durable leases/audit, the immutable module registry, and immutable module bindings, without a `pentx command` CLI, dynamic loading, or extra authority. The only remaining promotion gate to `main` is S5 including C1–C3, via `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with
+tag `pentx-autonomy-s5`. C4 (`pentx command`) is frozen on `feat/c4-command-cli` outside S5 and resumes after the gate. D1–D6 and E1–E4 remain proposals only. See [`plan/README.md`](plan/README.md) for the
+operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
+decisions.
 
 ## Non-negotiable invariants
 

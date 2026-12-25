@@ -122,6 +122,7 @@ Rules:
 - [`../design/destruction.md`](../design/destruction.md)
 - ADR-0001, ADR-0002, ADR-0003, ADR-0009, ADR-0010
 - Code: `risk_gate.py`, `execution_policy.py`, `phase_exploit.py`,
-  `scripts/lib/destruction_policy.py` (planned)
+  `scripts/lib/destruction_policy.py`, `scripts/lib/destructive_window.py`,
+  `scripts/lib/destructive_gate.py`, `scripts/lib/compensation.py`
 - Tests: `test_risk_gate.py`, `test_execution_policy.py`,
-  `scripts/tests/test_destruction_policy.py` (planned)
+  `scripts/tests/test_destruction_policy.py`

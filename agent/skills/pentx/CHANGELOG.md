@@ -12,6 +12,29 @@ All notable changes to the Pentx skill are documented here. The format follows
   diagrams.
 - French operator-facing plan and ADR summaries.
 - Root contribution and security policies, PR template, and CODEOWNERS.
+- S1-1 signed mandate module (`scripts/lib/mandate.py`): canonical JSON,
+  HMAC-SHA256 signing/verification, strict schema and time-skew validation,
+  typed errors, `policy_hash` binding, and local `~/.pentx/mandate.key` (`0600`)
+  with `pentx mandate init`/`--rotate`.
+- S1-2 approval ledger v2: versioned hash-chained records with canonical
+  `issued_at`, `decision`, `use_limit`, `used_count`, and `revoked_at` fields,
+  strict refusal of unmigrated v1 ledgers, and explicit validated atomic
+  migration with a `.v1.bak` backup.
+- S1-3 complete fail-closed `ScopeResolver` (`scripts/lib/scope_resolver.py`):
+  per-root modes (`active`, `passive`, `contextual`, `out`), IDNA 2008,
+  IPv4/IPv6/CIDR, CNAME/CDN vhost-only resolution, exclusions, explicit
+  wildcards, DNS pinning/rebinding checks, and decision fingerprints integrated
+  through `scope_context.py`, `run_context.py`, and `risk_gate.py`.
+- S1-4 ephemeral Tier 3 attestation (`scripts/lib/ephemeral_attestation.py`):
+  two mandatory signals (ephemeral root plus machine label/tag or network
+  TXT/HTTP response bound to the mandate nonce and TTL), replay protection,
+  `Auto-Approved-Ephemeral` audit labels, and gate/scope integration.
+- S1-5 mandatory mandate enforcement and operator workflow: the mandate is
+  verified at every gate/mission/CLI decision, legacy mandate bypasses are
+  removed, `--gate-absent`/`GateAbsent` is the explicit audited absence mode,
+  the signed amendment store (`mandate_evolution.py`) and four-phase
+  questionnaire (`mandate_wizard.py`) support the full `pentx mandate` CLI, and
+  S1 was integrated into `feat/pentx-autonomy` via PR #26 (`b8c76ba`).
 - S2-1 `RiskBudget` (`scripts/lib/risk_budget.py`): atomic reservations,
   settlements, releases, idempotent consumption, expiry, branch-scoped
   concurrency/destructive/request/detection limits, durable hash-chained JSONL
@@ -91,13 +114,116 @@ All notable changes to the Pentx skill are documented here. The format follows
   fail closed while unrelated branches continue. Mission notices and the
   dedicated report section expose suspension details, and resume requires an
   explicit operator action, a verified mandate, and a fresh gate evaluation.
+- S4a-5 graph benchmark and privacy hardening (`benchmark_graph.py`,
+  `scripts/lib/graph_performance.py`, `planner.py`, mission/report exports):
+  reproducible 10k/50k cold/warm graph benchmark with JSON output, CI/Termux
+  budgets under ADR-0012, explicit degraded-mode metadata and notices, bounded
+  and invalidatable planner cost caches, and atomic `0600` secret-free
+  `graph-export.json` artifacts. Merged into `feat/pentx-autonomy` via PR #47
+  (`1816fba`).
+- S4b-1 through S4b-5 dynamic cost and planner (`dynamic_cost.py`,
+  `goal_selectors.py`, `path_search.py`, `planner.py`,
+  `decision_rationale.py`): deterministic dynamic cost evaluation, goal
+  selectors, A*/Dijkstra and bounded k-shortest alternatives, rationale v1.1,
+  and a visible budget-safe greedy fallback with a closed `fallback_reason`.
+  Merged into `feat/pentx-autonomy` via PR #48–#52 (`7f0b983` for S4b-5).
+- S5-1 business impact and local cost models: merged into `feat/s5-business-ux`
+  via PR #54 (`15c7347`). `scripts/lib/business_impact.py` and
+  `config/cost_models.json` provide a versioned local catalog, closed
+  field/secret validation, and read-only resolution with `Operator-Provided` >
+  `Model-Based-Estimate` > `Not-Quantified` precedence on `BusinessAsset`/`Data`
+  nodes only; scores and ranges preserve their units without invented conversions
+  or values. The planner optionally consumes impact weights through the dynamic
+  cost wrapper, degrades with `cost_unavailable` when required impact is missing,
+  and records a bounded validated trace in rationale v1.2 (backward-compatible
+  with 1.0/1.1).
+- S5-2 print-ready executive summary (merged into `feat/s5-business-ux` via PR
+  #55, `f2bb154`): `build_exec_summary()` and
+  `build_exec_summary_html()` accept optional mission context and render a
+  structured A4 one-page HTML sheet plus Markdown mirror covering scope,
+  authorization/mandate, findings and evidence status, separate action outcomes,
+  labeled business impact/ranges, uncertainties/conflicts/confidence, degraded
+  state, data gaps, assumptions, and limitations. Dynamic content is escaped and
+  redacted, `Confirmed` without a replayable artifact is downgraded to
+  `Suspected`, and `mission_report.write_summary()` regenerates the compact
+  summary from findings and mission context instead of appending the full
+  Mission Control section.
+- S5-3 read-only observatory (merged into `feat/s5-business-ux` via PR #56,
+  `c351543`): `lib/observation_service.py` builds a deterministic snapshot from
+  mission state, trace/action journal, approval ledger, findings, reports, and
+  graph metadata without mutating mission files or inventing mode/values;
+  read-only approval-ledger and action-journal helpers are added. `pentx observe`
+  renders readable text or the same JSON, while `observation_server.py` and
+  `observation_ui/` provide a loopback-only, token-authenticated dashboard with
+  bearer rotation, strict CSP/headers, rate limiting, allowlisted reports,
+  `sessionStorage`, and no inline script/style. Phase 4 heuristics are surfaced
+  as `Suspected`, findings without replayable artifacts are downgraded, and all
+  dynamic content is escaped/redacted.
+- S5-4 canonical autonomy modes and durable notifications (merged into
+  `feat/s5-business-ux` via PR #57, `ba21b61` after green CI):
+  `lib/autonomy_mode.py` makes `co_pilot` the default and only allows
+  `auto_pilot` through a signed mandate plus an explicit operator
+  hash-confirmed `prepare → analyze → commit` workflow, backed by the
+  hash-chained `mission/mode-transitions.jsonl` ledger and automatic journaled
+  safety downgrades; legacy aliases normalize at boundaries and can never
+  activate Auto-Pilot. `lib/notifications.py` adds the durable hash-chained
+  `mission/notifications.jsonl` outbox with separate atomic acknowledgements,
+  deduplication/conflict detection, and secret redaction. `lib/mode_cli.py`
+  exposes `pentx mode` and `pentx notifications`, rejecting agent-originated
+  mode transitions. `RiskGate`, `Mission`, `ObservationService`, and the
+  observation CLI resolve the confirmed ledger as the single source of truth
+  for mode/fallback warnings, notifications, and safety downgrade hooks.
+- C1 shared runtime contracts and command service (merged into
+  `feat/s5-business-ux` via PR #59, `206ee69`): ADR-0013 immutable
+  `ActorRef`, `ExecutionContext`, `BranchLease`, `AgentSpec`,
+  `ModuleManifest`, and `KnowledgeRef`; closed immutable `CommandRegistry`;
+  `CommandService` with durable single-writer leases, fencing epochs,
+  `request_id` idempotency, hash-chained `commands.jsonl`/`leases.jsonl`,
+  secret-free audit, and the `branch.resume` pilot preserving mandate, scope,
+  gate, approval, and compensation controls. `ObservationService` exposes
+  read-only `commands`/`leases` projections (schema `1.1`).
+- C2 immutable module registry (merged via PR #60, `ca83cc1`): `ModuleRegistry`
+  validates the strict local `config/modules.json` catalog, rejects duplicate
+  IDs, missing/cyclic dependencies, duplicate commands, malformed or oversized
+  declarations, and secrets; requires exact coherence with `CommandRegistry`
+  and exposes read-only `modules`/`agents` projections (schema `1.2`). No
+  dynamic registration, import, entrypoint, loading, or authority is added.
+- C3 immutable module command bindings (merged via PR #61, `63fd5af`):
+  `ModuleBindingRegistry` assigns known modules to registered `CommandSpec`
+  objects, rejects missing/extra/duplicate/unknown/ambiguous bindings and
+  secrets, binds `mission-core` → `branch.resume`, and revalidates against
+  `ModuleRegistry`; `ObservationService` exposes read-only `bindings`
+  projections (schema `1.3`) without imports, dynamic loading, or authority.
 
 ### Changed
 
+- S5 gate documentation alignment (documentation-only; no runtime behavior
+  change): status, backlog, acceptance criteria, release gate/checklist,
+  implementation plan, architecture, interfaces, ADR-0013, testing, risks,
+  READMEs, SKILL, and CHANGELOG now record PR #54–#61, the inclusion of C1–C3
+  in the S5 gate, the absence of `pentx command` from `pentx-autonomy-s5`, the
+  promotion path `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` with
+  tag `pentx-autonomy-s5`, and the C4 freeze on `feat/c4-command-cli` with its
+  two required fixes before resumption. D1–D6 and E1–E4 are recorded only as
+  proposals to validate (no implementation commitment), including the
+  D5 artex-phantom-inspired scope-proposal, mandatory traffic proxy, sandboxed
+  shell/Kali, two-stage dynamic tooling, and persistent event-driven planner/
+  bounded orchestration concepts; no AGPL code is imported.
+- S5-5 documentation honesty and release readiness (documentation-only; no
+  runtime behavior change): README, SKILL, reporting design, status, and release
+  docs now state that `--swarm`/`--obscura` are unavailable and explicitly
+  rejected, that execution is single-agent/single-mission-branch (`branch_id`
+  defaults to `main`) rather than parallel orchestration, that Phase 4 heuristic
+  JSON outputs remain `Suspected`, and that any `Confirmed` finding without a
+  valid replayable artifact is normalized/downgraded to `Suspected`. The release
+  checklist now records reproducible verification commands, local Termux
+  evidence, known limitations, completed CI/review, and the remaining security
+  review/demo, promotion, and tag steps.
 - Documentation now defines the normative target doctrine: Mandate + Risk Budget
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
-- CI will run on the `feat/pentx-autonomy` program branch.
+- CI runs on the `feat/pentx-autonomy` program branch (and was extended to the
+  S0–S3 safety modules).
 - `RiskGate` and `RiskManager` estimate and consume risk budget per action,
   including cache hits, high-risk allows, ephemeral Tier 3, and human-approved
   decisions; `PLAN` approvals do not consume budget, and feedback updates the
@@ -169,9 +295,62 @@ All notable changes to the Pentx skill are documented here. The format follows
   compensation timeouts use a daemon thread that cannot kill a blocked adapter,
   so timeouts fail closed as `Compensation-Failed` with branch suspension and
   adapters must honor cancellation.
+- S4a-1 through S4a-3 AssetGraph core: event-sourced node/edge model
+  (`scripts/lib/asset_graph.py`), hash-chained JSONL graph events with fsync,
+  SQLite snapshots and fail-closed replay/loader (`graph_events.py`,
+  `graph_loader.py`), discovery/scan/vuln ingestion and multi-level correlation
+  (`graph_ingest.py`), and mission/report graph lifecycle integration. Merged
+  into `feat/pentx-autonomy` via PR #44 and #45 (`545935f`).
+- S4a-4 confidence and invalidation (merged via PR #46 at `fb3f1e0`):
+  versioned noisy-OR confidence with
+  source trust, source/artifact deduplication, per-family cap, deterministic
+  freshness decay, conflict penalty, fail-closed invalid signals, and
+  per-action `min_confidence` overrides; graph ingestion persists/idempotently
+  merges confidence signals, reconciles policy versions, refreshes stale facts,
+  and journals invalidations; evidence invalidation updates dependents and
+  supersession; planner/mission propagate graph confidence, mark motivated
+  disambiguation, and invalidate on policy/scope/mandate/evidence changes;
+  dedicated tests cover ADR-0007, graph invalidation, stale facts, planner, and
+  mission integration.
 
 ### Notes
 
-- Phase 0 changes documentation only; runtime behavior is unchanged.
-- Sprint 0 (safety foundations) starts after this documentation is merged into
-  `feat/pentx-autonomy`.
+- Phase 0 changes documentation only; runtime behavior was unchanged.
+- Phase 0 and Sprints S0–S4b are complete. S0 (`a1df4e7`, PR #20) and S3
+  (`d08bfbd`, PR #40) are promoted to `main` under tags `pentx-autonomy-s0` and
+  `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
+  milestone. S3 closure PR #39 (`399d35e`), CodeQL hardening PR #41 (`83dae0e`,
+  818 tests green), and sync PR #42 (`88cacd0`) preceded the promotion.
+- Sprint 4a was closed via PR #47 (`1816fba`, S4a-5) and Sprint 4b via PR #48–#52
+  (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
+  separate `main` gate.
+- Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`: S5-1 via PR #54
+  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4
+  via PR #57 (`ba21b61`), S5-5 via PR
+  [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`),
+  C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61
+  (`63fd5af`). The only remaining promotion gate to `main` is S5 including
+  C1–C3, through `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with
+  tag `pentx-autonomy-s5`.
+- C4 (`pentx command`) is frozen in place on `feat/c4-command-cli` (uncommitted
+  WIP, not merged, not part of `pentx-autonomy-s5`). After the S5 gate it
+  resumes with fixes for the `pentx.py` help regression and the premature
+  `MissionController` instantiation at `command_cli.py:454`. There is no
+  `pentx command` CLI in the S5 release.
+- S5 release notes (`pentx-autonomy-s5`, pending security review/demo and
+  promotion): this release delivers business-impact labels/ranges, the A4
+  executive summary, the read-only `pentx observe` CLI/dashboard, canonical
+  Co-Pilot/Auto-Pilot modes with durable notifications, documentation honesty/
+  release readiness, and internal C1–C3 runtime foundations (shared contracts,
+  closed command service, immutable module registry/bindings, read-only
+  observation projections). S5-5 itself has no runtime, CLI, or API migration.
+  Known limitations: there is one agent and one mission branch (`branch_id`
+  defaults to `main`); `--swarm`/`--obscura` are rejected; no `pentx command`
+  CLI is exposed; C4 remains frozen outside S5; Phase 4 heuristic outputs remain
+  `Suspected`; the CI graph-benchmark margin on Python 3.12 is tight (first
+  S5-5 run measured p95 896.457 ms against the 750 ms CI budget and passed on
+  rerun; candidate D4 watchpoint). Security review and controlled gate demo,
+  promotion through `feat/pentx-autonomy` to `main`, and tag creation remain.
+- D1–D6 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
+  proposals to validate only; no implementation, schedule, or priority is
+  committed. No AGPL code is imported.

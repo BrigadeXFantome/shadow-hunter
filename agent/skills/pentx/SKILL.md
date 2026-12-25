@@ -1,6 +1,6 @@
 ---
 name: pentx
-description: Advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) agent that uses advanced web-app and server pentest tools (nmap, nuclei, sqlmap, httpx, ffuf, nikto, amass) to perform recon, scanning, vuln assessment, exploitation with detailed PoC, and reporting. Generates detailed proof-of-concept for every finding. Only run against authorized targets.
+description: Advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) agent that uses advanced web-app and server pentest tools (nmap, nuclei, sqlmap, httpx, ffuf, nikto, amass) to perform recon, scanning, vuln assessment, exploitation with captured PoC evidence, and reporting. Produces evidence-backed reports: Confirmed findings require a replayable proof-of-concept artifact; heuristic Phase 4 outputs remain Suspected. Only run against authorized targets.
 compatibility: Requires python3 with requests+beautifulsoup4. Works best with nmap nuclei httpx sqlmap ffuf nikto amass subfinder installed.
 metadata:
   phases: "5"
@@ -13,18 +13,56 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. The signed mandate is enforced at runtime: missing
-> mandates stop in `awaiting_mandate`, legacy bypasses are removed, and
-> `--gate-absent` is the only explicit audited absence mode. Destruction
-> profiles, signed windows, destructive batches, verified compensation, and
-> branch-local suspension are enforced for S3. The CLI still accepts legacy
-> `assisted`/`full` workflow aliases, but a plan approval is **not** blanket
-> authorization. Where this file conflicts with `docs/adr/` or `docs/VISION.md`,
-> the ADRs/vision win. See `docs/README.md`.
+> replayable artifact. Sprints S0–S4b are complete and implemented on
+> `feat/pentx-autonomy`: S0 (PR #20) and S3 (PR #40, `d08bfbd`) are on `main`
+> under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2
+> (PR #27–#32) shipped in the S3 milestone; S4a (AssetGraph, noisy-OR confidence,
+> invalidation, and benchmark/privacy) closed via PR #47 (`1816fba`); S4b
+> (dynamic cost, goal selectors, alternatives, and degraded planner fallback)
+> closed via PR #52 (`7f0b983`). Sprints 4a and 4b are not `main` promotion
+> gates. Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
+> business-impact resolution, optional planner weighting, and rationale v1.2)
+> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (print-ready
+> executive summary with A4 HTML and Markdown mirror) was merged via PR #55
+> (`f2bb154`). S5-3 (read-only observation service, `pentx observe` CLI, and
+> authenticated local loopback dashboard) was merged into `feat/s5-business-ux`
+> via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
+> transitions, durable notifications, and gate/mission/observation/CLI
+> integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
+> after green CI; S5-5 (documentation honesty and release) is `done` (merged
+> via PR #58, `eacdaf8`). C1–C3 are merged into `feat/s5-business-ux` and
+> included in the S5 gate: C1 via PR #59 (`206ee69`), C2 via PR #60
+> (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime contracts, a
+> closed command service with durable leases/audit, an immutable module
+> registry, and immutable module bindings, without exposing a `pentx command`
+> CLI, dynamic loading, or extra authority. The only remaining `main` promotion
+> gate is S5 including C1–C3, via `feat/s5-business-ux` →
+> `feat/pentx-autonomy` → `main`, with tag `pentx-autonomy-s5`. C4
+> (`pentx command`) is frozen on `feat/c4-command-cli` and resumes after the
+> S5 gate. D1–D6 and E1–E4 are proposals only, not committed functionality.
+> The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> removed, and `--gate-absent` is the only explicit audited absence mode.
+> Destruction profiles, signed windows, destructive batches, verified
+> compensation, and branch-local suspension are enforced. The CLI still accepts
+> legacy `assisted`/`full` workflow aliases, but a plan approval is **not**
+> blanket authorization. S5-5 docs are merged; S5 security review, controlled
+> demo, and promotion remain; runtime behavior is unchanged.
+> Where this file conflicts with `docs/adr/` or `docs/VISION.md`, the
+> ADRs/vision win. See `docs/README.md`.
+>
+> **Runtime model:** Pentx runs a single agent on one mission branch at a time
+> (`branch_id` defaults to `main`). Suspension, budgets, and circuit breaking
+> are branch-scoped safety controls, not parallel multi-agent or multi-branch
+> orchestration. `--swarm` and `--obscura` are unavailable and rejected with
+> exit code 2; only the default mission and legacy single-phase runs execute.
+> There is no `pentx command` CLI in S5, and the deferred scope/traffic-proxy/
+> sandbox/dynamic-tooling/planner-orchestration concepts are proposals only.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
-penetration testing** in order and produces a detailed report with
-**working Proof-of-Concept (PoC)** for every confirmed vulnerability.
+penetration testing** in order and produces a detailed report. A `Confirmed`
+finding requires a replayable Proof-of-Concept (PoC) artifact; heuristic
+Phase 4 outputs and findings without valid replayable evidence remain
+`Suspected`.
 
 ---
 
@@ -84,8 +122,8 @@ generic core phase skips its overlapping checks to avoid duplicate probes. The
 planner routes through technique cards and records applicable, covered, blocked
 and not-applicable techniques in `mission/coverage.json`.
 
-Scope is fail-closed in the target doctrine: active roots only, CNAME/CDN
-vhost-only with pinned addresses, metadata/link-local/loopback excluded.
+Scope is fail-closed in the runtime: active roots only, CNAME/CDN vhost-only
+with pinned addresses, metadata/link-local/loopback excluded.
 `--super-audit --operator-scope` may narrow or clarify the signed mandate; it
 cannot broaden it. Third-party assets are quarantined.
 
@@ -165,22 +203,26 @@ signed auto-approval cases.
 | `owscan` | web vulnerability scanner — supplements nuclei with additional detection. | 1,3 |
 
 ### Tool Manager (onex integration)
-onex is a package manager for 370+ hacking tools. Use it to install missing pentx tools:
+onex is a package manager for 370+ hacking tools. Use it to install missing pentx tools. The same commands are available through `pentx.py` (`--tools`) or directly through `lib/tool_manager.py`:
 ```bash
 # Check tool status
-python3 lib/tool_manager.py status
+python3 pentx.py --tools status
+# Equivalent direct form: python3 lib/tool_manager.py status
 
 # Auto-install all missing tools
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
+# Equivalent direct form: python3 lib/tool_manager.py auto
 
 # Install specific tool
-python3 lib/tool_manager.py install nikto
-python3 lib/tool_manager.py install amass
-python3 lib/tool_manager.py install subfinder
+python3 pentx.py --tools install nikto
+python3 pentx.py --tools install amass
+python3 pentx.py --tools install subfinder
 
 # List all available onex tools
-python3 lib/tool_manager.py list
+python3 pentx.py --tools list
 ```
+Tool installation succeeds only when the binary is available in `PATH`; a zero
+onex exit code alone is not reported as success.
 
 ### OWScan Integration
 owscan supplements nuclei in Phase 1 and Phase 3 for additional web vuln detection:
@@ -204,17 +246,17 @@ See `references/tools-matrix.md` for the full accuracy/correlation strategy.
 ### 0. Install missing tools (first time)
 ```bash
 cd ~/.pi/agent/skills/pentx/scripts
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
 # Or install specific tools:
-# python3 lib/tool_manager.py install nikto
-# python3 lib/tool_manager.py install amass
+# python3 pentx.py --tools install nikto
+# python3 pentx.py --tools install amass
 ```
 
 ### 1. Check available tools
 ```bash
 bash tools_check.sh
 # Or via Python:
-# python3 lib/tool_manager.py status
+# python3 pentx.py --tools status
 ```
 
 ### 2. Run the default mission
@@ -234,16 +276,17 @@ This runs the OODA mission loop in a durable session and writes to
 - `mission/summary.md` — session, profile, coverage, gate decisions and OODA timeline
 - `mission/approvals.jsonl` — append-only human decision journal
 - `gate-audit.jsonl` — risk-gate audit trail
-- `report.html` — executive summary + detailed PoC cards
+- `report.html` — full technical report with detailed PoC cards
+- `exec-summary.html` — one-page A4 print-ready executive summary
+- `exec-summary.md` — Markdown mirror of the executive summary
 - `report.md` — full technical report
-- `exec-summary.md` — leadership summary
 - `findings-merged.json` — machine-readable findings
 - `findings.csv` — spreadsheet export
 - `findings.sarif` — SARIF 2.1.0 export for CI/CD
 - `poc-full/*.txt` — individual PoC artifacts
 
-**Target doctrine:** a signed mandate is required and Co-Pilot is the default.
-The mandate is verified at every gate/mission/CLI decision. If the default
+**Current enforcement:** a signed mandate is required and Co-Pilot is the
+default. The mandate is verified at every gate/mission/CLI decision. If the default
 mandate is missing in a TTY, Pentx offers the interactive wizard; non-TTY runs
 stop in `awaiting_mandate` with the command to run. Use `--gate-absent` only for
 an explicit, audited exception (label `GateAbsent`, mutually exclusive with
@@ -334,20 +377,28 @@ breakdown, useful for targeted reruns or debugging.
 **Command:** `python3 pentx.py <target> --phase 3`
 **Deliverable:** `output/phase3-vuln/{sqlmap/, findings.jsonl}`
 - SQLi (sqlmap, safe `--batch`), LFI/XSS/SSRF probes, security-headers, TLS check.
-- **Every confirmed vuln gets a PoC** (captured request/response).
+- **A confirmed finding requires a replayable PoC** (captured request/response); without one it remains `Suspected`.
 
-### Phase 4 — Exploitation & PoC Generation
+### Phase 4 — Exploitation & PoC Capture
 **Command:** `python3 pentx.py <target> --phase 4`
-**Deliverable:** `output/phase4-exploit/{findings.jsonl, poc/*.txt}`
-- Safe, reversible validation only.
+**Deliverable:** `output/phase4-exploit/{findings.jsonl, poc/*.txt, heuristic JSON}`
+- Authorized, bounded validation only; no destructive action bypasses the gate.
 - sqlmap `--dump` (one table) for confirmed SQLi; default-cred test; banner grab.
-- PoC artifact files generated per finding.
+- Captured PoC artifacts are written when a request/response is available, not
+  automatically for every finding.
+- Phase 4 heuristic JSON outputs (`post-exploit.json`, `lateral-movement.json`,
+  `data-exfil.json`, `persistence.json`, `token-theft.json`,
+  `credential-dumping.json`) are always labelled `Suspected` in the observation
+  service/dashboard and never counted as `Confirmed`.
 
 ### Phase 5 — Reporting
 **Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
-**Deliverable:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
-- Merges all findings, dedups, classifies Confirmed/Potential/Info.
-- Full technical report + executive summary + detailed PoC for each finding.
+**Deliverable:** `output/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
+- Merges findings, deduplicates, and normalizes statuses: `Confirmed` requires a
+  valid replayable artifact; otherwise the finding is downgraded to `Suspected`.
+- Full technical report, print-ready executive summary, and PoC details only
+  where captured request/response evidence exists; heuristic outputs remain
+  `Suspected`.
 - CSV and SARIF 2.1.0 exports for spreadsheets and CI/CD.
 
 > See `references/methodology.md` for the detailed methodology, PoC template, and
@@ -357,8 +408,9 @@ breakdown, useful for targeted reruns or debugging.
 
 ## PoC Format (enforced)
 
-Every Confirmed finding MUST include a reproducible PoC. The report generator
-emits, for each finding:
+Every `Confirmed` finding MUST include a replayable, artifact-backed PoC.
+Findings without valid evidence are normalized to `Suspected`. For findings
+with captured request/response evidence, the report generator emits:
 
 1. **Description** + CWE + affected endpoint/parameter.
 2. **Evidence** — raw tool output.
@@ -369,7 +421,8 @@ emits, for each finding:
 5. **Remediation** — specific, actionable fix.
 6. **Impact** — what an attacker achieves.
 
-PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt`.
+PoC artifacts are written to `output/poc-full/poc-<host>-<port>-<name>.txt` only
+when captured request/response evidence is present.
 
 ---
 
@@ -425,7 +478,8 @@ output/
 │   ├── phase4-exploit/       # poc artifacts, banner verification
 │   ├── report.html           # HTML report (exec + PoC cards)
 │   ├── report.md             # Full technical Markdown report
-│   ├── exec-summary.md       # Leadership summary
+│   ├── exec-summary.html     # Print-ready A4 executive summary
+│   ├── exec-summary.md       # Leadership summary (Markdown mirror)
 │   ├── findings-merged.json  # Machine-readable findings
 │   ├── findings.csv          # Spreadsheet export
 │   ├── findings.sarif        # SARIF 2.1.0 export for CI/CD
@@ -455,10 +509,20 @@ output/
 - `scripts/lib/mandate.py` — signed mandate schema, canonicalization, HMAC verification
 - `scripts/lib/mandate_wizard.py` — interactive questionnaire, answers-file form, summary sheet
 - `scripts/lib/mandate_evolution.py` — dynamic signed amendments and `0600` proposal store
+- `scripts/lib/ephemeral_attestation.py` — two-signal Tier 3 ephemeral attestation
 - `scripts/lib/scope_resolver.py` — complete fail-closed scope resolver
 - `scripts/lib/scope_context.py` — scope enforcement context (fail-closed)
 - `scripts/lib/risk_gate.py` — mandate/scope/budget gate and approvals
+- `scripts/lib/risk_budget.py` — atomic risk budgets and durable ledger
+- `scripts/lib/baseline_calibration.py` — bounded baseline calibration and fallback
+- `scripts/lib/detection_score.py` — versioned adaptive DetectionScore
+- `scripts/lib/circuit_breaker.py` — branch-scoped circuit breaker and typed suspension
+- `scripts/lib/destruction_policy.py` — authoritative destruction tiers and profiles
+- `scripts/lib/destructive_window.py` — signed single-use destructive windows
+- `scripts/lib/destructive_gate.py` — bounded destructive batches and gate integration
+- `scripts/lib/compensation.py` — verified compensation plans and adapters
 - `scripts/lib/approvals.py` — append-only, hash-chained approval ledger
+- `scripts/lib/action_journal.py` — hash-chained action WAL
 - `scripts/lib/approval_api.py` — loopback HTTP approval API
 - `scripts/lib/approval_client.py` — approval API client
 - `scripts/lib/execution_policy.py` — execution profiles, directives, human authorization

@@ -38,13 +38,19 @@ jobs:
       - name: Install runtime dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile Python sources
-        run: python -m compileall -q lib tests
+        run: python -m compileall -q lib tests benchmark_graph.py benchmark_planner.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -q
       - name: Run planner benchmark
         run: python benchmark_planner.py
       - name: Verify benchmark JSON output
         run: python benchmark_planner.py --json --output /tmp/pentx-benchmark.json
+      - name: Run graph benchmark
+        run: python benchmark_graph.py
+      - name: Verify graph benchmark JSON output
+        run: |
+          python benchmark_graph.py --json --output /tmp/pentx-graph-benchmark.json
+          python -c "import json; data = json.load(open('/tmp/pentx-graph-benchmark.json')); assert data['status'] == 'pass'; assert data['fixture']['nodes'] == 10000 and data['fixture']['edges'] == 50000; assert data['metrics']['cold_load_plan_ms']['p95_ms'] <= data['thresholds']['graph_load_plan_ms']; assert data['memory']['peak_mb'] <= data['thresholds']['max_memory_mb']"
       - name: Verify skill-pack CLI
         run: python pentx.py --list-skill-packs
 
@@ -81,4 +87,4 @@ jobs:
           coverage run --source=lib -m unittest discover -s tests -q
           coverage report --fail-under=85
       - name: Coverage (safety modules)
-        run: coverage report --include="lib/approvals.py,lib/execution_policy.py,lib/risk_policy.py,lib/action_journal.py,lib/scope_context.py,lib/scope_resolver.py,lib/ephemeral_attestation.py,lib/mandate.py,lib/mandate_evolution.py,lib/mandate_wizard.py,lib/risk_budget.py,lib/destruction_policy.py,lib/destructive_window.py,lib/baseline_calibration.py,lib/detection_score.py,lib/circuit_breaker.py,lib/destructive_gate.py,lib/compensation.py" --fail-under=90
+        run: coverage report --include="lib/approvals.py,lib/execution_policy.py,lib/risk_policy.py,lib/action_journal.py,lib/scope_context.py,lib/scope_resolver.py,lib/ephemeral_attestation.py,lib/mandate.py,lib/mandate_evolution.py,lib/mandate_wizard.py,lib/risk_budget.py,lib/destruction_policy.py,lib/destructive_window.py,lib/baseline_calibration.py,lib/detection_score.py,lib/circuit_breaker.py,lib/destructive_gate.py,lib/compensation.py,lib/runtime_contracts.py,lib/module_registry.py,lib/module_bindings.py" --fail-under=90

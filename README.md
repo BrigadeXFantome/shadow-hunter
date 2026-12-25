@@ -1,8 +1,10 @@
 # pentest-pi
 
-Autonomous bug-hunting harness — paste a URL, get a report. The default `assisted` mission asks for one plan approval before execution (`--approve-plan` for non-interactive runs, or `--autonomy full` to skip the plan gate). Uses OWASP Top 10 2021 as its vulnerability framework.
+Autonomous bug-hunting harness — paste a URL, get a report. Missions run under a signed mandate unless `--gate-absent` is explicitly declared and audited; legacy `--autonomy assisted`/`full` flags remain workflow aliases for plan approval, never authorization bypasses. Uses OWASP Top 10 2021 as its vulnerability framework.
 
-> **Program status (2026-12-15):** Pentx is in the foundation-remediation phase for the **Pentx Autonomy** program. S0-1 (action journal), S0-2 (fail-closed approval ledger), S0-4 (fail-closed scope), S0-7 (quality/security CI) are merged and S0-3 (authenticated loopback approval API) is in review. Remaining legacy paths (evidence integrity/redaction, shell hygiene, gate cache) are scheduled in S0-5/S0-6/S0-8. The target doctrine — signed mandate, fail-closed scope, risk budget, two-signal Tier 3, evidence-backed reporting, Co-Pilot by default — is documented in [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md) and will be fully implemented in sprints S0–S5. Do not use the current runtime on targets where these guarantees are required.
+> **Program status (2026-12-25):** Phase 0 and Sprints 0–4b of the **Pentx Autonomy** program are complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a (AssetGraph, event sourcing, confidence/invalidation, benchmark and privacy) was closed via S4a-5 PR #47 (`1816fba`); Sprint 4b (dynamic cost, goal selectors, alternatives and degraded planner fallback) was closed via S4b-5 PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not promotion gates to `main`. Sprint 5 tasks and runtime lots C1–C3 are complete on `feat/s5-business-ux`: S5-1 via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`). The only remaining promotion gate to `main` is S5 including C1–C3, through `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with tag `pentx-autonomy-s5`. The S5 release does not expose a `pentx command` CLI; C4 is frozen on `feat/c4-command-cli` and resumes after S5. Post-C4 proposals D1–D6 and E1–E4 are documented as proposals only, not committed functionality. See [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md). Do not use the runtime on targets without explicit authorization.
+
+> **Runtime model:** Pentx currently runs a single agent on one mission branch at a time (`branch_id` defaults to `main`). Branch suspension, budgets, and circuit breaking are safety/isolation controls, not parallel multi-agent or multi-branch orchestration. C1–C3 add internal runtime contracts, a closed command service, an immutable module registry, and immutable module bindings, without dynamic loading or extra authority. `--swarm` and `--obscura` are unavailable and explicitly rejected; only the default mission and legacy single-phase runs execute.
 
 ## Documentation
 
@@ -17,7 +19,7 @@ Autonomous bug-hunting harness — paste a URL, get a report. The default `assis
 pentest-pi "pentest https://target.example.com"
 ```
 
-That's it. The agent runs the full 5-phase VAPT (recon → scan → vuln → exploit → report), then digs deeper into every finding with additional tooling until no new vulns are found. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
+That's it. The agent runs the 5-phase VAPT flow (recon → scan → vuln → exploit → report) and writes evidence-backed findings plus any unresolved data gaps. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
 
 ## Install (fresh Termux)
 
@@ -76,8 +78,9 @@ python3 pentx.py https://target --phase 3           # vuln assessment only
 python3 pentx.py https://target --no-exploit        # skip exploitation
 python3 pentx.py https://target --fast              # nuclei only (skip nmap)
 python3 pentx.py --check                            # check tool availability
-python3 tools_check.sh                              # same check
-python3 lib/tool_manager.py auto                    # install missing tools
+python3 pentx.py --tools status                     # same check via tool manager
+python3 tools_check.sh                              # same shell check
+python3 pentx.py --tools auto                       # install missing tools via onex
 ```
 
 ---
@@ -193,7 +196,7 @@ bash tools_check.sh
   ✅ requests, beautifulsoup4
 ```
 
-Install optional tools: `python3 lib/tool_manager.py auto`
+Install optional tools: `python3 pentx.py --tools auto` (direct equivalent: `python3 lib/tool_manager.py auto`). Tool installation succeeds only when the binary is available in `PATH`; a zero `onex` exit code alone is not reported as success.
 
 ---
 
@@ -205,9 +208,10 @@ output/
 ├── phase2-scan/            # nmap XML, ffuf dirs, nikto, findings
 ├── phase3-vuln/            # sqlmap, LFI/XSS/SSRF PoCs, headers, TLS, auth checks
 ├── phase4-exploit/         # PoC artifacts, banner verification
-├── report.html             # HTML report with PoC cards
+├── report.html             # Full technical HTML report with PoC cards
 ├── report.md               # Full technical Markdown report
-├── exec-summary.md         # Leadership summary
+├── exec-summary.html       # One-page A4 print-ready executive summary
+├── exec-summary.md         # Executive summary (Markdown mirror)
 ├── findings-merged.json    # Machine-readable findings (use this to dig deeper)
 └── poc-full/               # Per-finding PoC .txt artifacts
 ```
@@ -276,4 +280,4 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.
 
 ## Safety
 
-Non-destructive only. No DoS, no data destruction, no lateral movement. sqlmap uses `--batch`. All HTTP probes use short timeouts.
+Authorized targets only. Missions require a signed mandate unless `--gate-absent` is explicitly declared and audited. Scope is fail-closed, Co-Pilot is the default mode, and Tier 3/destructive actions require two ephemeral signals or a signed window plus compensation. The runtime enforces these controls together with the S4a AssetGraph/confidence and S4b dynamic-cost/planner layers on the programme branch (S0 and S3 are promoted to `main`; S4a/S4b are not separate `main` gates). Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux` via PR #54–#61; the S5 promotion gate (security review, controlled demo, promotion `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` with tag `pentx-autonomy-s5`) remains. The S5 release exposes no `pentx command` CLI; C4 is frozen on `feat/c4-command-cli` until after the S5 gate. See [SECURITY.md](SECURITY.md) and the [doctrine](agent/skills/pentx/SKILL.md).

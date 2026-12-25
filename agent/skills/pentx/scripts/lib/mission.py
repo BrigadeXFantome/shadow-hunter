@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import sys
@@ -12,7 +13,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional
 
 from action_executor import ActionExecutor, ActionResult
 from action_journal import (
@@ -20,11 +21,30 @@ from action_journal import (
     JOURNAL_FILENAME,
     SUSPENDED,
 )
+import autonomy_mode
+import notifications
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from baseline_calibration import CalibrationResult
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
+from confidence import (
+    ConfidencePolicy,
+    confidence_map_from_graph,
+    stale_fact_ids,
+)
 from coverage_matrix import CoverageMatrix
+from graph_events import (
+    GRAPH_EVENTS_FILENAME,
+    GraphError,
+    GraphIntegrityError,
+    GraphReadOnlyError,
+    GraphSecretError,
+    GraphValidationError,
+    GraphWriteError,
+)
+from graph_ingest import GraphDelta, GraphIngestor
+from graph_loader import DEFAULT_SNAPSHOT_FILENAME, GraphLoader
+from graph_performance import PerformanceBudget
 from mission_trace import TRACE_FILENAME, MissionTrace
 from pentx_common import FindingsStore, PHASE_DIRECTORIES
 from planner import Planner
@@ -274,7 +294,7 @@ class MissionController:
         scope_resolver: Optional[Callable[[str], Any]] = None,
         approve_plan: Optional[bool] = None,
         approve_actions: Optional[Iterable[str]] = None,
-        autonomy: str = "assisted",
+        autonomy: str = "co_pilot",
         session: Optional[SessionRecord] = None,
         session_root: Any = None,
         session_name: Optional[str] = None,
@@ -295,8 +315,10 @@ class MissionController:
         calibrator: Optional[Any] = None,
         compensation_controller: Optional[Any] = None,
         compensation_plans: Optional[Any] = None,
+        confidence_policy: Optional[Any] = None,
     ):
         self.target = str(target)
+        self.confidence_policy = ConfidencePolicy.from_value(confidence_policy)
         self.target_port = int(target_port) if target_port else None
         self.goal = str(goal or "RECON").upper()
         self.fresh = bool(fresh)
@@ -430,11 +452,16 @@ class MissionController:
             for item in (approve_actions or [])
             if str(item).strip()
         ]
-        self.autonomy = str(autonomy or "assisted").strip().lower()
-        if self.autonomy == "adaptive":
-            self.autonomy = "assisted"
-        if self.autonomy not in ("assisted", "full"):
-            raise ValueError("autonomy must be assisted or full")
+        self.autonomy_input = str(autonomy or "co_pilot").strip().lower()
+        normalized_autonomy = autonomy_mode.normalize_mode(
+            self.autonomy_input, allow_legacy=True
+        )
+        if normalized_autonomy is None:
+            raise ValueError("autonomy must be co_pilot or auto_pilot")
+        self.autonomy = normalized_autonomy
+        self.autonomy_legacy = autonomy_mode.is_legacy_mode_alias(
+            self.autonomy_input
+        )
         self.interactive = (
             sys.stdin.isatty() and sys.stdout.isatty()
             if interactive is None
@@ -455,6 +482,10 @@ class MissionController:
         ).strip() or "main"
         self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
+        if self.gate is not None:
+            self.gate._mode_ledger_path_override = (
+                self.mission_dir / autonomy_mode.MODE_LEDGER_FILENAME
+            )
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
         self.profile_path = self.mission_dir / "target-profile.json"
@@ -463,8 +494,906 @@ class MissionController:
         self.trace: Optional[MissionTrace] = None
         self.journal_path = self.mission_dir / JOURNAL_FILENAME
         self.journal: Optional[ActionJournal] = None
+        self.graph_dir = self.mission_dir / "graph"
+        self.graph_events_path = self.graph_dir / GRAPH_EVENTS_FILENAME
+        self.graph_snapshot_path = self.graph_dir / DEFAULT_SNAPSHOT_FILENAME
+        self.graph_export_path = self.graph_dir / "graph-export.json"
+        self.graph_loader: Optional[GraphLoader] = None
+        self.graph_ingestor: Optional[GraphIngestor] = None
+        self.graph_delta: Optional[GraphDelta] = None
+        self._graph_unavailable = False
+        self._graph_last_snapshot_phase = 0
+        self._graph_last_snapshot_version = -1
+        self._graph_snapshot_written_at = ""
+        self._graph_gate_version = ""
+        self._graph_policy_version_seen = ""
+        self._graph_invalidation_initialized = False
+        self._last_mandate_fingerprint: Optional[str] = None
+        self._last_scope_fingerprint: Optional[str] = None
+        self._graph_scope_fingerprint = ""
+        self._performance_budget = PerformanceBudget.from_environment()
+        self._graph_load_ms = 0.0
+        self._graph_last_plan_ms = 0.0
+        self._graph_performance_degraded = False
+        self._graph_performance_reasons: List[str] = []
         self._started_monotonic: Optional[float] = None
         self._refresh_technique_actions()
+
+    @property
+    def last_graph_delta(self) -> Optional[GraphDelta]:
+        return self.graph_delta
+
+    def _graph_confidence_summary(
+        self,
+        graph: Any,
+        *,
+        now: Any = None,
+        policy: Any = None,
+    ) -> Dict[str, Any]:
+        active_policy = ConfidencePolicy.from_value(
+            policy if policy is not None else self.confidence_policy
+        )
+        stale = stale_fact_ids(graph, now=now, policy=active_policy)
+        stale_node_ids = sorted(str(item) for item in stale.get("nodes", ()))
+        stale_edge_ids = sorted(str(item) for item in stale.get("edges", ()))
+        conflict_nodes = 0
+        conflict_edges = 0
+        total_nodes = 0
+        total_edges = 0
+        versions = set()
+        confidences: List[float] = []
+        for node in graph.nodes():
+            total_nodes += 1
+            confidences.append(float(node.confidence))
+            if node.conflict_state == "conflict":
+                conflict_nodes += 1
+            props = node.properties if isinstance(node.properties, Mapping) else {}
+            model = props.get("confidence_model")
+            if isinstance(model, Mapping) and model.get("policy_version"):
+                versions.add(str(model.get("policy_version")))
+        for edge in graph.edges():
+            total_edges += 1
+            confidences.append(float(edge.confidence))
+            if edge.conflict_state == "conflict":
+                conflict_edges += 1
+            props = edge.properties if isinstance(edge.properties, Mapping) else {}
+            model = props.get("confidence_model")
+            if isinstance(model, Mapping) and model.get("policy_version"):
+                versions.add(str(model.get("policy_version")))
+        if getattr(graph, "policy_version", ""):
+            policy_version = str(graph.policy_version)
+        elif versions:
+            policy_version = sorted(versions)[-1]
+        else:
+            policy_version = str(active_policy.version)
+        return {
+            "policy_version": policy_version,
+            "policy_versions": sorted(versions),
+            "stale_nodes": len(stale_node_ids),
+            "stale_edges": len(stale_edge_ids),
+            "stale_node_ids": stale_node_ids,
+            "stale_edge_ids": stale_edge_ids,
+            "conflict_nodes": conflict_nodes,
+            "conflict_edges": conflict_edges,
+            "node_count": total_nodes,
+            "edge_count": total_edges,
+            "min_confidence": (
+                round(min(confidences), 6) if confidences else 0.0
+            ),
+            "max_confidence": (
+                round(max(confidences), 6) if confidences else 0.0
+            ),
+        }
+
+    @staticmethod
+    def _node_model(node: Any) -> Dict[str, Any]:
+        props = node.properties if isinstance(node.properties, Mapping) else {}
+        model = props.get("confidence_model")
+        return dict(model) if isinstance(model, Mapping) else {}
+
+    @staticmethod
+    def _edge_model(edge: Any) -> Dict[str, Any]:
+        props = edge.properties if isinstance(edge.properties, Mapping) else {}
+        model = props.get("confidence_model")
+        return dict(model) if isinstance(model, Mapping) else {}
+
+    def _graph_confidence_map(
+        self,
+        state: MissionState,
+        findings: Iterable[Dict[str, Any]],
+        *,
+        now: Any = None,
+        policy: Any = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        if self._graph_unavailable or self.graph_loader is None:
+            return {}
+        findings_list = list(findings or [])
+        mapping = confidence_map_from_graph(
+            self.graph_loader.graph,
+            findings_list,
+            now=now if now is not None else _utc_now(),
+            policy=policy if policy is not None else self.confidence_policy,
+        )
+        explicit_keys = {
+            str(item.get("key"))
+            for item in findings_list
+            if isinstance(item, Mapping)
+            and item.get("key")
+            and ("confidence" in item or "trust" in item)
+        }
+        if not explicit_keys:
+            return {}
+        return {
+            key: value
+            for key, value in mapping.items()
+            if key in explicit_keys
+        }
+
+    @staticmethod
+    def _planner_accepts(method: Any, name: str) -> bool:
+        try:
+            signature = inspect.signature(method)
+        except (TypeError, ValueError):
+            return False
+        if name in signature.parameters:
+            return True
+        return any(
+            parameter.kind == inspect.Parameter.VAR_KEYWORD
+            for parameter in signature.parameters.values()
+        )
+
+    def _sync_graph_invalidation(self, state: MissionState) -> None:
+        loader = self.graph_loader
+        if loader is None:
+            return
+        graph = loader.graph
+        version = str(int(graph.graph_version))
+        policy_version = str(
+            getattr(graph, "policy_version", "")
+            or self.confidence_policy.version
+        )
+        previous_version = self._graph_gate_version
+        previous_policy = self._graph_policy_version_seen
+        first = not self._graph_invalidation_initialized
+        graph_changed = not first and version != previous_version
+        policy_changed = not first and policy_version != previous_policy
+        if self.gate is not None:
+            try:
+                self.gate.graph_version = version
+                self.gate.asset_graph_version = version
+            except Exception:
+                pass
+            if graph_changed:
+                invalidate = getattr(self.gate, "invalidate_graph", None)
+                if callable(invalidate):
+                    invalidate("graph_version_changed")
+            if policy_changed:
+                invalidate = getattr(self.gate, "invalidate_policy", None)
+                if callable(invalidate):
+                    invalidate("confidence_policy_changed")
+        if graph_changed or policy_changed:
+            self.context.clear_authorization_cache()
+            reason = (
+                "graph_version_changed"
+                if graph_changed
+                else "confidence_policy_changed"
+            )
+            self._invalidate_planner_cost_cache(reason)
+            metadata = self._update_graph_metadata(state)
+            invalidation = {
+                "kind": reason,
+                "previous_graph_version": previous_version,
+                "graph_version": version,
+                "previous_policy_version": previous_policy,
+                "policy_version": policy_version,
+                "at": _utc_now(),
+            }
+            metadata["last_invalidation"] = invalidation
+            state.metadata["invalidation"] = invalidation
+        self._graph_gate_version = version
+        self._graph_policy_version_seen = policy_version
+        self._graph_invalidation_initialized = True
+
+    def _sync_scope_invalidation(self, state: MissionState) -> None:
+        fingerprint = self._scope_fingerprint_value(state)
+        self._graph_scope_fingerprint = fingerprint
+        if (
+            self._last_scope_fingerprint is not None
+            and fingerprint != self._last_scope_fingerprint
+        ):
+            if self.gate is not None:
+                invalidate = getattr(self.gate, "invalidate_scope", None)
+                if callable(invalidate):
+                    invalidate("scope_changed")
+            self.context.clear_authorization_cache()
+            self._invalidate_planner_cost_cache("scope_changed")
+            invalidation = {
+                "kind": "scope_changed",
+                "at": _utc_now(),
+            }
+            state.metadata["invalidation"] = invalidation
+            if state.metadata.get("graph") is not None:
+                self._graph_metadata(state)["last_invalidation"] = invalidation
+        self._last_scope_fingerprint = fingerprint
+
+    def _graph_metadata(self, state: MissionState) -> Dict[str, Any]:
+        metadata = state.metadata.get("graph")
+        if not isinstance(metadata, dict):
+            metadata = {}
+            state.metadata["graph"] = metadata
+        return metadata
+
+    def _invalidate_planner_cost_cache(self, reason: str) -> None:
+        invalidate = getattr(self.planner, "invalidate_cost_cache", None)
+        if callable(invalidate):
+            try:
+                invalidate(reason)
+            except Exception:
+                pass
+
+    def _planner_cost_cache_stats(self) -> Dict[str, Any]:
+        stats = getattr(self.planner, "cost_cache_stats", None)
+        if not callable(stats):
+            return {}
+        try:
+            value = stats()
+        except Exception:
+            return {}
+        return dict(value) if isinstance(value, Mapping) else {}
+
+    def _performance_metadata(
+        self, metadata: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        performance = metadata.get("performance")
+        if not isinstance(performance, dict):
+            performance = {}
+            metadata["performance"] = performance
+        performance["mode"] = (
+            "degraded" if self._graph_performance_degraded else "normal"
+        )
+        performance["budget"] = self._performance_budget.to_dict()
+        performance["graph_load_ms"] = round(float(self._graph_load_ms), 3)
+        performance["last_plan_ms"] = round(
+            float(self._graph_last_plan_ms), 3
+        )
+        performance["reasons"] = list(self._graph_performance_reasons)
+        cache_stats = self._planner_cost_cache_stats()
+        if cache_stats:
+            performance["cost_cache"] = cache_stats
+        performance.setdefault("last_benchmark", None)
+        return performance
+
+    def _set_performance_degraded(
+        self,
+        state: MissionState,
+        reason_code: str,
+        message: str = "",
+        *,
+        notice: bool = True,
+    ) -> None:
+        self._graph_performance_degraded = True
+        if reason_code and reason_code not in self._graph_performance_reasons:
+            self._graph_performance_reasons.append(reason_code)
+        metadata = self._update_graph_metadata(state)
+        performance = self._performance_metadata(metadata)
+        if message or reason_code:
+            performance["last_violation"] = {
+                "reason_code": str(reason_code or ""),
+                "message": str(message or reason_code or ""),
+                "at": _utc_now(),
+            }
+        metadata["degraded"] = True
+        if notice:
+            text = (
+                "performance budget exceeded; using cached plan costs and "
+                "greedy selection while preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_performance_degraded",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [GRAPH] {text}")
+
+    def _record_graph_load_performance(
+        self, state: MissionState, load_ms: float
+    ) -> None:
+        self._graph_load_ms = max(0.0, float(load_ms))
+        exceeded, message = self._performance_budget.graph_exceeded(
+            self._graph_load_ms, 0.0
+        )
+        if exceeded:
+            self._set_performance_degraded(
+                state,
+                "graph_load_plan_budget",
+                message,
+            )
+        else:
+            self._update_graph_metadata(state)
+
+    def _record_plan_performance(
+        self, state: MissionState, plan_ms: float
+    ) -> None:
+        self._graph_last_plan_ms = max(0.0, float(plan_ms))
+        graph_exceeded, graph_message = (
+            self._performance_budget.graph_exceeded(
+                self._graph_load_ms, self._graph_last_plan_ms
+            )
+        )
+        plan_exceeded, plan_message = (
+            self._performance_budget.planner_exceeded(
+                self._graph_last_plan_ms
+            )
+        )
+        if graph_exceeded:
+            self._set_performance_degraded(
+                state,
+                "graph_load_plan_budget",
+                graph_message,
+            )
+        elif plan_exceeded:
+            self._set_performance_degraded(
+                state,
+                "planner_decision_budget",
+                plan_message,
+            )
+        else:
+            self._update_graph_metadata(state)
+
+    def _scope_fingerprint_value(self, state: MissionState) -> str:
+        data = {
+            "scope_context": state.scope_context,
+            "scope": self.scope,
+            "excluded": self.excluded,
+            "ports": self.ports,
+        }
+        try:
+            return json.dumps(
+                data, sort_keys=True, separators=(",", ":"), default=str
+            )
+        except Exception:
+            return repr(data)
+
+    def _append_graph_notice(
+        self,
+        state: MissionState,
+        reason_code: str,
+        notice: str,
+        *,
+        mode: str = "observe",
+        impact_class: str = "",
+    ) -> bool:
+        text = str(notice or "").strip()
+        if not text:
+            return False
+        for existing in state.operator_notices:
+            if (
+                isinstance(existing, dict)
+                and existing.get("reason_code") == reason_code
+                and existing.get("notice") == text
+            ):
+                return False
+        state.operator_notices.append(
+            {
+                "action_id": "asset_graph",
+                "mode": mode,
+                "impact_class": impact_class,
+                "notice": text,
+                "reason_code": reason_code,
+            }
+        )
+        return True
+
+    def _update_graph_metadata(
+        self,
+        state: MissionState,
+        *,
+        status: Optional[str] = None,
+        error: str = "",
+    ) -> Dict[str, Any]:
+        metadata = self._graph_metadata(state)
+        metadata.setdefault("events_path", str(self.graph_events_path))
+        metadata.setdefault("snapshot_path", str(self.graph_snapshot_path))
+        metadata.setdefault("warnings", [])
+        loader = self.graph_loader
+        if loader is not None:
+            graph = loader.graph
+            snapshot_path = self.graph_snapshot_path
+            written = self._graph_last_snapshot_version >= 0
+            snapshot_status = (
+                "written" if written else loader.snapshot_status
+            )
+            graph_now = _utc_now()
+            confidence_summary = self._graph_confidence_summary(
+                graph, now=graph_now, policy=self.confidence_policy
+            )
+            policy_version = str(
+                getattr(graph, "policy_version", "")
+                or self.confidence_policy.version
+            )
+            metadata.update(
+                {
+                    "graph_version": int(graph.graph_version),
+                    "nodes": len(graph.nodes()),
+                    "edges": len(graph.edges()),
+                    "evidence_nodes": len(graph.nodes("Evidence")),
+                    "finding_nodes": len(graph.nodes("Finding")),
+                    "event_count": len(loader.events),
+                    "policy_version": policy_version,
+                    "confidence_policy_version": policy_version,
+                    "confidence": confidence_summary,
+                    "snapshot": {
+                        "path": str(snapshot_path),
+                        "status": snapshot_status,
+                        "load_status": loader.snapshot_status,
+                        "fallback": bool(loader.snapshot_fallback),
+                        "error": str(loader.snapshot_error or ""),
+                        "loaded_version": int(loader.snapshot_loaded_version),
+                        "written_version": int(self._graph_last_snapshot_version),
+                        "written_at": self._graph_snapshot_written_at,
+                        "phase": int(self._graph_last_snapshot_phase),
+                    },
+                }
+            )
+            ingestor = self.graph_ingestor
+            if ingestor is not None and ingestor.last_invalidation:
+                metadata["last_invalidation"] = dict(
+                    ingestor.last_invalidation
+                )
+            state.metadata["confidence_policy_version"] = policy_version
+        if status is not None:
+            metadata["status"] = status
+        elif not metadata.get("status"):
+            metadata["status"] = "ok"
+        if error:
+            metadata["error"] = error
+        self._performance_metadata(metadata)
+        metadata.setdefault(
+            "export",
+            {
+                "path": str(self.graph_export_path),
+                "status": "pending",
+            },
+        )
+        snapshot = metadata.get("snapshot")
+        fallback = bool(
+            isinstance(snapshot, dict) and snapshot.get("fallback")
+        )
+        performance = metadata.get("performance")
+        performance_degraded = bool(
+            isinstance(performance, dict)
+            and performance.get("mode") == "degraded"
+        )
+        metadata["degraded"] = bool(
+            metadata.get("status") != "ok"
+            or error
+            or fallback
+            or performance_degraded
+        )
+        status_value = str(metadata.get("status", "") or "")
+        error_value = str(metadata.get("error", "") or "")
+        hard_failure = bool(
+            status_value == "read_only"
+            or "Integrity-Error" in error_value
+        )
+        metadata["graph_degraded"] = bool(
+            not hard_failure
+            and (
+                status_value == "degraded"
+                or fallback
+                or performance_degraded
+            )
+        )
+        return metadata
+
+    def _graph_degraded_value(self, state: MissionState) -> bool:
+        if self._graph_unavailable:
+            return False
+        metadata = self._graph_metadata(state)
+        status_value = str(metadata.get("status", "") or "")
+        error_value = str(metadata.get("error", "") or "")
+        if status_value == "read_only" or "Integrity-Error" in error_value:
+            return False
+        if bool(metadata.get("graph_degraded", False)):
+            return True
+        if status_value == "degraded":
+            return True
+        snapshot = metadata.get("snapshot")
+        if isinstance(snapshot, dict) and bool(snapshot.get("fallback")):
+            return True
+        performance = metadata.get("performance")
+        if (
+            isinstance(performance, dict)
+            and performance.get("mode") == "degraded"
+        ):
+            return True
+        return bool(self._graph_performance_degraded)
+
+    def _record_planner_fallback(self, state: MissionState, plan: Any) -> None:
+        if plan is None:
+            return
+        action_id = str(
+            getattr(plan, "action_id", "")
+            or getattr(getattr(plan, "action", None), "action_id", "")
+            or ""
+        )
+        degraded = bool(getattr(plan, "degraded", False))
+        fallback_reason = str(getattr(plan, "fallback_reason", "") or "")
+        graph_degraded = bool(getattr(plan, "graph_degraded", False))
+        state.metadata["planner"] = {
+            "action_id": action_id,
+            "degraded": degraded,
+            "fallback_reason": fallback_reason,
+            "graph_degraded": graph_degraded,
+        }
+        if graph_degraded:
+            metadata = self._update_graph_metadata(state)
+            if metadata.get("status") != "read_only":
+                metadata["graph_degraded"] = True
+            text = (
+                "asset graph degraded; using greedy planner fallback while "
+                "preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_degraded",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [GRAPH] {text}")
+        if degraded:
+            reason = fallback_reason or "degraded_mode"
+            text = (
+                f"planner degraded fallback: {reason}; using greedy selection "
+                "while preserving safety checks"
+            )
+            if self._append_graph_notice(
+                state,
+                "planner_degraded_fallback",
+                text,
+                mode="degraded",
+                impact_class="performance",
+            ):
+                print(f"  [PLANNER] {text}")
+
+    def _record_graph_degraded(
+        self,
+        state: MissionState,
+        reason_code: str,
+        notice: str,
+        *,
+        impact_class: str = "",
+    ) -> None:
+        metadata = self._update_graph_metadata(state)
+        if metadata.get("status") != "read_only":
+            metadata["status"] = "degraded"
+            metadata["degraded"] = True
+            metadata["graph_degraded"] = True
+        metadata["last_warning"] = str(notice or "")
+        if self._append_graph_notice(
+            state,
+            reason_code,
+            notice,
+            mode="observe",
+            impact_class=impact_class,
+        ):
+            print(f"  [GRAPH] {notice}")
+
+    def _mark_graph_failure(
+        self,
+        state: MissionState,
+        exc: BaseException,
+        *,
+        status: str = "read_only",
+    ) -> None:
+        message = str(exc) or "asset graph integrity failure"
+        if "Integrity-Error" not in message:
+            message = f"Integrity-Error: {message}"
+        self._graph_unavailable = True
+        state.status = "halted"
+        state.safe_mode = True
+        state.stop_reason = message
+        state.error = message
+        metadata = self._update_graph_metadata(
+            state, status=status, error=message
+        )
+        metadata["last_failure_at"] = _utc_now()
+        if self._append_graph_notice(
+            state,
+            "graph_integrity_error",
+            message,
+            mode="safe",
+            impact_class="integrity",
+        ):
+            print(f"  [GRAPH] {message}")
+
+    def _ensure_graph(
+        self, state: MissionState
+    ) -> Optional[GraphLoader]:
+        if self._graph_unavailable:
+            return None
+        if self.graph_loader is not None:
+            return self.graph_loader
+        loader = GraphLoader(
+            self.graph_events_path,
+            self.graph_snapshot_path,
+            mission_id=state.mission_id,
+            actor="mission-graph",
+        )
+        self.graph_loader = loader
+        load_started = time.monotonic()
+        try:
+            loader.load()
+        except GraphError as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return None
+        except Exception as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return None
+        load_ms = (time.monotonic() - load_started) * 1000.0
+        self.graph_ingestor = GraphIngestor(loader, actor="mission-graph")
+        self._sync_graph_invalidation(state)
+        if loader.snapshot_fallback:
+            self._set_performance_degraded(
+                state,
+                "snapshot_fallback",
+                "snapshot fallback active",
+                notice=False,
+            )
+            self._record_graph_degraded(
+                state,
+                "graph_snapshot_fallback",
+                "asset graph snapshot fallback: "
+                f"{loader.snapshot_error or 'invalid snapshot'}",
+            )
+        self._record_graph_load_performance(state, load_ms)
+        if loader.truncated_tail or loader.graph.read_only:
+            reason = loader.graph.read_only_reason or (
+                "event log has a truncated tail; explicit repair is required"
+            )
+            if "Integrity-Error" not in reason:
+                reason = f"Integrity-Error: {reason}"
+            self._mark_graph_failure(
+                state, GraphIntegrityError(reason), status="read_only"
+            )
+            return None
+        self._update_graph_metadata(state)
+        return loader
+
+    def _reconcile_graph_policy(
+        self,
+        ingestor: GraphIngestor,
+        event_time: str,
+    ) -> None:
+        loader = self.graph_loader
+        if loader is None:
+            return
+        desired = str(self.confidence_policy.version)
+        current = str(getattr(loader.graph, "policy_version", "") or "")
+        if current == desired:
+            return
+        ingestor.record_policy_change(
+            desired,
+            reason="confidence_policy_changed",
+            timestamp=event_time,
+            policy=self.confidence_policy,
+            refresh=False,
+        )
+
+    @staticmethod
+    def _merge_confidence_delta(
+        delta: GraphDelta,
+        refresh: Mapping[str, Any],
+    ) -> None:
+        for node_id in refresh.get("changed_node_ids", ()) or ():
+            text = str(node_id)
+            if text not in delta.updated_node_ids:
+                delta.updated_node_ids.append(text)
+        for edge_id in refresh.get("changed_edge_ids", ()) or ():
+            text = str(edge_id)
+            if text not in delta.updated_edge_ids:
+                delta.updated_edge_ids.append(text)
+
+    def _sync_graph(
+        self,
+        state: MissionState,
+        findings: Iterable[Dict[str, Any]],
+        *,
+        snapshot: bool = False,
+    ) -> bool:
+        if self._graph_unavailable:
+            return False
+        loader = self._ensure_graph(state)
+        if loader is None or self.graph_ingestor is None:
+            return False
+        self._sync_graph_invalidation(state)
+        ingestor = self.graph_ingestor
+        version_before = int(loader.graph.graph_version)
+        graph_now = _utc_now()
+        previous_status = str(
+            self._graph_metadata(state).get("status", "ok") or "ok"
+        )
+        try:
+            delta = ingestor.sync(
+                findings=list(findings or []),
+                live_hosts=self._live_hosts(),
+                snapshot=False,
+                timestamp=graph_now,
+            )
+            self._reconcile_graph_policy(ingestor, graph_now)
+            refresh = ingestor.refresh_confidence(
+                timestamp=graph_now,
+                policy=self.confidence_policy,
+            )
+            self._merge_confidence_delta(delta, refresh)
+            delta.ending_version = int(loader.graph.graph_version)
+        except (GraphReadOnlyError, GraphIntegrityError) as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return False
+        except GraphWriteError as exc:
+            message = str(exc) or "graph write failed"
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            self._graph_unavailable = True
+            state.status = "halted"
+            state.safe_mode = True
+            state.stop_reason = message
+            state.error = message
+            self._update_graph_metadata(
+                state, status="degraded", error=message
+            )
+            if self._append_graph_notice(
+                state,
+                "graph_write_error",
+                message,
+                mode="safe",
+                impact_class="integrity",
+            ):
+                print(f"  [GRAPH] {message}")
+            return False
+        except (GraphSecretError, GraphValidationError, GraphError, OSError) as exc:
+            if int(loader.graph.graph_version) != version_before:
+                message = str(exc) or "graph ingest failed"
+                if "Integrity-Error" not in message:
+                    message = f"Integrity-Error: {message}"
+                self._mark_graph_failure(
+                    state, GraphIntegrityError(message), status="read_only"
+                )
+            else:
+                self._record_graph_degraded(
+                    state,
+                    "graph_ingest_error",
+                    f"asset graph ingest rejected: "
+                    f"{type(exc).__name__}: {exc}",
+                )
+            return False
+        self.graph_delta = delta
+        metadata = self._update_graph_metadata(state)
+        metadata["last_sync_at"] = graph_now
+        metadata["last_delta"] = delta.summary()
+        metadata["warnings"] = list(delta.warnings)
+        metadata["missing_correlations"] = list(delta.missing_correlations)
+        metadata["uncertainties"] = list(delta.uncertainties)
+        if loader.snapshot_fallback or previous_status == "degraded":
+            status = "degraded"
+        else:
+            status = "ok"
+        self._update_graph_metadata(state, status=status)
+        self._sync_graph_invalidation(state)
+        self._update_graph_metadata(state)
+        if snapshot:
+            self._snapshot_graph(state, phase=self._graph_current_phase(state))
+        return True
+
+    def _snapshot_graph(
+        self,
+        state: MissionState,
+        *,
+        phase: int = 0,
+    ) -> bool:
+        if self._graph_unavailable:
+            return False
+        loader = self._ensure_graph(state)
+        if loader is None:
+            return False
+        try:
+            result = loader.write_snapshot()
+        except (GraphReadOnlyError, GraphIntegrityError) as exc:
+            self._mark_graph_failure(state, exc, status="read_only")
+            return False
+        except (GraphWriteError, GraphError, OSError) as exc:
+            self._record_graph_degraded(
+                state,
+                "graph_snapshot_failed",
+                f"asset graph snapshot failed: {type(exc).__name__}: {exc}",
+            )
+            return False
+        version = int(loader.graph.graph_version)
+        self._graph_last_snapshot_version = version
+        self._graph_last_snapshot_phase = max(
+            self._graph_last_snapshot_phase, int(phase)
+        )
+        self._graph_snapshot_written_at = str(
+            result.get("written_at", "") if isinstance(result, dict) else ""
+        ) or _utc_now()
+        previous_status = str(
+            self._graph_metadata(state).get("status", "ok") or "ok"
+        )
+        status = (
+            "degraded"
+            if loader.snapshot_fallback or previous_status == "degraded"
+            else "ok"
+        )
+        metadata = self._update_graph_metadata(state, status=status)
+        metadata["last_snapshot_at"] = self._graph_snapshot_written_at
+        return True
+
+    def _graph_action_phase(self, action_id: str) -> int:
+        spec = self.registry.get(action_id) if self.registry is not None else None
+        if spec is None:
+            return 0
+        try:
+            return int(spec.phase)
+        except (TypeError, ValueError):
+            return 0
+
+    def _graph_current_phase(self, state: MissionState) -> int:
+        phases = [
+            self._graph_action_phase(action_id)
+            for action_id in state.completed_actions
+        ]
+        return max(phases) if phases else 0
+
+    def _finalize_graph(self, state: MissionState) -> None:
+        if self._graph_unavailable:
+            return
+        loader = self._ensure_graph(state)
+        if loader is None:
+            return
+        if not self._sync_graph(state, self._findings()):
+            return
+        if self._graph_unavailable:
+            return
+        needs_snapshot = (
+            not self.graph_snapshot_path.exists()
+            or int(loader.graph.graph_version)
+            != self._graph_last_snapshot_version
+            or self._graph_last_snapshot_version < 0
+            or loader.snapshot_status in ("missing", "fallback")
+        )
+        if needs_snapshot:
+            self._snapshot_graph(
+                state, phase=self._graph_current_phase(state)
+            )
+        try:
+            exported = loader.export(self.graph_export_path)
+        except (GraphError, OSError) as exc:
+            self._record_graph_degraded(
+                state,
+                "graph_export_failed",
+                f"asset graph export failed: {type(exc).__name__}: {exc}",
+                impact_class="confidentiality",
+            )
+            return
+        metadata = self._update_graph_metadata(state)
+        export_meta = metadata.get("export")
+        if not isinstance(export_meta, dict):
+            export_meta = {}
+            metadata["export"] = export_meta
+        export_meta.update(
+            {
+                "path": str(exported.get("path", self.graph_export_path)),
+                "status": "written",
+                "format": str(exported.get("format", "canonical-json")),
+                "graph_version": int(exported.get("graph_version", 0)),
+                "nodes": int(exported.get("nodes", 0)),
+                "edges": int(exported.get("edges", 0)),
+                "written_at": _utc_now(),
+            }
+        )
 
     def _open_or_create_session(
         self,
@@ -678,6 +1607,7 @@ class MissionController:
             "suspension": (
                 dict(state.suspension) if state.suspension is not None else None
             ),
+            "graph": dict(state.metadata.get("graph", {}) or {}),
         }
         self.mission_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.execution_path.with_name(self.execution_path.name + ".tmp")
@@ -974,18 +1904,50 @@ class MissionController:
             + (f" ({reason})" if reason else "")
         )
 
+    def _record_mandate_invalidation(self, state: MissionState) -> None:
+        fingerprint = "|".join(
+            (
+                str(state.mandate_id or ""),
+                str(state.mandate_nonce or ""),
+                str(state.mandate_expires_at or ""),
+                str(state.mandate_status or ""),
+            )
+        )
+        if self._last_mandate_fingerprint is None:
+            self._last_mandate_fingerprint = fingerprint
+            return
+        if fingerprint == self._last_mandate_fingerprint:
+            return
+        if self.gate is not None:
+            invalidate = getattr(self.gate, "invalidate_mandate", None)
+            if callable(invalidate):
+                invalidate("mandate_changed")
+        clear = getattr(self.context, "clear_authorization_cache", None)
+        if callable(clear):
+            clear()
+        invalidation = {
+            "kind": "mandate_changed",
+            "at": _utc_now(),
+        }
+        state.metadata["invalidation"] = invalidation
+        if state.metadata.get("graph") is not None:
+            self._graph_metadata(state)["last_invalidation"] = invalidation
+        self._last_mandate_fingerprint = fingerprint
+
     def _sync_mandate_state(self, state: MissionState) -> None:
         if self.gate is None:
             state.mandate_id = ""
             state.mandate_nonce = ""
             state.mandate_expires_at = ""
             state.mandate_status = "disabled"
+            self._record_mandate_invalidation(state)
             return
         if getattr(self.gate, "gate_absent", False):
             state.mandate_id = ""
             state.mandate_nonce = ""
             state.mandate_expires_at = ""
             state.mandate_status = "absent"
+            self._record_mandate_invalidation(state)
             return
         mandate = getattr(self.gate, "mandate", None)
         if mandate is not None:
@@ -998,6 +1960,7 @@ class MissionController:
         state.mandate_status = str(
             getattr(self.gate, "mandate_status", "awaiting_mandate")
         )
+        self._record_mandate_invalidation(state)
 
     def _ensure_mandate(self, state: MissionState) -> bool:
         if self.gate is None:
@@ -1049,9 +2012,28 @@ class MissionController:
                     "restored",
                 )
             return True
-        if self.autonomy == "full":
-            print("  [MISSION] autonomy=full; running without a plan approval")
+        if hasattr(self.gate, "_autonomy_resolution"):
+            resolution = self.gate._autonomy_resolution()
+            effective_mode = str(resolution.get("value", "co_pilot"))
+            warning = str(resolution.get("warning", "") or "")
+        else:
+            effective_mode = (
+                "auto_pilot" if self.autonomy == "auto_pilot" else "co_pilot"
+            )
+            warning = ""
+        if effective_mode == "auto_pilot":
+            print(
+                "  [MISSION] mode=auto_pilot confirmed by operator; "
+                "running without a plan approval"
+            )
             return True
+        if warning:
+            print(f"  [MISSION] {warning}")
+        if self.autonomy == "auto_pilot" and not warning:
+            print(
+                "  [MISSION] Auto-Pilot requires a confirmed operator switch; "
+                "Co-Pilot retained"
+            )
         if self.approve_plan is True:
             payload = self.gate.approve_plan(
                 self.target,
@@ -1146,6 +2128,9 @@ class MissionController:
         self.profile = profile
         self._propose_mandate_amendments(state, findings)
         self._sync_coverage(state)
+        self._sync_scope_invalidation(state)
+        if not self._graph_unavailable:
+            self._sync_graph(state, findings)
         self._save_state(state)
         return findings
 
@@ -1327,6 +2312,28 @@ class MissionController:
             state.no_new_rounds += 1
         if result.status in ("error", "Compensation-Failed"):
             state.error = result.error or result.reason
+        if result.status == "Compensation-Failed":
+            message = (
+                f"compensation failed for {result.action_id}: "
+                f"{result.error or result.reason}"
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="compensation_failure",
+                severity="critical",
+                dedupe_key=(
+                    f"compensation:{result.action_id}:{state.iteration}"
+                ),
+                message=message,
+                action_id=result.action_id,
+                reason_code="compensation_failed",
+                details={
+                    "event": "compensation_failed",
+                    "action_id": result.action_id,
+                    "status": result.status,
+                    "attempts": result.attempts,
+                },
+            )
         if result.resistance:
             observation = {
                 "action_id": result.action_id,
@@ -1368,11 +2375,115 @@ class MissionController:
                 }
             )
         self._sync_circuit_state(state)
+        if not self._graph_unavailable:
+            self._sync_graph(state, self._findings())
+            if not self._graph_unavailable:
+                phase = self._graph_action_phase(result.action_id)
+                loader = self.graph_loader
+                if (
+                    loader is not None
+                    and loader.loaded
+                    and phase > self._graph_last_snapshot_phase
+                    and (
+                        self._graph_last_snapshot_version < 0
+                        or not self.graph_snapshot_path.exists()
+                        or int(loader.graph.graph_version)
+                        != self._graph_last_snapshot_version
+                    )
+                ):
+                    self._snapshot_graph(state, phase=phase)
         self._save_state(state)
         self._trace_result(state, result, state.iteration)
         print(
             f"  [OODA {state.iteration}] {result.action_id}: {result.status} "
             f"(+{result.new_findings} finding(s), {result.duration_ms:.0f} ms)"
+        )
+
+    def _emit_mission_notification(
+        self,
+        state: MissionState,
+        *,
+        event_type: str,
+        dedupe_key: str,
+        message: str,
+        severity: str = "warning",
+        action_id: str = "",
+        reason_code: str = "",
+        details: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        try:
+            notifications.emit_notification(
+                self.mission_dir,
+                mission_id=str(state.mission_id or ""),
+                event_type=event_type,
+                severity=severity,
+                dedupe_key=dedupe_key,
+                message=message,
+                branch_id=str(state.branch_id or "main"),
+                action_id=action_id,
+                reason_code=reason_code,
+                details=details,
+                clock=self.gate.clock if self.gate is not None else None,
+            )
+        except Exception as exc:
+            print(
+                f"  [MISSION] notification write failed "
+                f"({type(exc).__name__}: {exc})"
+            )
+
+    def _record_safety_downgrade(
+        self,
+        state: MissionState,
+        reason_code: str,
+        reason: str,
+        *,
+        action: str = "",
+    ) -> None:
+        try:
+            store = autonomy_mode.ModeStore.for_mission_dir(
+                self.mission_dir,
+                mission_id=str(state.mission_id or ""),
+                clock=self.gate.clock if self.gate is not None else None,
+            )
+            store.record_safety_downgrade(
+                reason_code,
+                reason,
+                action=action or str(state.branch_id or ""),
+            )
+        except Exception as exc:
+            print(
+                f"  [MISSION] mode downgrade record failed "
+                f"({type(exc).__name__}: {exc})"
+            )
+
+    def _sync_mode_notice(self, state: MissionState) -> None:
+        if self.gate is None or not hasattr(self.gate, "_autonomy_resolution"):
+            resolution: Dict[str, Any] = {}
+        else:
+            try:
+                resolution = self.gate._autonomy_resolution()
+            except Exception as exc:
+                resolution = {
+                    "warning": f"autonomy mode resolution failed: {exc}"
+                }
+        warning = str(resolution.get("warning", "") or "")
+        if not warning:
+            return
+        if any(
+            isinstance(notice, dict) and notice.get("notice") == warning
+            for notice in state.operator_notices
+        ):
+            return
+        state.operator_notices.append(
+            {
+                "action_id": "mode.resolve",
+                "mode": str(
+                    resolution.get("value", autonomy_mode.DEFAULT_MODE)
+                ),
+                "impact_class": "autonomy",
+                "notice": warning,
+                "reason_code": "autonomy_fallback",
+            }
         )
 
     def _sync_circuit_state(self, state: MissionState) -> bool:
@@ -1408,6 +2519,26 @@ class MissionController:
                         "reason_code": "circuit_integrity_error",
                     }
                 )
+            self._record_safety_downgrade(
+                state, "integrity_error", message, action=state.branch_id
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="integrity",
+                severity="critical",
+                dedupe_key=(
+                    f"integrity:{state.branch_id}:"
+                    f"{snapshot.get('transition_seq', state.iteration)}:{message}"
+                ),
+                message=message,
+                action_id=state.branch_id,
+                reason_code="circuit_integrity_error",
+                details={
+                    "event": "circuit_integrity_error",
+                    "state": breaker_state,
+                    "transition_seq": snapshot.get("transition_seq"),
+                },
+            )
             return False
         if breaker_state not in (
             "closed",
@@ -1422,6 +2553,21 @@ class MissionController:
             state.safe_mode = True
             state.stop_reason = message
             state.error = message
+            self._record_safety_downgrade(
+                state, "integrity_error", message, action=state.branch_id
+            )
+            self._emit_mission_notification(
+                state,
+                event_type="integrity",
+                severity="critical",
+                dedupe_key=(
+                    f"integrity:{state.branch_id}:{breaker_state}:{message}"
+                ),
+                message=message,
+                action_id=state.branch_id,
+                reason_code="circuit_integrity_error",
+                details={"event": "unknown_breaker_state", "state": breaker_state},
+            )
             return False
         state.branch_state = (
             "active" if breaker_state == "closed" else breaker_state
@@ -1491,6 +2637,44 @@ class MissionController:
                     "suspended_at": suspension["suspended_at"],
                     "action_required": suspension["action_required"],
                 }
+            )
+            cause = str(suspension["reason_code"] or "").lower()
+            cause_text = str(suspension["reason"] or "").lower()
+            if "compensation" in cause or "compensation" in cause_text:
+                event_type = "compensation_failure"
+                severity = "critical"
+            elif breaker_state == "stopped":
+                event_type = "budget_exhausted"
+                severity = "critical"
+            else:
+                event_type = "suspension"
+                severity = "warning"
+            self._record_safety_downgrade(
+                state,
+                suspension["reason_code"] or reason_code,
+                notice,
+                action=state.branch_id,
+            )
+            self._emit_mission_notification(
+                state,
+                event_type=event_type,
+                severity=severity,
+                dedupe_key=(
+                    f"breaker:{state.branch_id}:{sequence}:"
+                    f"{breaker_state}:{suspension['reason_code']}"
+                ),
+                message=notice,
+                action_id=state.branch_id,
+                reason_code=suspension["reason_code"] or reason_code,
+                details={
+                    "event": "circuit_transition",
+                    "state": breaker_state,
+                    "transition_seq": sequence,
+                    "budget_remaining": suspension["budget_remaining"],
+                    "budget_limit": suspension["budget_limit"],
+                    "scope": suspension["scope"],
+                    "action_required": suspension["action_required"],
+                },
             )
         if breaker_state == "stopped":
             state.status = "budget_exhausted"
@@ -1797,6 +2981,7 @@ class MissionController:
             self._write_summary(state)
             return state
         branch_available = self._sync_circuit_state(state)
+        self._sync_mode_notice(state)
         if (
             not self.fresh
             and not branch_available
@@ -1836,6 +3021,8 @@ class MissionController:
                 break
 
             findings = self._observe(state)
+            if self._graph_unavailable or state.status != "running":
+                break
             self._refresh_technique_actions()
             budget_status = None
             detection_status = None
@@ -1853,7 +3040,34 @@ class MissionController:
                     except Exception:
                         detection_status = {"score": 1.0}
             plan = None
+            plan_started = time.monotonic()
+            confidence_now = _utc_now()
+            graph_confidence = self._graph_confidence_map(
+                state,
+                findings,
+                now=confidence_now,
+                policy=self.confidence_policy,
+            )
+            graph_version_value = None
+            if self.graph_loader is not None:
+                graph_version_value = int(
+                    self.graph_loader.graph.graph_version
+                )
+            performance_values = (
+                ("graph_confidence", graph_confidence),
+                ("now", confidence_now),
+                ("confidence_policy", self.confidence_policy),
+                ("graph_version", graph_version_value),
+                ("scope_fingerprint", self._graph_scope_fingerprint),
+                ("degraded_mode", self._graph_performance_degraded),
+                ("graph_degraded", self._graph_degraded_value(state)),
+                ("performance_budget", self._performance_budget),
+            )
             if hasattr(self.planner, "plan"):
+                plan_kwargs: Dict[str, Any] = {}
+                for name, value in performance_values:
+                    if self._planner_accepts(self.planner.plan, name):
+                        plan_kwargs[name] = value
                 plan = self.planner.plan(
                     state,
                     findings,
@@ -1861,15 +3075,47 @@ class MissionController:
                     self.coverage,
                     budget=budget_status,
                     detection_score=detection_status,
+                    **plan_kwargs,
                 )
                 spec = plan.action if plan is not None else None
+                if plan is not None:
+                    self._record_planner_fallback(state, plan)
+                    state.metadata["disambiguation"] = {
+                        "required": bool(
+                            getattr(
+                                plan,
+                                "disambiguation",
+                                getattr(plan, "disambiguation_needed", False),
+                            )
+                        ),
+                        "reason": str(
+                            getattr(plan, "disambiguation_reason", "") or ""
+                        ),
+                    }
+                elif spec is None:
+                    state.metadata["disambiguation"] = {
+                        "required": bool(graph_confidence),
+                        "reason": (
+                            "confidence_below_minimum"
+                            if graph_confidence
+                            else "no_feasible_action"
+                        ),
+                    }
             else:
+                action_kwargs: Dict[str, Any] = {}
+                for name, value in performance_values:
+                    if self._planner_accepts(self.planner.next_action, name):
+                        action_kwargs[name] = value
                 spec = self.planner.next_action(
                     state,
                     findings,
                     self.profile,
                     self.coverage,
+                    **action_kwargs,
                 )
+            self._record_plan_performance(
+                state, (time.monotonic() - plan_started) * 1000.0
+            )
             if spec is None:
                 state.status = "done"
                 state.stop_reason = "no remaining actions"
@@ -1877,7 +3123,12 @@ class MissionController:
 
             iteration = state.iteration + 1
             self._trace_decision(state, findings, spec, iteration, plan=plan)
-            result = self.executor.execute(spec)
+            executor_kwargs: Dict[str, Any] = {}
+            if plan is not None and self._planner_accepts(
+                self.executor.execute, "plan"
+            ):
+                executor_kwargs["plan"] = plan
+            result = self.executor.execute(spec, **executor_kwargs)
 
             if result.blocked:
                 state.action_history.append(result.to_dict())
@@ -1956,6 +3207,9 @@ class MissionController:
             state.status = "done"
             state.stop_reason = "maximum iterations reached"
             self._generate_report(state)
+
+        if not self._graph_unavailable:
+            self._finalize_graph(state)
 
         if state.status not in ("suspended", "awaiting_approval"):
             if not state.finished_at:

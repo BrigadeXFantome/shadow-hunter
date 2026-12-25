@@ -20,6 +20,7 @@ from action_journal import (
     SUSPENDED,
 )
 from action_registry import ActionRegistry, ActionSpec
+from decision_rationale import decision_rationale_payload
 from execution_policy import (
     AdaptiveDirective,
     ExecutionMode,
@@ -293,17 +294,21 @@ class ActionExecutor:
         tier: str,
         status: str,
         details: Optional[Dict[str, Any]] = None,
+        plan: Any = None,
     ) -> tuple[Optional[Dict[str, Any]], Optional[ActionResult]]:
         if self.journal is None:
             return None, None
-        payload = {
-            "phase": spec.phase,
-            "risk_action": spec.risk_action,
-            "requires_confirmed": bool(spec.requires_confirmed),
-            "terminal": bool(spec.terminal),
-        }
-        payload.update(details or {})
         try:
+            payload = {
+                "phase": spec.phase,
+                "risk_action": spec.risk_action,
+                "requires_confirmed": bool(spec.requires_confirmed),
+                "terminal": bool(spec.terminal),
+            }
+            payload.update(details or {})
+            rationale = decision_rationale_payload(plan)
+            if rationale is not None:
+                payload["decision_rationale"] = rationale
             event = self.journal.record_decision(
                 action_id=spec.action_id,
                 decision=decision,
@@ -337,6 +342,7 @@ class ActionExecutor:
         tier: str,
         decision: str,
         details: Optional[Dict[str, Any]] = None,
+        plan: Any = None,
     ) -> Optional[ActionResult]:
         result.outcome = str(status or "")
         if self.journal is None or decision_event is None:
@@ -370,6 +376,9 @@ class ActionExecutor:
             payload["reason_code"] = result.reason_code
         payload.update(details or {})
         try:
+            rationale = decision_rationale_payload(plan)
+            if rationale is not None:
+                payload["decision_rationale"] = rationale
             self.journal.record_settlement(
                 decision_event_id=str(decision_event.get("event_id", "")),
                 action_id=spec.action_id,
@@ -588,7 +597,7 @@ class ActionExecutor:
             plan_hash=str(getattr(plan, "plan_hash", "") or ""),
         )
 
-    def execute(self, spec: ActionSpec) -> ActionResult:
+    def execute(self, spec: ActionSpec, plan: Any = None) -> ActionResult:
         before = self.findings()
         before_keys = self._keys(before)
         started = time.monotonic()
@@ -608,6 +617,7 @@ class ActionExecutor:
                 tier="N/A",
                 status="denied",
                 details={"reason_code": "skip"},
+                plan=plan,
             )
             if failure is not None:
                 return failure
@@ -619,6 +629,7 @@ class ActionExecutor:
                 tier="N/A",
                 decision="skip",
                 details={"reason_code": "skip"},
+                plan=plan,
             )
             return failure or result
 
@@ -642,6 +653,7 @@ class ActionExecutor:
                 tier=tier,
                 status="suspended" if suspended else "denied",
                 details={"gate_skipped": bool(auth.skipped)},
+                plan=plan,
             )
             if failure is not None:
                 return failure
@@ -653,6 +665,7 @@ class ActionExecutor:
                 tier=tier,
                 decision=decision_text,
                 details={"gate_skipped": bool(auth.skipped)},
+                plan=plan,
             )
             return failure or result
 
@@ -692,6 +705,7 @@ class ActionExecutor:
                 tier=tier,
                 status="denied",
                 details=refusal_details,
+                plan=plan,
             )
             if failure is not None:
                 return failure
@@ -703,6 +717,7 @@ class ActionExecutor:
                 tier=tier,
                 decision="deny",
                 details=refusal_details,
+                plan=plan,
             )
             return failure or result
 
@@ -721,6 +736,7 @@ class ActionExecutor:
             tier=tier,
             status="pending",
             details=pending_details or None,
+            plan=plan,
         )
         if failure is not None:
             return failure
@@ -787,6 +803,7 @@ class ActionExecutor:
                     status=COMPENSATION_FAILED,
                     tier=tier,
                     decision=decision_text,
+                    plan=plan,
                 )
                 return failure or result
 
@@ -945,6 +962,7 @@ class ActionExecutor:
                 ),
                 tier=blocked_tier,
                 decision=blocked_text,
+                plan=plan,
             )
             return failure or result
 
@@ -1042,5 +1060,6 @@ class ActionExecutor:
             status=self._settlement_status(result),
             tier=tier,
             decision=decision_text,
+            plan=plan,
         )
         return failure or result

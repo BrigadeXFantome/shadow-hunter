@@ -12,29 +12,73 @@
 ![Tools](https://img.shields.io/badge/Tools-30+-red.svg)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen.svg)
 
-**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes full penetration testing and generates detailed Proof-of-Concept for every finding.
+**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes penetration testing and produces evidence-backed reports. `Confirmed` findings require a replayable Proof-of-Concept (PoC) artifact; heuristic Phase 4 outputs and findings without valid replayable evidence remain `Suspected`.
 
 [![GitHub Stars](https://img.shields.io/github/stars/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)
 [![GitHub Forks](https://img.shields.io/github/forks/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)
 
 </div>
 
-> **Status: alpha / Sprint 3 complete.** Sprint 0 is on `main` under tag
-> `pentx-autonomy-s0`; Sprints 1, 2, and 3 are merged into the program branch
-> `feat/pentx-autonomy` and promoted to `main` under tag `pentx-autonomy-s3`.
-> The runtime enforces fail-closed scope, signed HMAC-SHA256 mandates at every
-> gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
-> attestation, authoritative destruction profiles, signed destruction windows,
-> destructive batches, verified compensation, extended branch-local suspension,
-> the authenticated loopback approval API, content-addressed evidence, atomic
-> risk budgets, bounded calibration, DetectionScore adaptation, branch circuit
-> breaking, canonical action outcomes in Mission Control reports, and planner v1
-> with deterministic cost/detection ranking, alternatives, rationale, and a
-> budget-safe degraded fallback. Sprint 3 was closed on 2026-12-21 after S3-5
-> merged via PR #38 and the closure PR #39. AssetGraph, dynamic cost, and full
-> evidence-backed reporting remain target work for Sprints 4a-5. The target
-> doctrine is specified in [`docs/`](docs/README.md). Start with
+> **Status: alpha / Sprints 0–4b, Sprint 5 tasks, and C1–C3 runtime lots complete; S5 security review and promotion pending (2026-12-25).**
+> S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
+> `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
+> shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
+> SQLite snapshots/replay, discovery/correlation ingestion, and mission graph
+> lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
+> (`545935f`). S4a-4 (versioned noisy-OR confidence, freshness/dedup/conflict
+> handling, `min_confidence`, stale facts, and policy/scope/evidence
+> invalidation) was merged via PR #46 (`fb3f1e0`). S4a-5 (reproducible 10k/50k
+> graph benchmark, ADR-0012 budgets, bounded caches, explicit degraded mode, and
+> secret-free atomic exports) was merged via PR #47 (`1816fba`), closing
+> Sprint 4a. S4b (dynamic cost, goal selectors, alternatives, and degraded
+> planner fallback) was closed via PR #52 (`7f0b983`). Sprints 4a and 4b are
+> delivered on the programme branch and are not `main` promotion gates.
+> Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
+> business-impact resolution, optional planner weighting, and rationale v1.2)
+> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2
+> (print-ready executive summary with A4 HTML and Markdown mirror) was merged
+> via PR #55 (`f2bb154`). S5-3 (read-only observation service, `pentx observe`
+> CLI, and authenticated local loopback dashboard) was merged into
+> `feat/s5-business-ux` via PR #56 (`c351543`). S5-4 (canonical autonomy
+> modes, hash-bound operator transitions, durable notifications, and
+> gate/mission/observation/CLI integration) was merged into
+> `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
+> (documentation honesty and release) is `done` (merged into
+> `feat/s5-business-ux` via PR #58, `eacdaf8`). C1–C3 are also merged into
+> `feat/s5-business-ux` and included in the S5 gate: C1 via PR #59 (`206ee69`),
+> C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime
+> contracts, a closed command service with durable leases/audit, an immutable
+> module registry, and immutable module bindings, without exposing a
+> `pentx command` CLI, dynamic loading, or extra authority. The only remaining
+> promotion gate to `main` is S5 including C1–C3, via
+> `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with tag
+> `pentx-autonomy-s5`; S5 security review, controlled demo, and promotion
+> remain. C4 (`pentx command`) is frozen on `feat/c4-command-cli` and resumes
+> after the S5 gate. Post-C4 proposals D1–D6 and E1–E4 are proposals only, not
+> committed functionality. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
+> ephemeral Tier 3 attestation, authoritative destruction profiles, signed
+> destruction windows, destructive batches, verified compensation, extended
+> branch-local suspension, the authenticated loopback approval API,
+> content-addressed evidence, atomic risk budgets, bounded calibration,
+> DetectionScore adaptation, branch circuit breaking, canonical action outcomes
+> in Mission Control reports, the S4a event-sourced AssetGraph with
+> confidence/invalidation and bounded benchmark support, and the S4b dynamic
+> cost engine with goal selectors, alternatives, and a budget-safe degraded
+> fallback. The target doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
+
+> **Runtime model (2026-12-25):** Pentx runs a single agent on one mission
+> branch at a time (`branch_id` defaults to `main`). Branch suspension, risk
+> budgets, circuit breaking, and branch-local state are isolation and safety
+> controls, not parallel multi-agent or multi-branch orchestration.
+> `--swarm` and `--obscura` are unavailable and explicitly rejected with exit
+> code 2 (`--swarm is unavailable: the swarm orchestrator module is not
+> installed`; `--obscura is unavailable: the obscura wrapper is not
+> installed`). C1–C3 are internal runtime foundations only: there is no
+> `pentx command` CLI in S5, and the deferred scope/traffic-proxy/sandbox/
+> dynamic-tooling/planner-orchestration concepts are proposals only. Use the
+> default mission or legacy single-phase runs.
 
 ---
 
@@ -60,7 +104,7 @@
 │  ✅ 5-Phase Engine      │  Recon → Scan → Vuln → Exploit → Report  │
 │  ✅ 30+ Tools           │  nmap, nuclei, sqlmap, ffuf, owscan...  │
 │  ✅ Auto-Install        │  Missing tools via onex (370+ tools)     │
-│  ✅ PoC Generation      │  Every finding with proof-of-concept     │
+│  ✅ PoC Capture         │  Replayable artifacts; unverified labels │
 │  ✅ Multi-Format Reports│  HTML, Markdown, JSON, CSV, SARIF        │
 │  ✅ Non-Standard Ports  │  Full support for custom ports           │
 │  ✅ Cross-Validation    │  Two-source confirmation for accuracy    │
@@ -76,7 +120,7 @@
 ```bash
 # Auto-install all tools via onex
 cd ~/.pi/agent/skills/pentx/scripts
-python3 lib/tool_manager.py auto
+python3 pentx.py --tools auto
 
 # Or manually check
 bash tools_check.sh
@@ -131,6 +175,7 @@ output/sessions/<session-id>/
 ├── gate-audit.jsonl
 ├── report.md
 ├── report.html
+├── exec-summary.html
 ├── exec-summary.md
 ├── findings-merged.json
 ├── findings.csv
@@ -245,7 +290,7 @@ python3 pentx.py https://target.com --goal FOOTHOLD --approve-plan
 python3 pentx.py https://target.com --goal FOOTHOLD --autonomy full
 ```
 
-`RECON` is the default. **Target doctrine:** scope is fail-closed (active roots
+`RECON` is the default. **Current runtime:** scope is fail-closed (active roots
 only; CNAME/CDN vhost with pinned addresses; metadata/link-local/loopback
 excluded). A signed mandate is required; `--operator-scope` may narrow or clarify
 it, not broaden it. Tier 3/destructive classes require two ephemeral signals or
@@ -339,18 +384,21 @@ python3 pentx.py https://target.com --no-exploit # Read-only
 ### onex Package Manager
 
 ```bash
-# Check tool status
-python3 lib/tool_manager.py status
+# Check tool status (or use the direct form: python3 lib/tool_manager.py status)
+python3 pentx.py --tools status
 
-# Auto-install all missing tools
-python3 lib/tool_manager.py auto
+# Auto-install all missing tools (direct: python3 lib/tool_manager.py auto)
+python3 pentx.py --tools auto
 
 # Install specific tool
-python3 lib/tool_manager.py install nikto
+python3 pentx.py --tools install nikto
 
 # List all 370+ tools
-python3 lib/tool_manager.py list
+python3 pentx.py --tools list
 ```
+
+Tool installation succeeds only when the binary is available in `PATH`; a zero
+onex exit code alone is not reported as success.
 
 ### owscan Web Scanner
 
@@ -432,18 +480,21 @@ output/sessions/<session-id>/
 ├── phase1-recon/        # recon assets, live hosts, nuclei, findings
 ├── phase2-scan/         # nmap XML, ffuf, nikto, findings
 ├── phase3-vuln/         # SQLi, LFI/XSS/SSRF PoCs + findings
-├── phase4-exploit/      # PoC artifacts, banner verification
+├── phase4-exploit/      # Captured PoC artifacts, heuristic JSON, banner checks
 ├── report.html          # HTML report (exec + PoC cards)
 ├── report.md            # Full technical Markdown report
-├── exec-summary.md      # Leadership summary
+├── exec-summary.md      # Print-ready leadership summary (Markdown mirror)
+├── exec-summary.html    # Print-ready A4 executive summary
 ├── findings-merged.json # Machine-readable findings
 ├── findings.csv         # CSV for spreadsheets
 ├── findings.sarif       # SARIF for CI/CD
-└── poc-full/            # Per-finding PoC .txt artifacts
+└── poc-full/            # PoC .txt files only for captured request/response
 ```
 
-Legacy single-phase runs (`--phase`, `--legacy-pipeline`, `--swarm`) keep
-writing directly to `output/` and do not create a session manifest.
+Legacy single-phase runs (`--phase`, `--legacy-pipeline`) keep writing directly
+to `output/` and do not create a session manifest. `--swarm` and `--obscura`
+are rejected with exit code 2 and are not runnable: the swarm orchestrator
+module and obscura wrapper are not installed.
 
 ---
 
@@ -475,7 +526,7 @@ Remediation: Use parameterized queries / prepared statements.
 |------|-------------|
 | ⚠️ Authorization | Only run against authorized targets |
 | 🧑 Human Authority | Signed mandate required; plan approval is strategic, not blanket authorization; deny/revoke always stops |
-| 🚫 No Destructive | No autonomous DoS, data destruction or supply-chain action |
+| 🚫 No unauthorized destructive | Tier 3 requires two ephemeral signals or a signed window plus verified compensation; no autonomous DoS or supply-chain action |
 | ⏱️ Timeouts | All probes use short timeouts |
 | 🔐 Safe SQLi | `--batch` mode, limited level/risk |
 
@@ -499,10 +550,15 @@ Options:
   --session-root DIR  Session registry root (default: OUTPUT/sessions)
   --list-sessions     List durable sessions and exit
   --max-iterations N  OODA iteration limit (default: 5)
+  --stop-after-no-new N Mission: stop after N iterations without new findings (default: 2)
   --mission-budget N  Mission time budget in seconds (default: 1800)
   --super-audit       Require explicit --operator-scope
   --exclude HOST      Quarantine a host or domain (repeatable)
-  --autonomy LEVEL    Legacy: assisted (default) or full. Target: Co-Pilot/Auto-Pilot.
+  --data-policy POLICY Mission data handling: canary (default) or controlled_exfil
+  --gate-policy PATH  Gate policy JSON path
+  --gate-log PATH     Gate audit log path
+  --autonomy LEVEL    Legacy workflow alias: assisted (default) or full; never bypasses mandate
+  --autonomous        Legacy profile step-up toggle (not an autonomy level)
   --skill-pack PACK   Activate a technique pack (repeatable): web, api, cloud, infrastructure, all
   --list-skill-packs  List available technique packs and exit
   --approve-plan      Approve the mission plan non-interactively
@@ -514,6 +570,7 @@ Options:
   --override-reason T Justification for --override
   --override-expires T Override expiry, e.g. 30m
   --no-exploit        Skip exploitation
+  --safe-mode         Route active actions to a human decision
   --fast              Skip nmap + nuclei, fast scan
   --skip-nmap         Skip nmap scan
   --skip-nuclei       Skip nuclei scan
@@ -521,8 +578,11 @@ Options:
   --timeout N         Per-phase timeout (default: 300s)
   --check             Check tool availability
   --report <dir>      Regenerate report from output dir
-  --tools <cmd>       Tool manager: status|install|list|auto
+  --tools CMD [ARGS]  Tool manager: status|install <tool>|list|auto (same as lib/tool_manager.py)
   --owscan <url>      Run owscan standalone
+
+Auth commands:
+  python3 pentx.py auth init [--rotate]
 
 Mandate commands:
   python3 pentx.py mandate init [--rotate]

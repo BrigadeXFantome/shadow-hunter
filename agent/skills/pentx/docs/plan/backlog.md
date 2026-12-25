@@ -3,7 +3,31 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
+Dernière mise à jour : 2026-12-25.
+
+**État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
+`main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
+inclus dans la promotion S3. Sprint 4a `done` : S4a-1 à S4a-3 `done` et
+fusionnés dans `feat/pentx-autonomy` (PR #44 et #45), S4a-4 `done` et fusionné
+via PR #46 (`fb3f1e0`), S4a-5 `done` et fusionné via PR #47 (`1816fba`).
+Sprint 4b `done` : S4b-1 à S4b-5 `done` et fusionnés dans
+`feat/pentx-autonomy` via PR #48 à #52 (`7f0b983` pour S4b-5). Sprint 5
+(tâches) `done` : S5-1 `done` (PR #54, `15c7347`) ; S5-2 `done` (PR #55,
+`f2bb154`) ; S5-3 `done` (PR #56, `c351543`) ; S5-4 `done` (PR #57,
+`ba21b61`) ; S5-5 `done` (PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`).
+Lots C1–C3 `done` : C1 (PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`),
+C2 (PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`)
+et C3 (PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`)
+sont fusionnés dans `feat/s5-business-ux` via PR #59 à #61 et inclus dans la
+porte S5. Prochaine étape : revue sécurité et démo contrôlée de la porte S5
+(incluant C1–C3), puis promotion `feat/s5-business-ux` → `feat/pentx-autonomy`
+→ `main` avec le tag `pentx-autonomy-s5`. Aucun `pentx command` n'est annoncé
+dans cette release ; C4 est gelé en l'état sur `feat/c4-command-cli`.
+
 ## Phase 0 — Documentation bootstrap
+
+Phase 0 terminée et fusionnée dans `feat/pentx-autonomy` via la PR
+[#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7).
 
 | ID | Tâche | Statut | Branche |
 |---|---|---|---|
@@ -28,6 +52,12 @@ un ID et l'ADR associé.
 | S0-8 | Cache de gate cible/policy/epoch | ADR-0003 | done | S0-2, S0-4 |
 | S0-T | Branche `test/refactor-doctrine`, nouveaux tests d'abord | ADR-0001/0002/0004 | done | S0-1, S0-4 |
 
+Sprint 0 terminé : porte programme via PR
+[#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19) (`4149c25`),
+promotion dans `main` via PR
+[#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20) (`a1df4e7`) et
+tag `pentx-autonomy-s0`.
+
 ## Sprint 1 — Mandat et scope
 
 | ID | Tâche | ADR | Statut |
@@ -37,6 +67,11 @@ un ID et l'ADR associé.
 | S1-3 | ScopeResolver complet | ADR-0002 | done |
 | S1-4 | Attestation ephemeral deux signaux | ADR-0002 | done |
 | S1-5 | Intégration gate/CLI, wizard et amendements dynamiques | ADR-0001 | done |
+
+Sprint 1 terminé : S1-1 à S1-5 via PR #21–#25, puis intégrés dans
+`feat/pentx-autonomy` via la PR
+[#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`). Pas
+de porte `main` distincte : S1 est inclus dans la promotion S3.
 
 ## Sprint 2 — Budget et bruit adaptatif
 
@@ -48,9 +83,11 @@ un ID et l'ADR associé.
 | S2-4 | Circuit breaker et suspension 80 % | ADR-0003 | done |
 | S2-5 | Planner v1 orienté coût | ADR-0003/0006 | done |
 
-Sprint 2 terminé et fusionné le 2026-12-19 (S2-5 via PR
+Sprint 2 terminé et clôturé le 2026-12-19 (S2-5 via PR
 [#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31), commit
-`105a67c`).
+`105a67c` ; clôture via PR
+[#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32), commit
+`e958c27`). Pas de porte `main` distincte : S2 est inclus dans la promotion S3.
 
 ## Sprint 3 — Destruction et suspension
 
@@ -68,34 +105,142 @@ Sprint 3 terminé et clôturé le 2026-12-21. S3-1 à S3-5 sont fusionnés dans
 `de08f9b`) ; la clôture (revue sécurité, démo contrôlée, documentation,
 correctif des statuts d'action et 816 tests) est fusionnée dans
 `feat/pentx-autonomy` via la PR
-[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39).
+[#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`). Le
+durcissement CodeQL a suivi via la PR
+[#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`,
+818 tests verts), la synchronisation de `main` via la PR
+[#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`,
+arbre inchangé), puis la promotion squash dans `main` via la PR
+[#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40) (`d08bfbd`) avec
+le tag `pentx-autonomy-s3`.
 
 ## Sprint 4a — AssetGraph
 
+**Statut : `done` — aucune tâche `in-progress`.** Dépend de S0–S3. S4a-1 à
+S4a-3 fusionnés dans `feat/pentx-autonomy` via `feat/s4a-asset-graph-core` (PR
+#44 et #45) ; S4a-4 `done` et fusionné via PR #46 (`fb3f1e0`) ; S4a-5 `done` et
+fusionné via PR #47 (`1816fba`). Pas de porte `main` : livraison dans le
+programme comme prérequis de S4b/S5. Critères d'acceptation :
+[`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
+
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S4a-1 | Modèle de graphe | ADR-0005 | todo |
-| S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | todo |
-| S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | todo |
-| S4a-4 | Confiance et invalidation | ADR-0007 | todo |
-| S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | todo |
+| S4a-1 | Modèle de graphe | ADR-0005 | done |
+| S4a-2 | Event sourcing + snapshot | ADR-0005/0011 | done |
+| S4a-3 | Découverte/enrichissement/corrélation | ADR-0005 | done |
+| S4a-4 | Confiance et invalidation | ADR-0007 | done |
+| S4a-5 | Benchmark 10k/50k et confidentialité | ADR-0012 | done |
 
 ## Sprint 4b — Coût dynamique et planner
 
+**Statut : `done` — S4b-1 `done` et fusionné via PR
+[#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48) (`85adba5`) ;
+S4b-2 `done` et fusionné via PR
+[#49](https://github.com/BrigadeXFantome/shadow-hunter/pull/49) (`7331d64`) ;
+S4b-3 `done` et fusionné via PR
+[#50](https://github.com/BrigadeXFantome/shadow-hunter/pull/50) (`3300986`) ;
+S4b-4 `done` et fusionné via PR
+[#51](https://github.com/BrigadeXFantome/shadow-hunter/pull/51) (`acebb5e`) ;
+S4b-5 `done` et fusionné via PR
+[#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (`7f0b983`).**
+Dépend de S4a (AssetGraph) et de la baseline S2 (budget, détection, planner v1).
+Branche prévue : `feat/s4b-dynamic-cost-planner` depuis `feat/pentx-autonomy`.
+Pas de porte `main` : livraison dans le programme avant S5. Critères
+d'acceptation : [`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-planner.md).
+
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S4b-1 | DynamicCostEngine | ADR-0006 | todo |
-| S4b-2 | Goal selectors | ADR-0006 | todo |
-| S4b-3 | Dijkstra/A*/k-shortest | ADR-0006 | todo |
-| S4b-4 | Alternatives et rationale | ADR-0006 | todo |
-| S4b-5 | Fallback greedy dégradé | ADR-0012 | todo |
+| S4b-1 | DynamicCostEngine | ADR-0006 | done |
+| S4b-2 | Goal selectors | ADR-0006 | done |
+| S4b-3 | Dijkstra/A*/k-shortest | ADR-0006 | done |
+| S4b-4 | Alternatives et rationale | ADR-0006 | done |
+| S4b-5 | Fallback greedy dégradé | ADR-0012 | done |
 
 ## Sprint 5 — Business et UX
 
+**Statut : `done` (tâches et lots C1–C3 inclus dans la porte S5) — S5-1 `done`
+(PR #54, `15c7347`), S5-2 `done` (PR #55, `f2bb154`), S5-3 `done` (PR #56,
+`c351543`), S5-4 `done` (PR #57, `ba21b61`), S5-5 `done` (PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`),
+C1 `done` (PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`),
+C2 `done` (PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`),
+C3 `done` (PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`).**
+Porte de promotion S5 restante (revue sécurité, démo contrôlée, promotion/tag).
+Dépend de S3, S4a et S4b ; la porte S5 inclut les contrats runtime, le registre
+de modules et les bindings C1–C3, sans exposer `pentx command`.
+Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
+**Seule prochaine porte de promotion programme → `main`**, avec le parcours
+`feat/s5-business-ux` → `feat/pentx-autonomy` → `main` et le tag
+`pentx-autonomy-s5`. Critères d'acceptation :
+[`sprint-5-business-ux.md`](sprint-5-business-ux.md).
+
 | ID | Tâche | ADR | Statut |
 |---|---|---|---|
-| S5-1 | Business impact et cost models | ADR-0008 | todo |
-| S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | todo |
-| S5-3 | Dashboard CLI/Web | ADR-0009 | todo |
-| S5-4 | Modes et notifications | ADR-0009 | todo |
-| S5-5 | Honnêteté docs + release | — | todo |
+| S5-1 | Business impact et cost models | ADR-0008 | done |
+| S5-2 | Rapport exécutif print-ready | ADR-0009/0010 | done |
+| S5-3 | Dashboard CLI/Web | ADR-0009 | done |
+| S5-4 | Modes et notifications | ADR-0009 | done |
+| S5-5 | Honnêteté docs + release | — | done |
+
+### Lots runtime C1–C3 inclus dans la porte S5
+
+| ID | Tâche | ADR | Statut | PR |
+|---|---|---|---|---|
+| C1 | Contrats runtime partagés, `CommandService`, leases, idempotence, audit hash-chaîné et pilote `branch.resume` | ADR-0013 | done | [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59) (`206ee69`) |
+| C2 | `ModuleRegistry` immuable, catalogue strict `config/modules.json`, cohérence `CommandRegistry` | ADR-0013 | done | [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60) (`ca83cc1`) |
+| C3 | `ModuleBindingRegistry` immuable et plan `mission-core` → `branch.resume` | ADR-0013 | done | [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61) (`63fd5af`) |
+
+C1–C3 sont fusionnés dans `feat/s5-business-ux` et font partie de la porte S5.
+Ils n'ajoutent ni chargement dynamique, ni autorité, ni commande `pentx command`
+exposée.
+
+## C4 — `pentx command` (gelé, hors porte S5)
+
+**Statut : gelé — WIP en l'état sur `feat/c4-command-cli`, aucun commit, aucune
+fusion, aucune inclusion dans la release S5.** Le lot sera repris après la porte
+S5. Avant toute fusion, corriger :
+
+- la régression d'aide dans `pentx.py` ;
+- l'instanciation prématurée de `MissionController` dans `command_cli.py:454`,
+  à déplacer après les contrôles de lease/autorisation/rejeu afin d'éviter des
+  effets de bord.
+
+## Propositions post-C4 (à valider — sans engagement)
+
+Ces éléments sont des **propositions à valider** et non des tâches planifiées :
+aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
+ne modifient pas le périmètre de la porte S5.
+
+| ID | Proposition | Dépendances / notes |
+|---|---|---|
+| D1 | Isolation processus et compensations | R-21 ; processus/adaptateur isolé, annulable et fail-closed. |
+| D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
+| D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; élargissement encadré du périmètre de tests et soak. |
+| D4 | Marge de performance Termux/Python 3.12 | Watchpoint benchmark graphe et R-07, sans dégrader la sûreté. |
+| D5 | Cadre architectural et ADR des adaptations post-C4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |
+| D6 | Garde-fou de dérive documentaire | R-08 ; contrôles automatisés et revue documentaire. |
+| E1 | Planificateur événementiel persistant | À étudier après D1 et D2. |
+| E2 | Scope évolutif versionné + proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central avec filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
+| E3 | Exécution shell/Kali sandboxée + outils/skills/MCP dynamiques en deux temps | Contrat dédié en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
+| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2 ; fan-out, leases et traçabilité bornés. |
+
+D5 — adaptations architecturales inspirées d'artex-phantom (propositions, aucune
+implémentation dans S5) :
+
+- **Scope évolutif versionné** : l'agent ne peut que soumettre `scope.propose`
+  avec preuve et justification ; auto-inclusion stricte uniquement si couverte
+  par le mandat initial ; approbation opérateur asynchrone pour tout
+  élargissement ; rejet fail-closed de toute denylist ou zone interdite.
+- **Proxy trafic obligatoire** : point de contrôle réseau central (filtrage du
+  scope actif, rate limiting) et source de preuves rejouables pour
+  `ObservationService`.
+- **Exécution shell / outils Kali sandboxée** : contrat dédié en conteneur
+  éphémère isolé, tracé par `BranchLease`, `ActorRef` et `request_id`.
+- **Création dynamique d'outils / skills / MCP en deux temps** : prototypage
+  libre en sandbox (`tool.propose`), puis validation/analyse statique et
+  approbation avant promotion dans `ModuleRegistry`.
+- **Planificateur événementiel persistant et orchestration hiérarchique
+  bornée** : à étudier après D1 et D2.
+
+## Suivi non bloquant
+
+- Benchmark graphe CI : premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance. Suivre la marge aux prochains passages.

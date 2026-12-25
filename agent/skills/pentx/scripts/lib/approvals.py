@@ -682,8 +682,9 @@ class ApprovalLedger:
     def _canonical(payload: Dict[str, Any]) -> str:
         return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
 
+    @classmethod
     def _record_hash(
-        self,
+        cls,
         event: Dict[str, Any],
         prev_hash: str,
         *,
@@ -694,7 +695,7 @@ class ApprovalLedger:
             for key, value in event.items()
             if key != hash_field
         }
-        payload = prev_hash + self._canonical(core)
+        payload = prev_hash + cls._canonical(core)
         return hashlib.sha256(payload.encode()).hexdigest()
 
     @staticmethod
@@ -790,8 +791,9 @@ class ApprovalLedger:
             errors.append(f"record {index} pending approval has a decision id")
         return errors
 
+    @classmethod
     def _inspect_text(
-        self,
+        cls,
         text: str,
         *,
         schema_version: int = SCHEMA_VERSION,
@@ -816,7 +818,7 @@ class ApprovalLedger:
                 errors.append(
                     f"record {index} contains legacy record_hash field"
                 )
-            expected = self._record_hash(
+            expected = cls._record_hash(
                 event,
                 prev_hash,
                 hash_field=hash_field,
@@ -852,14 +854,14 @@ class ApprovalLedger:
                 prev_hash = actual
                 continue
             if schema_version == SCHEMA_VERSION:
-                errors.extend(self._request_shape_errors(raw_request, index))
+                errors.extend(cls._request_shape_errors(raw_request, index))
             try:
                 request = ApprovalRequest.from_dict(raw_request)
             except Exception as exc:
                 errors.append(f"record {index} has invalid request: {exc}")
                 prev_hash = actual
                 continue
-            errors.extend(self._request_errors(request, index))
+            errors.extend(cls._request_errors(request, index))
             previous = requests.get(request.approval_id)
             if previous is not None:
                 for field_name in (
@@ -1336,6 +1338,21 @@ class ApprovalLedger:
         )
 
     migrate = migrate_v1_to_v2
+
+
+def inspect_approval_ledger_readonly(
+    path: Any,
+) -> tuple[List[Dict[str, Any]], List[str], Dict[str, ApprovalRequest]]:
+    """Inspect an approval ledger without locks, directories, or chmod."""
+
+    candidate = Path(path)
+    if not candidate.exists():
+        return [], [], {}
+    try:
+        text = candidate.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return [], [f"ledger unreadable: {exc}"], {}
+    return ApprovalLedger._inspect_text(text, schema_version=SCHEMA_VERSION)
 
 
 def _write_ledger_atomic(destination: Path, text: str) -> None:

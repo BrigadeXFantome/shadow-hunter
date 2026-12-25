@@ -3,6 +3,200 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
+Current status (2026-12-25): C1–C3 are implemented on `feat/s5-business-ux`
+(PR #59–#61) and are included in the S5 gate, without exposing a `pentx command`
+CLI. C4 (`pentx command`) is frozen on `feat/c4-command-cli` and is not part of
+S5. The contracts under "Deferred post-C4 contracts" are proposals only and are
+not implemented.
+
+## Runtime contracts (C1)
+
+Shared immutable values live in `scripts/lib/runtime_contracts.py` (ADR-0013).
+They are validation-only vocabulary: they do not replace the gate, mandate,
+scope, budget, approvals, or evidence controls.
+
+| Contract | Required content | Normative rule |
+|---|---|---|
+| `ActorRef` | `actor_id`, `kind` (`operator`, `agent`, `service`, `system`) | Only explicit `kind="operator"` passes `require_operator()`; identifiers never grant authority. |
+| `ExecutionContext` | `request_id`, `mission_id`, `branch_id`, `actor`, optional `session_ref`, `mandate_id` | Carried explicitly per command; no ambient identity. `session_ref` avoids the reserved `session_id` secret-scanner key. |
+| `BranchLease` | `lease_id`, `mission_id`, `branch_id`, `holder`, `epoch`, `acquired_at`, `expires_at`, optional `released_at` | Half-open active window `[acquired_at, expires_at)`. `assert_active(...)` rejects released, future, expired, mismatched, or stale-epoch writers. One active writer lease per mission branch; observation never acquires a lease. |
+| `AgentSpec` | `agent_id`, `name`, `version`, `capabilities`, `module_ids`, `description` | Declarative metadata only; grants no scope, capability, or destructive authority. |
+| `ModuleManifest` | `module_id`, `version`, `commands`, `capabilities`, `dependencies`, `description` | No entrypoints, paths, or code; no self-dependency; capabilities still require registry and gate checks. |
+| `KnowledgeRef` | `ref_id`, `kind`, content `sha256`, `mission_id`, optional `source`, `label` | Pointer only, no content/path/secret; `assert_for_mission(mission_id)` rejects cross-mission references. |
+
+Envelopes carry exactly `contract`, `schema_version` (`1.0`), and declared
+fields. Missing/unknown/mistyped fields, invalid identifiers, naive
+timestamps, and secret-like values fail closed with `RuntimeContractError`
+(`runtime_contract_invalid`). Canonical JSON and `sha256:` digests are
+deterministic; the contract module performs no direct I/O. Durable lease state
+and atomic epoch changes are implemented by `CommandService` under ADR-0011
+(C1).
+
+## Command service and observation projection
+
+`CommandService(mission_dir, mission_id=..., registry=..., clock=None)` executes
+only commands declared in a closed, immutable `CommandRegistry`. Unknown names,
+duplicate registrations, non-callable handlers, sensitive field/command names,
+and malformed payloads fail closed. Execution order is fixed: validate command,
+context, payload and request fingerprint; validate a durable active branch lease;
+authorize the explicit actor `kind`; inspect/replay idempotency; append a
+`command_started` audit event; run the handler; append `command_completed` or
+`command_failed`.
+
+- The command audit log is `commands.jsonl`; lease history is `leases.jsonl`.
+  Both are hash-chained, append-only, fsynced, mode `0600`, and reject
+  truncated/corrupt/symlinked files.
+- Branch leases are durable single-writer leases with contiguous epochs starting
+  at 1, half-open expiry, holder-only release, and fencing token
+  `mission_id:branch_id:epoch`. Expired, released, stale, forged, or wrong-actor
+  leases cannot execute commands.
+- Idempotency is keyed by `request_id` and a SHA-256 fingerprint of command,
+  normalized payload, and explicit `ExecutionContext`. Replaying an identical
+  successful request returns `CommandResult(replayed=True)` without re-running
+  the handler. Reusing a request with a different fingerprint or after failure /
+  in-progress state is rejected.
+- Handler errors are audited with a safe error code only; raw exception messages,
+  payloads and secrets are never written. Invalid handler results fail closed as
+  `invalid_result`.
+- `inspect_command_runtime_readonly(mission_dir, mission_id=..., now=...)` returns
+  `commands` and `leases` projections plus integrity errors without creating
+  locks, directories, files, or temporary state.
+
+`ObservationService` embeds those projections as top-level `commands` and
+`leases` fields and reports projection integrity errors through `integrity.issues`.
+The `branch.resume` pilot command calls the existing
+`MissionController.resume_branch` path unchanged, so mandate, scope, risk-gate,
+approval-ledger and compensation checks remain enforced. It requires an
+`operator` actor, a durable lease, a matching mission/branch binding, and a
+non-empty `reason`.
+
+## Module and agent registry (C2)
+
+`scripts/lib/module_registry.py` provides an immutable `ModuleRegistry` over
+the declarative `ModuleManifest` and `AgentSpec` contracts (ADR-0013). It
+rejects duplicate module or agent IDs, missing or cyclic module dependencies,
+duplicate command declarations, unknown agent module references, and
+oversized registries. Modules are exposed in deterministic ID order with a
+dependency-first topological view; no dynamic registration, import,
+entrypoint, path, or code execution is supported. Declarations grant no
+authority, capability, mandate, scope, approval, or destructive permission.
+
+- The local catalog `config/modules.json` is strict UTF-8 JSON of at most
+  262,144 bytes. The closed envelope requires exactly `schema_version` (`1.0`),
+  `modules`, and `agents`; it rejects unknown or missing fields, duplicate JSON
+  keys, non-finite numbers, malformed contract envelopes, and secrets.
+- `ModuleRegistry.validate_command_registry(registry)` requires exact equality
+  between commands declared by module manifests and a `CommandRegistry`; the
+  pilot composition in `command_pilot.py` applies this check before creating a
+  `CommandService`. Audit and lease schemas are unchanged.
+- `inspect_module_registry_readonly(path=None)` returns deterministic
+  `modules` (`status`, `total`, `items`) and `agents` projections plus
+  integrity errors without creating files, locks, or directories.
+- `ObservationService` embeds top-level `modules` and `agents` projections and
+  reports catalog/registry errors through `integrity.issues` (introduced in
+  observation `schema_version` `1.2`). Catalog failure produces error
+  projections, never fallback declarations.
+
+## Module command bindings (C3)
+
+`scripts/lib/module_bindings.py` provides immutable `BindingDescriptor`,
+`ModuleCommandBinding`, and `ModuleBindingRegistry` values binding declared
+`module_id` values to already registered `CommandSpec` objects in code.
+Validation requires a known module, a command declared by that module, unique
+command bindings, and exhaustiveness with `ModuleRegistry.commands()`; missing,
+extra, duplicate, unknown, ambiguous/wrong-owner, malformed, or oversized plans
+fail closed with `ModuleBindingError`. Bindings never import or execute modules,
+load paths, plugins, or entrypoints, register handlers, mutate the
+`CommandRegistry`, or grant capability, mandate, scope, budget, approval, or
+destructive authority.
+
+- The code-defined default plan binds `mission-core` to `branch.resume`.
+  `build_pilot_bindings` constructs the immutable binding registry for the
+  existing `resume_branch_spec`, and `build_pilot_command_service` derives its
+  `CommandRegistry`, then revalidates exact coherence with `ModuleRegistry`.
+  CommandService leases, idempotency, audit, and handler behavior are unchanged.
+- `inspect_module_bindings_readonly(module_registry, plan=...)` returns a
+  deterministic `bindings` projection (`status`, `total`, `items`) with
+  `module_id` and `command` only, plus integrity errors, without I/O or
+  mutation.
+- `ObservationService` embeds top-level `bindings` alongside `modules` and
+  `agents` (observation `schema_version` `1.3`) and reports binding errors
+  through `integrity.issues` with source `bindings`. A catalog failure marks
+  `bindings` as error without duplicating the catalog issue; never falls back.
+
+## Deferred post-C4 contracts (proposals only — not implemented)
+
+The following target semantics are proposals for D5 and E1–E4, inspired by
+concepts reviewed in `artex-phantom` without importing AGPL code. They are not
+part of S5, C1–C3, or the current runtime, and they grant no authority by
+themselves. Each requires explicit validation, an ADR (new or superseding), and
+fail-closed tests before implementation. The current runtime remains
+single-agent, single-branch, with a closed static module catalog.
+
+### Versioned scope proposals (`scope.propose`)
+
+- The agent cannot mutate scope directly. It may only submit a `scope.propose`
+  containing an explicit target, justification, and supporting evidence.
+- The scope is versioned; accepted proposals produce a new immutable scope
+  version with provenance, decision, and audit linkage.
+- Auto-inclusion is allowed only when the proposed target is already covered by
+  the initial signed mandate. Any expansion beyond that mandate requires
+  asynchronous operator approval.
+- Any denylist entry or forbidden zone is rejected fail-closed, including when
+  evidence claims a legitimate need; operator approval cannot silently bypass a
+  denylist without an explicit signed mandate change.
+- No mission may execute against a proposed target before the relevant version
+  is accepted; ambiguous, stale, or conflicting proposals fail closed.
+
+### Mandatory traffic proxy
+
+- All target network traffic for supported capabilities must traverse a central
+  proxy checkpoint. It enforces active-scope filtering and rate limiting at the
+  network boundary, independently of planner intent.
+- The proxy records tamper-evident, content-addressed or hash-chained
+  replayable evidence suitable for `ObservationService` and report generation.
+- Bypass, missing policy, proxy unavailability, or unverifiable evidence fails
+  closed for active actions; observation remains read-only.
+- The proxy is a proposed control for D5/E2, not a current S5 component.
+
+### Sandboxed shell / Kali execution contract
+
+- Shell and Kali tool execution would use a dedicated contract running in an
+  isolated ephemeral container with bounded CPU, memory, time, filesystem, and
+  network access.
+- Every execution is correlated with an active `BranchLease`, `ActorRef`, and
+  `ExecutionContext.request_id`; stale leases, mismatched actors/missions, or
+  missing correlation identifiers fail closed before execution.
+- Host secrets, session credentials, and unbounded host paths are not mounted;
+  outputs are redacted and recorded as bounded evidence references.
+- This contract is a proposal for D5/E3; current S5 execution paths are
+  unchanged and no container sandbox is implemented.
+
+### Two-stage dynamic tools, skills, and MCP (`tool.propose`)
+
+- Stage 1: the agent may prototype in an isolated sandbox via `tool.propose`; no
+  prototype is loaded by the runtime or able to act outside the sandbox.
+- Stage 2: promotion requires static analysis/validation, explicit operator
+  approval, and an auditable promotion record into `ModuleRegistry`.
+- Promoted tools remain declarative catalog entries bound to reviewed handlers
+  under ADR-0013 rules; there is no implicit dynamic import, plugin loading, or
+  authority grant. Rejection or failed validation leaves the prototype
+  unrunnable outside the sandbox.
+- This is a proposal for D5/E3, not a change to C2/C3; current S5 supports no
+  dynamic tool, skill, or MCP loading.
+
+### Persistent event-driven planner and bounded hierarchical orchestration
+
+- The planner would persist structured planning state and events so restarts
+  are deterministic, replayable, and auditable rather than relying on
+  process-local memory.
+- Hierarchical orchestration would be bounded in fan-out, depth, leases,
+  timeouts, and budgets; every action carries explicit mission, branch, actor,
+  and request identifiers. Open-ended swarms and ambient identity are excluded.
+- This work is to be studied only after D1 (process isolation/compensation) and
+  D2 (retention/SQLite compaction); it is a proposal for D5/E1/E4, not current
+  S5 behavior.
+
 ## Gate pipeline
 
 Input:
@@ -65,6 +259,8 @@ example `Auto-Approved-Ephemeral`), `policy_version`, `epoch`.
 - IDNA normalization before matching.
 - Pin addresses; re-check before execution.
 - Attestation must bind to the mandate nonce.
+- Current S5 scope remains the signed mandate plus operator-approved amendments;
+  `scope.propose` and versioned scope versions are deferred proposals only.
 
 `verify_ephemeral_attestation(target, mandate, now, tier=3, evidence...) ->
 AttestationResult`
@@ -166,6 +362,7 @@ AttestationResult`
 | `integrity_error` | Stop execution; read-only/simulation |
 | `tool_unavailable` | Remove action; re-plan |
 | `compensation_failed` | Notify; keep state; no further destructive action |
+| `runtime_contract_invalid` | Reject value/operation before persistence or execution |
 
 ## Timeouts and resource limits
 

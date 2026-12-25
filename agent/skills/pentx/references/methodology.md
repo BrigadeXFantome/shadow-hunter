@@ -55,12 +55,13 @@ JSONL (`findings.jsonl`) inside `output/phaseN-*/`. Phase 5 merges and reports.
 - Merge all `findings.jsonl` (dedup by key; keep highest severity + Confirmed).
 - Classify: `Confirmed` (verified PoC) vs `Potential` vs `Informational`.
 - Generate:
-  - `output/report.html` — exec summary + detailed PoC cards
+  - `output/report.html` — full technical report with detailed PoC cards
   - `output/report.md` — full technical report
-  - `output/exec-summary.md` — leadership summary
+  - `output/exec-summary.html` — one-page A4 print-ready executive summary
+  - `output/exec-summary.md` — leadership summary (Markdown mirror)
   - `output/poc-full/poc-*.txt` — individual PoC artifacts
   - `output/findings-merged.json` — machine-readable
-- **Output:** `output/{report.html, report.md, exec-summary.md, findings-merged.json, poc-full/}`
+- **Output:** `output/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, poc-full/}`
 
 ---
 

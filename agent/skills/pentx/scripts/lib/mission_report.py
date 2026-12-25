@@ -169,6 +169,85 @@ def _coverage_rows(state: Any) -> List[str]:
     return rows
 
 
+def _graph_rows(state: Any) -> List[str]:
+    metadata = getattr(state, "metadata", None) or {}
+    if not isinstance(metadata, dict):
+        return []
+    graph = metadata.get("graph")
+    if not isinstance(graph, dict) or not graph:
+        return []
+    snapshot = graph.get("snapshot")
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    delta = graph.get("last_delta")
+    if not isinstance(delta, dict):
+        delta = {}
+    rows = [
+        "| Field | Value |",
+        "|---|---|",
+        f"| Status | `{graph.get('status', 'ok')}` |",
+        f"| Graph degraded | `{bool(graph.get('graph_degraded', False))}` |",
+        f"| Graph version | {graph.get('graph_version', 0)} |",
+        f"| Nodes | {graph.get('nodes', 0)} |",
+        f"| Edges | {graph.get('edges', 0)} |",
+        f"| Evidence nodes | {graph.get('evidence_nodes', 0)} |",
+        f"| Finding nodes | {graph.get('finding_nodes', 0)} |",
+        f"| Events path | `{graph.get('events_path', '')}` |",
+        f"| Snapshot path | `{snapshot.get('path', graph.get('snapshot_path', ''))}` |",
+        f"| Snapshot status | `{snapshot.get('status', '')}` |",
+        f"| Snapshot version | {snapshot.get('written_version', 0)} |",
+        f"| Snapshot phase | {snapshot.get('phase', 0)} |",
+        f"| Snapshot fallback | `{bool(snapshot.get('fallback', False))}` |",
+        f"| Last sync | `{graph.get('last_sync_at', '')}` |",
+        f"| Last delta events | {delta.get('events_appended', 0)} |",
+        f"| Missing correlations | "
+        f"{len(graph.get('missing_correlations', []) or [])} |",
+        f"| Uncertainties | {len(graph.get('uncertainties', []) or [])} |",
+        f"| Warnings | {len(graph.get('warnings', []) or [])} |",
+    ]
+    performance = graph.get("performance")
+    if isinstance(performance, dict) and performance:
+        budget = performance.get("budget")
+        budget_ms = ""
+        if isinstance(budget, dict):
+            budget_ms = f"{float(budget.get('graph_load_plan_ms', 0) or 0):.0f} ms"
+        reasons = performance.get("reasons") or []
+        cache = performance.get("cost_cache")
+        cache_size = cache.get("size", 0) if isinstance(cache, dict) else 0
+        rows.extend(
+            [
+                f"| Performance mode | `{performance.get('mode', 'normal')}` |",
+                f"| Graph load | {float(performance.get('graph_load_ms', 0) or 0):.1f} ms |",
+                f"| Last plan | {float(performance.get('last_plan_ms', 0) or 0):.1f} ms |",
+                f"| Load+plan budget | {budget_ms or '(none)'} |",
+                f"| Performance reasons | `{', '.join(str(item) for item in reasons) or 'none'}` |",
+                f"| Cost cache entries | {cache_size} |",
+                f"| Last benchmark | `{performance.get('last_benchmark') or 'not recorded'}` |",
+            ]
+        )
+    export = graph.get("export")
+    if isinstance(export, dict) and export:
+        rows.extend(
+            [
+                f"| Export path | `{export.get('path', '')}` |",
+                f"| Export status | `{export.get('status', '')}` |",
+            ]
+        )
+    error = str(graph.get("error", "") or "")
+    if error:
+        rows.append(f"| Error | {error.replace('|', '/')} |")
+    planner = metadata.get("planner")
+    if isinstance(planner, dict) and planner:
+        rows.extend(
+            [
+                f"| Planner degraded | `{bool(planner.get('degraded', False))}` |",
+                f"| Planner fallback | `{planner.get('fallback_reason') or 'none'}` |",
+                f"| Planner graph degraded | `{bool(planner.get('graph_degraded', False))}` |",
+            ]
+        )
+    return rows
+
+
 def _circuit_breaker_rows(state: Any) -> List[str]:
     snapshot = getattr(state, "circuit_breaker", {}) or {}
     suspension = getattr(state, "suspension", None) or {}
@@ -348,6 +427,10 @@ def build_summary(state: Any, audit_path: Any = None) -> str:
     lines.extend(_calibration_rows(state))
     lines.extend(["", "## Coverage Matrix", ""])
     lines.extend(_coverage_rows(state))
+    graph_rows = _graph_rows(state)
+    if graph_rows:
+        lines.extend(["", "## Asset Graph", ""])
+        lines.extend(graph_rows)
     lines.extend(["", "## Circuit Breaker & Suspension", ""])
     lines.extend(_circuit_breaker_rows(state))
     lines.extend(["", "## Human Authorization", ""])
@@ -458,6 +541,263 @@ def _append_html(path: Path, section: str) -> None:
     path.write_text(safe_text)
 
 
+def _text_items(value: Any) -> List[str]:
+    if value is None or value == "" or value == []:
+        return []
+    if isinstance(value, dict):
+        items = []
+        for key, item in value.items():
+            if item is None or item == "" or item == [] or item == {}:
+                continue
+            items.append(f"{key}: {item}")
+        return items
+    if isinstance(value, (list, tuple, set)):
+        items = []
+        for item in value:
+            if isinstance(item, dict):
+                rendered = "; ".join(
+                    f"{key}={item[key]}"
+                    for key in sorted(item)
+                    if item[key] not in (None, "", [], {})
+                )
+                if rendered:
+                    items.append(rendered)
+            elif item not in (None, ""):
+                items.append(str(item))
+        return items
+    text = " ".join(str(value).split())
+    return [text] if text else []
+
+
+def build_executive_context(state: Any, audit_path: Any = None) -> Dict[str, Any]:
+    scope_context = getattr(state, "scope_context", {}) or {}
+    context: Dict[str, Any] = {
+        "mission_id": str(getattr(state, "mission_id", "") or ""),
+        "session_id": str(getattr(state, "session_id", "") or ""),
+        "goal": str(getattr(state, "goal", "") or ""),
+        "status": str(getattr(state, "status", "") or ""),
+        "stop_reason": str(getattr(state, "stop_reason", "") or ""),
+        "branch_id": str(getattr(state, "branch_id", "main") or "main"),
+        "branch_state": str(getattr(state, "branch_state", "active") or "active"),
+        "safe_mode": bool(getattr(state, "safe_mode", False)),
+        "no_exploit": bool(getattr(state, "no_exploit", False)),
+        "scope": {
+            "scope": list(scope_context.get("scope", []) or []),
+            "excluded": list(scope_context.get("excluded", []) or []),
+            "quarantined": list(scope_context.get("quarantined", []) or []),
+            "ports": list(scope_context.get("ports", []) or []),
+            "source": str(scope_context.get("source", "") or ""),
+        },
+    }
+    target = str(getattr(state, "target", "") or "")
+    if target:
+        context["target"] = target
+    authorization = getattr(state, "human_authorization", None)
+    if isinstance(authorization, dict) and authorization:
+        auth_summary = {
+            key: authorization.get(key)
+            for key in (
+                "approval_id",
+                "operator",
+                "scope",
+                "actions",
+                "source",
+                "approved_at",
+                "revoked_at",
+            )
+            if authorization.get(key) not in (None, "", [], {})
+        }
+        if authorization.get("revoked_at"):
+            auth_summary["status"] = "revoked"
+        else:
+            auth_summary["status"] = str(authorization.get("status") or "active")
+        context["authorization"] = auth_summary
+    else:
+        context["authorization"] = {"summary": "none recorded (plan not approved)"}
+    mandate_id = str(getattr(state, "mandate_id", "") or "")
+    mandate_status = str(getattr(state, "mandate_status", "") or "")
+    mandate_expires = str(getattr(state, "mandate_expires_at", "") or "")
+    if mandate_id or mandate_status or mandate_expires:
+        context["mandate"] = {
+            "mandate_id": mandate_id,
+            "status": mandate_status,
+            "expires_at": mandate_expires,
+        }
+    history = list(getattr(state, "action_history", []) or [])
+    outcomes: Dict[str, int] = {}
+    for item in history:
+        outcome = _action_outcome(item)
+        if outcome:
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+    if outcomes:
+        context["action_outcomes"] = outcomes
+    suspension = getattr(state, "suspension", None)
+    if isinstance(suspension, dict) and suspension:
+        context["suspension"] = dict(suspension)
+    circuit_breaker = getattr(state, "circuit_breaker", {}) or {}
+    if isinstance(circuit_breaker, dict) and circuit_breaker:
+        context["circuit_breaker"] = {
+            key: circuit_breaker.get(key)
+            for key in (
+                "state",
+                "status",
+                "reason",
+                "reason_code",
+                "scope",
+                "suspended_at",
+                "budget_remaining",
+                "budget_committed",
+                "budget_limit",
+            )
+            if circuit_breaker.get(key) not in (None, "")
+        }
+    budget: Dict[str, Any] = {}
+    for source in (suspension, circuit_breaker):
+        if not isinstance(source, dict):
+            continue
+        for key in (
+            "budget_remaining",
+            "budget_committed",
+            "budget_limit",
+            "budget_ratio",
+        ):
+            if key in source and key not in budget:
+                budget[key] = source[key]
+    budget_seconds = getattr(state, "budget_seconds", None)
+    if budget_seconds not in (None, ""):
+        budget["budget_seconds"] = budget_seconds
+    if budget:
+        context["budget"] = budget
+
+    uncertainties: List[str] = []
+    data_gaps: List[str] = []
+    degraded: List[str] = []
+    limitations: List[str] = []
+    metadata = getattr(state, "metadata", {}) or {}
+    if isinstance(metadata, dict):
+        graph = metadata.get("graph")
+        graph_conflicts = graph.get("confidence") if isinstance(graph, dict) else None
+        confidence_source = (
+            graph_conflicts
+            if isinstance(graph_conflicts, dict)
+            else metadata.get("confidence")
+        )
+        if isinstance(graph, dict) and graph:
+            if graph.get("graph_degraded"):
+                degraded.append("Asset graph degraded")
+            graph_status = str(graph.get("status", "") or "")
+            if graph_status and graph_status not in ("ok", "pass"):
+                degraded.append(f"Asset graph status: {graph_status}")
+            uncertainties.extend(_text_items(graph.get("uncertainties")))
+            limitations.extend(
+                f"Graph warning: {item}"
+                for item in _text_items(graph.get("warnings"))
+            )
+        if isinstance(confidence_source, dict) and confidence_source:
+            selected = {
+                key: confidence_source.get(key)
+                for key in (
+                    "policy_version",
+                    "node_count",
+                    "edge_count",
+                    "min_confidence",
+                    "max_confidence",
+                    "conflict_nodes",
+                    "conflict_edges",
+                    "stale_nodes",
+                    "stale_edges",
+                )
+                if confidence_source.get(key) not in (None, "")
+            }
+            if selected:
+                context["confidence"] = selected
+            conflicts = int(confidence_source.get("conflict_nodes", 0) or 0) + int(
+                confidence_source.get("conflict_edges", 0) or 0
+            )
+            if conflicts:
+                uncertainties.append(
+                    f"Graph confidence conflicts: {conflicts} node/edge item(s)"
+                )
+        if not isinstance(graph, dict):
+            uncertainties.extend(_text_items(metadata.get("uncertainties")))
+            if metadata.get("graph_degraded"):
+                degraded.append("Asset graph degraded")
+        planner = metadata.get("planner")
+        if isinstance(planner, dict) and planner:
+            if planner.get("degraded"):
+                fallback = str(planner.get("fallback_reason", "") or "")
+                degraded.append(
+                    "Planner degraded"
+                    + (f" ({fallback})" if fallback else "")
+                )
+            if planner.get("graph_degraded"):
+                degraded.append("Planner used degraded graph data")
+    calibration = getattr(state, "calibration", {}) or {}
+    if isinstance(calibration, dict) and calibration:
+        if calibration.get("fallback") or str(calibration.get("state", "")) == "fallback":
+            reason = str(calibration.get("reason", "") or "fallback")
+            degraded.append(f"Baseline calibration fallback: {reason}")
+    coverage = getattr(state, "coverage", {}) or {}
+    if isinstance(coverage, dict):
+        entries = coverage.get("entries", []) or []
+        pending = 0
+        blocked = 0
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            status = str(entry.get("status", "uncovered"))
+            if status == "blocked":
+                blocked += 1
+            elif status not in ("covered", "not_applicable"):
+                pending += 1
+        if pending or blocked:
+            data_gaps.append(
+                f"Coverage matrix: {pending} pending, {blocked} blocked entries"
+            )
+    if context["safe_mode"]:
+        limitations.append("Safe mode enabled")
+    if context["no_exploit"]:
+        limitations.append("Controlled exploit validation disabled (--no-exploit)")
+    if uncertainties:
+        context["uncertainties"] = _text_items(uncertainties)
+    if data_gaps:
+        context["data_gaps"] = _text_items(data_gaps)
+    if degraded:
+        context["degraded"] = _text_items(degraded)
+    if limitations:
+        context["limitations"] = _text_items(limitations)
+    return context
+
+
+def _write_exec_summary(out: Path, state: Any) -> None:
+    import report_gen
+
+    phase_dirs = [path for path in sorted(out.glob("phase*")) if path.is_dir()]
+    findings = report_gen.load_all(phase_dirs)
+    if not findings:
+        merged_path = out / "findings-merged.json"
+        if merged_path.exists():
+            try:
+                merged = json.loads(merged_path.read_text(errors="replace"))
+            except Exception:
+                merged = []
+            if isinstance(merged, list):
+                for row in merged:
+                    if not isinstance(row, dict):
+                        continue
+                    item = dict(row)
+                    item.setdefault("_pentx_base_dir", str(out))
+                    findings.append(item)
+    target = str(getattr(state, "target", "") or "target")
+    context = build_executive_context(state)
+    exec_md = report_gen.build_exec_summary(findings, target, context=context)
+    exec_html = report_gen.build_exec_summary_html(
+        findings, target, md_text=exec_md, context=context
+    )
+    (out / "exec-summary.md").write_text(exec_md)
+    (out / "exec-summary.html").write_text(exec_html)
+
+
 def write_summary(out_dir: Any, state: Any, audit_path: Any = None) -> Path:
     out = Path(out_dir)
     mission_dir = out / "mission"
@@ -466,6 +806,6 @@ def write_summary(out_dir: Any, state: Any, audit_path: Any = None) -> Path:
     summary_path = mission_dir / "summary.md"
     summary_path.write_text(section)
     _append_text(out / "report.md", section)
-    _append_text(out / "exec-summary.md", section)
     _append_html(out / "report.html", section)
+    _write_exec_summary(out, state)
     return summary_path

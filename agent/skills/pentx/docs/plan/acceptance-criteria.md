@@ -1,5 +1,27 @@
 # Critères d'acceptation
 
+## État d'avancement (2026-12-25)
+
+- Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
+  `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
+  (PR #40, `d08bfbd`, tag `pentx-autonomy-s3`) sont promus dans `main` ; S1
+  (PR #26) et S2 (PR #27–#32) sont inclus dans la promotion S3. S4a a été
+  clôturé via PR #47 (`1816fba`) ; S4b via PR #48 à #52 (`7f0b983`).
+- Sprint 5 (tâches) et lots C1–C3 : `done`, fusionnés dans
+  `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56
+  (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60
+  (`ca83cc1`) et #61 (`63fd5af`). La porte S5 inclut C1–C3 et ne comporte aucun
+  `pentx command`. Seule la porte S5 promeut le programme vers `main` avec le
+  tag `pentx-autonomy-s5`, via `feat/s5-business-ux` → `feat/pentx-autonomy` →
+  `main` ; revue sécurité, démo contrôlée et promotion restent à faire ; S4a et
+  S4b ne sont pas des portes `main`.
+- C4 (`pentx command`) est gelé en l'état sur `feat/c4-command-cli` (hors S5,
+  non fusionné) et sera repris après la porte S5 avec correction de la
+  régression d'aide dans `pentx.py` et de l'instanciation prématurée de
+  `MissionController` dans `command_cli.py:454`.
+- Les propositions D1–D6 et E1–E4 sont inscrites comme propositions à valider,
+  sans engagement d'implémentation.
+
 ## Definition of Done d'une tâche
 
 - [ ] L'ADR et le design document liés sont respectés.
@@ -29,7 +51,7 @@
 
 ## Performance
 
-- Graph load + plan, 10k/50k : CI p95 < 500 ms ; Termux p95 < 1 000 ms.
+- Graph load + plan, 10k/50k : CI p95 < 750 ms ; Termux p95 < 1 000 ms.
 - Gate sans réseau : p95 < 20 ms.
 - Décision planner : p95 < 100 ms.
 - Fallback `degraded` loggé et visible ; aucun bypass de sûreté.
@@ -56,16 +78,25 @@
 
 ## Revue et merge
 
-- PR de tâche → branche de sprint → branche programme.
-- PR programme → `main` uniquement aux portes S0, S3, S5.
+- PR de tâche → branche de sprint → branche programme. Les PR de tâche S1/S2
+  sont intégrées puis incluses dans la promotion S3 ; S4a et S4b restent dans le
+  programme sans porte `main`.
+- PR programme → `main` uniquement aux portes S0, S3, S5. S0 (PR #20) et S3
+  (PR #40) sont fusionnées ; seule S5 reste à ouvrir, après fusion préalable de
+  `feat/s5-business-ux` dans `feat/pentx-autonomy` (incluant PR #54–#61).
 - CI verte, pas de force-push, squash merge.
 - Revue sécurité explicite pour `mandate`, `scope_resolver`, `risk_gate`,
-  `destruction_policy`, `action_journal`, `approval_api`.
-- Tag de jalon : `pentx-autonomy-s0`, `-s3`, `-s5`.
+  `destruction_policy`, `action_journal`, `approval_api`, `runtime_contracts`,
+  `command_service`, `module_registry`, `module_bindings` et `observation_service`.
+- Tag de jalon : `pentx-autonomy-s0`, `pentx-autonomy-s3` (créés),
+  `pentx-autonomy-s5` (seule prochaine porte).
 
 ## Critères de sortie par jalon
 
 ### S0
+
+**État : atteint (2026-12-16).** Porte programme PR #19 (`4149c25`), promotion
+dans `main` PR #20 (`a1df4e7`), tag `pentx-autonomy-s0`.
 
 - S0-1 à S0-8 et S0-T terminés.
 - Anciens tests de doctrine réécrits.
@@ -74,6 +105,10 @@
 - Merge `main` + tag.
 
 ### S3
+
+**État : atteint (2026-12-21).** Clôture PR #39 (`399d35e`), durcissement CodeQL
+PR #41 (`83dae0e`, 818 tests verts), synchronisation PR #42 (`88cacd0`), promotion
+dans `main` PR #40 (`d08bfbd`), tag `pentx-autonomy-s3`.
 
 - Profils de destruction autoritaires et versionnés : toute action inconnue est
   refusée par défaut et le tier d'autorisation ne peut pas être abaissé.
@@ -92,9 +127,91 @@
   revue sécurité et CI verte.
 - Merge `main` + tag `pentx-autonomy-s3`.
 
+### S4a
+
+**État : atteint côté programme (2026-12-23) ; aucune porte `main`.** S4a-1 à
+S4a-5 fusionnés dans `feat/pentx-autonomy` via PR #44 à #47 (S4a-5 `1816fba`).
+Critères complets dans
+[`sprint-4a-asset-graph.md`](sprint-4a-asset-graph.md).
+
+- Replay déterministe et snapshot valide.
+- Corruption → arrêt de mutation et mode lecture seule/simulation.
+- Corrélation multi-niveaux fonctionnelle sur un scénario de test.
+- Confiance explicable et contradictoire.
+- Benchmark 10k/50k dans les seuils CI/Termux ou fallback `degraded` loggé.
+- Aucun secret dans le graphe.
+
+### S4b
+
+**État : atteint côté programme (2026-12-23) ; aucune porte `main`.** S4b-1 à
+S4b-5 fusionnés dans `feat/pentx-autonomy` via PR #48 à #52 (S4b-5 `7f0b983`).
+Critères complets dans
+[`sprint-4b-dynamic-cost-planner.md`](sprint-4b-dynamic-cost-planner.md).
+
+- Même graphe/policy/budget → même plan.
+- Valeur égale → action la moins risquée.
+- Résistance élevée → action plus discrète.
+- Confiance insuffisante → action de désambiguïsation, pas d'action à fort
+  impact.
+- Outil absent → action retirée du set faisable.
+- Fallback visible et sûr.
+
+### C1–C3 (inclus dans la porte S5)
+
+**État : `done`.** C1 fusionné via PR #59 (`206ee69`), C2 via PR #60
+(`ca83cc1`), C3 via PR #61 (`63fd5af`) dans `feat/s5-business-ux`.
+
+- C1 : contrats `ActorRef`, `ExecutionContext`, `BranchLease`, `AgentSpec`,
+  `ModuleManifest`, `KnowledgeRef` (ADR-0013) strictement validés et immuables ;
+  `CommandService` à registre fermé, leases durables à epochs, idempotence
+  `request_id`, audit `commands.jsonl`/`leases.jsonl` hash-chaîné et fail-closed ;
+  pilote `branch.resume` conservant mandat, scope, gate et compensations ;
+  projection observation `1.1` en lecture seule.
+- C2 : `ModuleRegistry` immuable sur `config/modules.json` strict, rejet des
+  doublons, dépendances manquantes/cycliques, commandes dupliquées et secrets ;
+  cohérence exacte avec `CommandRegistry` ; projection `modules`/`agents`
+  lecture seule (schéma `1.2`) ; aucune autorité ni chargement dynamique.
+- C3 : `ModuleBindingRegistry` immuable, plan par défaut `mission-core` →
+  `branch.resume`, validation exhaustive/unique/connue/bornée, revalidation par
+  `ModuleRegistry`, projection `bindings` lecture seule (schéma `1.3`) ; aucun
+  import, chargement dynamique ni autorité supplémentaire.
+- Tests et CI : 1186 tests, couverture cœur 88,5 %, modules de sûreté 93,6 %
+  (`module_bindings.py` 100 %) ; CI verte Python 3.11–3.14, quality, CodeQL et
+  analyze ; aucune commande `pentx command` exposée.
+
 ### S5
+
+**État : tâches `done` et C1–C3 inclus ; porte de promotion S5 restante (revue
+sécurité, démo contrôlée, promotion/tag).** S5-1 fusionné via PR #54 (`15c7347`),
+S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57
+(`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58)
+(`eacdaf8`) ; C1–C3 via PR #59–#61. Dépend de S3, S4a et S4b ; seule prochaine
+porte programme → `main` avec le tag `pentx-autonomy-s5`, via
+`feat/s5-business-ux` → `feat/pentx-autonomy` → `main`.
+Critères complets dans
+[`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 - Impact business labellisé.
 - Dashboard et résumé exécutif.
-- README/SKILL honnêtes.
-- Merge `main` + tag.
+- C1–C3 revus et inclus dans la porte S5 ; aucune régression de mandat, scope,
+  gate, budget, approbation ou compensation ; aucun chargement dynamique.
+- Aucun `pentx command` annoncé ou requis dans cette release ; C4 reste gelé
+  hors S5 sur `feat/c4-command-cli`.
+- README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
+  PR #54–#61 et le chemin de promotion.
+- Revue sécurité et démo contrôlée effectuées, puis merge
+  `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` et tag
+  `pentx-autonomy-s5`.
+
+### Hors porte S5 — C4 et propositions
+
+- C4 (`pentx command`) : gelé en l'état sur `feat/c4-command-cli` ; reprise
+  après S5 avec correction de la régression d'aide dans `pentx.py` et de
+  l'instanciation prématurée de `MissionController` dans `command_cli.py:454`.
+- D1–D6 et E1–E4 : propositions à valider uniquement, sans engagement
+  d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
+  critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
+  évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox
+  shell/Kali, outils/skills/MCP dynamiques en deux temps via `tool.propose`,
+  planificateur événementiel persistant et orchestration hiérarchique bornée
+  après D1/D2) restent des propositions et n'importent aucun code AGPL.

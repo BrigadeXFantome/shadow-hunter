@@ -16,6 +16,9 @@ Offensive Mode Options:
 Auth Options:
   auth init [--rotate] Create or rotate the local approval API token (~/.pentx/token, 0600)
 
+Observatory Options:
+  observe --mission-dir DIR [--json] [--serve]  Read-only mission snapshot (optional local loopback console)
+
 Mandate Options:
   mandate init [--rotate] Create or rotate the local mandate signing key (~/.pentx/mandate.key, 0600)
   mandate create [--interactive] Create and sign a bounded mandate (~/.pentx/mandate.json)
@@ -1457,7 +1460,43 @@ def run_mandate_cli(argv):
         return 0
     return 1
 
+def run_observe_cli(argv):
+    """Read-only mission observatory snapshot and optional loopback console."""
+    from observation_cli import main as observation_main
+
+    return observation_main(argv)
+
+
+def run_mode_cli(argv):
+    """Operator-only prepare/analyze/commit workflow for autonomy mode switches."""
+    from mode_cli import run_mode_cli as mode_main
+
+    return mode_main(argv)
+
+
+def run_notifications_cli(argv):
+    """Inspect and acknowledge durable mission notifications."""
+    from mode_cli import run_notifications_cli as notifications_main
+
+    return notifications_main(argv)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "observe":
+        status = run_observe_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "mode":
+        status = run_mode_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "notifications":
+        status = run_notifications_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "auth":
         status = run_auth_cli(sys.argv[2:])
         if status:
@@ -1473,7 +1512,10 @@ def main():
         description="Pentx VAPT orchestrator",
         epilog=(
             "Manage local credentials: python3 pentx.py auth init [--rotate] ; "
-            "python3 pentx.py mandate init [--rotate] ; python3 pentx.py mandate create --scope HOST"
+            "python3 pentx.py mandate init [--rotate] ; python3 pentx.py mandate create --scope HOST ; "
+            "operator mode switches: python3 pentx.py mode prepare|analyze|commit ; "
+            "notifications: python3 pentx.py notifications list|ack|ack-all ; "
+            "view a read-only snapshot: python3 pentx.py observe --mission-dir DIR [--json] [--serve]"
         ),
     )
     parser.add_argument("target", nargs='?', help="Target URL or host")

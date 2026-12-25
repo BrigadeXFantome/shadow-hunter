@@ -56,6 +56,12 @@ Rules:
   shows assumptions and data gaps.
 - Models are versioned; changing a model invalidates dependent cost cache
   entries.
+- When a cost or business-impact input is missing or cannot be evaluated, the
+  planner never fabricates a number. Missing impact stays `Not-Quantified` and
+  planning falls back to the deterministic greedy baseline with
+  `degraded=true` and an explicit `fallback_reason` (`cost_unavailable` when a
+  cost provider/model fails). The fallback is logged and preserves mandate,
+  scope, budget, evidence, and approval checks.
 - The system MUST NOT send target-identifying data to an external service by
   default.
 
@@ -95,6 +101,10 @@ Rules:
 - A model estimate includes source, date, region, and range.
 - An unmapped asset is `Not-Quantified`, not zero.
 - A model version change invalidates cached costs.
+- Missing cost/model inputs yield `Not-Quantified` and a logged degraded greedy
+  fallback, never an invented cost or impact.
+- Degraded fallback keeps mandate, scope, budget, evidence, and approval checks
+  intact.
 - Reports never show a model estimate without its label.
 - No external call is made by default.
 
@@ -103,5 +113,6 @@ Rules:
 - [`../design/reporting.md`](../design/reporting.md)
 - ADR-0006, ADR-0007, ADR-0010
 - Code: `report_gen.py`, `mission_report.py`,
-  `scripts/lib/business_impact.py` (planned), `config/cost_models.json` (planned)
-- Tests: `test_report_gen.py`, `scripts/tests/test_business_impact.py` (planned)
+  `scripts/lib/business_impact.py`, `config/cost_models.json`
+- Tests: `test_report_gen.py`, `scripts/tests/test_business_impact.py`,
+  `scripts/tests/test_degraded_fallback.py`, `scripts/tests/test_planner.py`.

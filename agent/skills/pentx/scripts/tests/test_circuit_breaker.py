@@ -359,6 +359,18 @@ class BranchCircuitBreakerTests(unittest.TestCase):
             "budget_exceeded",
         )
 
+    def test_legacy_full_alias_cannot_activate_autopilot_at_80(self):
+        clock = Clock()
+        breaker = self.make_breaker(clock=clock)
+        eighty = breaker.sync_budget(
+            {"requests_limit": 5, "requests_committed": 4, "requests_remaining": 1},
+            autonomy_mode="full",
+            now=clock(),
+        )
+        self.assertEqual(eighty["state"], "suspended")
+        self.assertEqual(eighty["reason_code"], "budget_suspended_80")
+        self.assertFalse(eighty["auto_pilot_continuing"])
+
     def test_state_persists_atomically_and_half_open_probe_survives_reload(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "breaker.json"
@@ -628,9 +640,46 @@ class CircuitBreakerGateTests(unittest.TestCase):
             gate.resume_branch("alice", "cannot restart exhausted budget")
 
     def test_autopilot_continues_at_80_and_requires_reset_after_stop(self):
+        from _gate_fixtures import write_fixture_key, write_fixture_mandate
+        from autonomy_mode import ModeController
+
+        mission_dir = self.root / "mission"
+        mission_dir.mkdir(parents=True, exist_ok=True)
+        (mission_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "mission_id": "msn_test_fixture",
+                    "target": "https://example.com",
+                    "goal": "RECON",
+                    "status": "running",
+                    "mandate_id": "mnd_test_fixture",
+                    "branch_id": "main",
+                }
+            ),
+            encoding="utf-8",
+        )
+        mandate_path = self.root / "mandate.json"
+        key_path = write_fixture_key(self.root / "mandate.key")
+        write_fixture_mandate(
+            mandate_path, autonomy={"mode": "auto_pilot"}
+        )
+        mode = ModeController(
+            mission_dir,
+            mandate_path=mandate_path,
+            mandate_key_path=key_path,
+        )
+        proposal = mode.prepare(
+            "auto_pilot", actor="operator", reason="test auto switch"
+        )
+        mode.commit(
+            proposal["proposal_hash"],
+            confirm=proposal["proposal_hash"],
+            actor="operator",
+        )
         gate = self.make_gate(
             budget=self.budget(requests=5, detection_score_max=1.0),
-            autonomy="full",
+            autonomy="auto_pilot",
+            mandate=fixture_mandate(autonomy={"mode": "auto_pilot"}),
         )
         decisions = [
             gate.evaluate("PASSIVE", "RECON", target="example.com")

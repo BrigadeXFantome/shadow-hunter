@@ -116,14 +116,16 @@ python3 -m pip install -r requirements.txt
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
 python3 benchmark_planner.py
 python3 benchmark_graph.py
-python3 benchmark_graph.py --json --output /tmp/pentx-graph-benchmark.json
+python3 benchmark_graph.py --json-output /tmp/pentx-graph-benchmark.json
 python3 pentx.py --list-skill-packs
 ```
 
 `benchmark_graph.py` generates deterministic 10k/50k synthetic snapshots,
 clears caches for cold load measurements, exercises warm load+plan, planner
 decisions, and the no-network gate, records p95/memory, and fails when the
-ADR-0012 `PerformanceBudget` is exceeded. Budgets can be reviewed or overridden
+ADR-0012 `PerformanceBudget` is exceeded. It runs 20 measured samples after 2
+unmeasured warm-ups by default; `--json-output PATH` writes the JSON report
+while the Markdown summary stays on stdout. Budgets can be reviewed or overridden
 with `PENTX_GRAPH_LOAD_PLAN_BUDGET_MS`, `PENTX_PLANNER_DECISION_BUDGET_MS`,
 `PENTX_GATE_DECISION_BUDGET_MS`, and `PENTX_GRAPH_MAX_MEMORY_MB`; the benchmark
 uses the 750 ms CI budget by default and 1,000 ms when Termux is detected.

@@ -374,8 +374,8 @@ def _check_text_secret(
     if lookup is not None:
         patterns = lookup(value)
     else:
-        patterns = tuple(
-            find_secret_patterns(value, _configured_checked=default_only)
+        patterns = find_secret_patterns(
+            value, _configured_checked=default_only
         )
     if patterns:
         names = ", ".join(sorted(set(patterns)))
@@ -394,10 +394,11 @@ def _scan_secrets(
 ) -> None:
     if depth > MAX_JSON_DEPTH:
         raise GraphValidationError("graph data exceeds maximum nesting depth")
+    check_text = _check_text_secret
     kind = type(value)
     if kind is str:
         if value:
-            _check_text_secret(
+            check_text(
                 value, "text value", lookup, default_only=default_only
             )
         return
@@ -407,7 +408,7 @@ def _scan_secrets(
         for item in value:
             if type(item) is str:
                 if item:
-                    _check_text_secret(
+                    check_text(
                         item,
                         "text value",
                         default_only=default_only,
@@ -453,7 +454,7 @@ def _scan_secrets(
             raise GraphValidationError("object keys must be strings")
         if keys is None or key not in keys:
             if key:
-                _check_text_secret(
+                check_text(
                     key, "object key", lookup, default_only=default_only
                 )
             if _is_sensitive_key(key):

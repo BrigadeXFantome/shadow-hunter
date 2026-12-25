@@ -19,55 +19,35 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–4b, Sprint 5 tasks, C1–C3 runtime lots, and S5 promotion complete; C4 (`pentx command`) implemented on `feat/c4-command-cli`, pending review/merge (2026-12-25).**
+> **Status: alpha / Sprints 0–5, C1–C4, and D4 complete; S0, S3, S5 promoted to `main`; D6 docs guardrail implemented (2026-12-25).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
-> shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
-> SQLite snapshots/replay, discovery/correlation ingestion, and mission graph
-> lifecycle) are merged into `feat/pentx-autonomy` via PR #44 and #45
-> (`545935f`). S4a-4 (versioned noisy-OR confidence, freshness/dedup/conflict
-> handling, `min_confidence`, stale facts, and policy/scope/evidence
-> invalidation) was merged via PR #46 (`fb3f1e0`). S4a-5 (reproducible 10k/50k
-> graph benchmark, ADR-0012 budgets, bounded caches, explicit degraded mode, and
-> secret-free atomic exports) was merged via PR #47 (`1816fba`), closing
-> Sprint 4a. S4b (dynamic cost, goal selectors, alternatives, and degraded
-> planner fallback) was closed via PR #52 (`7f0b983`). Sprints 4a and 4b are
-> delivered on the programme branch and are not `main` promotion gates.
-> Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
-> business-impact resolution, optional planner weighting, and rationale v1.2)
-> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2
-> (print-ready executive summary with A4 HTML and Markdown mirror) was merged
-> via PR #55 (`f2bb154`). S5-3 (read-only observation service, `pentx observe`
-> CLI, and authenticated local loopback dashboard) was merged into
-> `feat/s5-business-ux` via PR #56 (`c351543`). S5-4 (canonical autonomy
-> modes, hash-bound operator transitions, durable notifications, and
-> gate/mission/observation/CLI integration) was merged into
-> `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
-> (documentation honesty and release) is `done` (merged into
-> `feat/s5-business-ux` via PR #58, `eacdaf8`). C1–C3 are also merged into
-> `feat/s5-business-ux` and included in S5: C1 via PR #59 (`206ee69`),
-> C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime
-> contracts, a closed command service with durable leases/audit, an immutable
-> module registry, and immutable module bindings, without dynamic loading or
-> extra authority. S5 including C1–C3 is promoted to `main` via PR
+> shipped in the S3 milestone. S4a/S4b (AssetGraph, confidence/invalidation,
+> benchmark, dynamic cost, and planner) were delivered via PR #44–#52. Sprint 5
+> tasks and C1–C3 were delivered via PR #54–#61 and promoted to `main` via PR
 > [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`, tag
-> `pentx-autonomy-s5`); the S5 release does not include `pentx command`. C4
-> (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on `main`
-> and pending review/merge; it adds `list`, `leases`, `lease acquire`, `lease
-> release`, and `run branch.resume` with durable leases and hash-chained audit,
-> without dynamic loading or extra authority. Post-C4 proposals D1–D6 and
-> E1–E4 are proposals only, not committed functionality. The runtime enforces fail-closed scope, signed HMAC-SHA256
-> mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
-> ephemeral Tier 3 attestation, authoritative destruction profiles, signed
-> destruction windows, destructive batches, verified compensation, extended
-> branch-local suspension, the authenticated loopback approval API,
-> content-addressed evidence, atomic risk budgets, bounded calibration,
-> DetectionScore adaptation, branch circuit breaking, canonical action outcomes
-> in Mission Control reports, the S4a event-sourced AssetGraph with
-> confidence/invalidation and bounded benchmark support, and the S4b dynamic
-> cost engine with goal selectors, alternatives, and a budget-safe degraded
-> fallback. The target doctrine is specified in [`docs/`](docs/README.md). Start with
-> [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
+> `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
+> (`44c34cb`): `list`, `leases`, `lease acquire`, `lease release`, and `run
+> branch.resume` over the closed command service and durable branch leases,
+> with hash-chained audit, lazy `MissionController` construction, and no dynamic
+> loading or extra authority. D4 (benchmark stability and graph snapshot
+> performance) is merged into `main` via PR #64 (`1819bca`): 20 measured
+> samples / 2 warm-ups by default, CI JSON assertions, and
+> validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
+> adds `scripts/tests/test_docs_consistency.py` and PR-template claim checks.
+> D1–D5 and E1–E4 are proposals only, not committed functionality. The runtime
+> enforces fail-closed scope, signed HMAC-SHA256 mandates at every
+> gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
+> attestation, authoritative destruction profiles, signed destruction windows,
+> destructive batches, verified compensation, extended branch-local suspension,
+> the authenticated loopback approval API, content-addressed evidence, atomic
+> risk budgets, bounded calibration, DetectionScore adaptation, branch circuit
+> breaking, canonical action outcomes in Mission Control reports, the
+> event-sourced AssetGraph with confidence/invalidation and bounded benchmark
+> support, and the dynamic cost engine with goal selectors, alternatives, and a
+> budget-safe degraded fallback. The target doctrine is specified in
+> [`docs/`](docs/README.md). Start with [`docs/plan/README.md`](docs/plan/README.md)
+> for the operator view.
 
 > **Runtime model (2026-12-25):** Pentx runs a single agent on one mission
 > branch at a time (`branch_id` defaults to `main`). Branch suspension, risk
@@ -76,9 +56,8 @@
 > `--swarm` and `--obscura` are unavailable and explicitly rejected with exit
 > code 2 (`--swarm is unavailable: the swarm orchestrator module is not
 > installed`; `--obscura is unavailable: the obscura wrapper is not
-> installed`). C1–C3 are internal runtime foundations; C4 adds the `pentx
-> command` operator CLI on `feat/c4-command-cli` (pending review/merge) for the
-> closed command service and durable branch leases. The deferred
+> installed`). C4 provides the `pentx command` operator CLI over the closed
+> command service and durable branch leases. The deferred
 > scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
 > are proposals only. Use the default mission or legacy single-phase runs.
 

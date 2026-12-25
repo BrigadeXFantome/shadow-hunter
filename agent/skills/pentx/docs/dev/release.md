@@ -30,10 +30,17 @@ S5 including C1–C3 is promoted to `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`, synchronization commit `0d5d0f2`). The S5 release and tag
 remain without `pentx command`.
 
-C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on `main`
-(`66a2416`) and pending review/merge. The `pentx.py` help regression and the
-premature `MissionController` instantiation at `command_cli.py:454` are fixed
-on that branch before review.
+## Post-S5 delivery (2026-12-25)
+
+C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`), with the
+`pentx.py` help regression and premature `MissionController` instantiation
+(`command_cli.py:454`) fixed. D4 (benchmark stability and graph snapshot
+performance) is merged into `main` via PR #64 (`1819bca`): 20 measured samples
+after 2 unmeasured warm-ups by default, CI JSON assertions, and
+validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
+is implemented on `feat/d6-docs-guardrail` with
+`scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1–D5
+and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -112,10 +119,11 @@ code dynamically, or grant authority. Recorded validation at C3: 1186 tests,
 88.5% core coverage, 93.6% safety-module coverage (`module_bindings.py` 100%),
 CI green on Python 3.11–3.14, quality, CodeQL, and analyze.
 
-C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on `main`
-(`66a2416`) and pending review/merge; it is not part of `pentx-autonomy-s5`.
-The `pentx.py` help regression and the premature `MissionController`
-instantiation at `command_cli.py:454` are fixed on that branch.
+C4 (`pentx command`) is not part of `pentx-autonomy-s5`; it was subsequently
+merged into `main` via PR #63 (`44c34cb`). The `pentx.py` help regression and
+the premature `MissionController` instantiation at `command_cli.py:454` were
+fixed before merge. D4 was merged via PR #64 (`1819bca`) and D6 is in progress
+on `feat/d6-docs-guardrail`.
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -138,8 +146,8 @@ instantiation at `command_cli.py:454` are fixed on that branch.
   idempotency, and hash-chained audit, immutable `ModuleRegistry`, and immutable
   `ModuleBindingRegistry` (`mission-core` → `branch.resume`), with read-only
   observation projections (`1.1`–`1.3`). C1–C3 grant no dynamic loading or
-  authority; `pentx command` (C4) is delivered separately on
-  `feat/c4-command-cli` and is not part of this release.
+  authority; `pentx command` (C4) is delivered separately and is not part of
+  this release (subsequently merged into `main` via PR #63, `44c34cb`).
 
 ### Known limitations
 
@@ -147,9 +155,10 @@ instantiation at `command_cli.py:454` are fixed on that branch.
   branch state controls do not provide parallel multi-agent/multi-branch
   orchestration.
 - `--swarm` and `--obscura` are unavailable and rejected with exit code 2.
-- C4 (`pentx command`) is not part of the S5 tag; it is implemented on
-  `feat/c4-command-cli` for follow-up review/merge. Post-C4 proposals D1–D6 and
-  E1–E4 are proposals only, not committed functionality.
+- C4 (`pentx command`) is not part of the S5 tag; it was subsequently merged
+  into `main` via PR #63 (`44c34cb`). D4 was subsequently merged via PR #64
+  (`1819bca`); D6 is in progress on `feat/d6-docs-guardrail`. D1–D5 and E1–E4
+  remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.
@@ -158,7 +167,8 @@ instantiation at `command_cli.py:454` are fixed on that branch.
   validation or a manual soak test.
 - The CI graph-benchmark margin on Python 3.12 is a watchpoint: the first S5-5
   run measured p95 cold load+plan 896.457 ms against the 750 ms CI budget and
-  passed on rerun; monitor future margin (non-blocking follow-up; candidate D4).
+  passed on rerun; D4 addressed benchmark stability and snapshot performance
+  (PR #64, `1819bca`) and the margin remains a non-blocking watchpoint.
 - S5 security review/demo and promotion are complete via PR #62 (`66a2416`);
   tag `pentx-autonomy-s5` is published.
 

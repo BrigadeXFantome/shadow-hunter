@@ -12,8 +12,8 @@ mitigation testable.
 | R-04 | Suppression de `shell=True` casse des wrappers | Moyen | Moyenne | Tests par outil; arguments en liste; fallback explicite | Commande outil échoue après refactor |
 | R-05 | Attestation ephemeral spoofée | Critique | Faible | Deux signaux; binding au nonce; TTL; audit; label visible | Un seul signal suffit à autoriser Tier 3 |
 | R-06 | Compensation échoue et laisse l'état modifié | Élevé | Moyenne | Vérification post-compensation; notification; statut `Compensation-Failed`; arrêt de branche | La vérification de compensation échoue |
-| R-07 | Coût dynamique trop lent sur Termux | Élevé | Moyenne | Cache borné; lazy eval; fallback greedy loggé; benchmark ARM; marge CI Python 3.12 à traiter via la proposition D4 | p95 > 1 000 ms ou budget CI 750 ms dépassé |
-| R-08 | Dérive documentaire entre ADR, design et code | Moyen | Moyenne | ADR + PR template; `status.md`; revue docs; tests de conformité; garde-fou via la proposition D6 | Une PR change un comportement sans ADR/design |
+| R-07 | Coût dynamique trop lent sur Termux | Élevé | Moyenne | Cache borné; lazy eval; fallback greedy loggé; benchmark ARM; D4 fusionné (PR #64) : 20 samples / 2 warm-ups par défaut, assertions JSON CI et chemins rapides snapshot sans dégrader la sûreté ; suivre la marge CI Python 3.12 | p95 > 1 000 ms ou budget CI 750 ms dépassé |
+| R-08 | Dérive documentaire entre ADR, design et code | Moyen | Moyenne | ADR + PR template; `status.md`; revue docs; tests de conformité; D6 implémenté sur `feat/d6-docs-guardrail` : `test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) | Une PR change un comportement sans ADR/design |
 | R-09 | Perte de clé de mandat | Élevé | Faible | Runbook; sauvegarde opérateur; pas de régénération silencieuse | `mandate.key` absent/illisible |
 | R-10 | Fuite de token API dans les logs | Critique | Faible | Jamais de token en clair; relection; tests de logs | Pattern token détecté dans un log |
 | R-11 | Croissance non bornée du journal/graphe | Moyen | Moyenne | Rotation par mission; snapshots; rétention; compaction; proposition D2 à valider | Taille de session au-delà du seuil |
@@ -32,11 +32,11 @@ mitigation testable.
 | R-24 | Évasion de la sandbox shell/Kali ou action non tracée | Critique | Faible | Proposition D5/E3 : conteneur éphémère isolé, ressources bornées, aucun secret/hôte monté, corrélation `BranchLease`/`ActorRef`/`request_id`, refus fail-closed des contextes absents ou obsolètes | Action shell exécutée hors sandbox ou sans corrélation de lease/acteur/requête |
 | R-25 | Promotion d'un outil/skill/MCP dynamique malveillant ou non analysé | Critique | Faible | Proposition D5/E3 : prototypage uniquement en sandbox via `tool.propose`, analyse statique/validation et approbation opérateur avant promotion dans `ModuleRegistry`, aucun chargement direct | Promotion sans analyse/approbation ou chargement hors registre |
 | R-26 | Dérive d'état du planner persistant ou fan-out d'orchestration non borné | Élevé | Moyenne | Propositions D5/E1/E4 : état/événements durables et replay déterministe, orchestration hiérarchique bornée (profondeur, fan-out, timeouts, leases), étudiée après D1 et D2 | Workers/actions non bornés, travail dupliqué ou état de plan incomplet après reprise |
-| R-27 | Fusion de C4 avec des défauts connus | Moyen | Faible | C4 sur `feat/c4-command-cli`, rebasé sur `main` ; régression d'aide `pentx.py` et instanciation prématurée `command_cli.py:454` corrigées ; tests ciblés CLI verts ; revue/fusion à faire | Fusion sans revue, réintroduction d'instanciation prématurée ou de régression d'aide |
+| R-27 | Fusion de C4 avec des défauts connus | Moyen | Faible | C4 fusionné dans `main` via PR #63 (`44c34cb`) ; régression d'aide `pentx.py` et instanciation prématurée `command_cli.py:454` corrigées ; tests ciblés CLI verts | Réintroduction d'instanciation prématurée ou de régression d'aide |
 
 ## Suivi
 
 - Revue des risques à chaque début de sprint.
 - Un risque critique non mitigé bloque le merge vers `main`.
 - Les risques fermés sont conservés avec la date et la preuve de mitigation.
-- D1–D6 et E1–E4 sont des propositions à valider, sans engagement d'implémentation ; les risques R-22 à R-26 décrivent des adaptations futures non implémentées dans S5.
+- D4 est fusionné (PR #64) et D6 est en cours sur `feat/d6-docs-guardrail` ; D1–D3, D5 et E1–E4 restent des propositions à valider, sans engagement d'implémentation. Les risques R-22 à R-26 décrivent des adaptations futures non implémentées dans S5.

@@ -34,6 +34,7 @@
 - [ ] French summary added (if new ADR)
 - [ ] Design/plan/status updated
 - [ ] Links valid
+- [ ] Claims/status checked against runtime/benchmark constants (D6 guardrail)
 
 ## Rollback
 

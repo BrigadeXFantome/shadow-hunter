@@ -20,8 +20,10 @@ C2 (PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1
 et C3 (PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`)
 sont fusionnés dans `feat/s5-business-ux` via PR #59 à #61 et inclus dans S5,
 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; le tag S5
-n'inclut pas `pentx command`. C4 (`pentx command`) est implémenté sur
-`feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
+n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans `main` via
+PR #63 (`44c34cb`) et D4 (stabilité benchmark/snapshots) via PR #64 (`1819bca`).
+D6 (garde-fou documentaire) est `in-progress` sur `feat/d6-docs-guardrail` ;
+D1–D5 et E1–E4 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -167,8 +169,8 @@ Promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`).
 Dépend de S3, S4a et S4b ; S5 inclut les contrats runtime, le registre de
 modules et les bindings C1–C3, sans `pentx command` dans le tag S5.
 Branche de sprint : `feat/s5-business-ux` depuis `feat/pentx-autonomy`.
-C4 (`pentx command`) est livré séparément sur `feat/c4-command-cli`, rebasé sur
-`main` et en attente de revue/fusion. Critères d'acceptation :
+C4 (`pentx command`) est livré séparément et fusionné dans `main` via PR #63
+(`44c34cb`). Critères d'acceptation :
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 | ID | Tâche | ADR | Statut |
@@ -191,10 +193,9 @@ C1–C3 sont fusionnés dans `feat/s5-business-ux` et inclus dans S5, promu dans
 `main` via PR #62. Ils n'ajoutent ni chargement dynamique, ni autorité, ni
 commande `pentx command` dans le tag S5.
 
-## C4 — `pentx command` (implémenté, en attente de revue/fusion)
+## C4 — `pentx command` (`done`, fusionné via PR #63)
 
-**Statut : implémenté sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`),
-en attente de revue/fusion ; non inclus dans le tag S5.** Correctifs inclus :
+**Statut : fusionné dans `main` via PR #63 (`44c34cb`).** Correctifs inclus :
 
 - régression d'aide dans `pentx.py` corrigée (`RawDescriptionHelpFormatter` et
   épilogue multi-lignes) ;
@@ -202,7 +203,21 @@ en attente de revue/fusion ; non inclus dans le tag S5.** Correctifs inclus :
   remplacée par `_LazyMissionController`, résolu uniquement dans
   `resume_branch` après validation du lease et hors rejeu.
 
-## Propositions post-C4 (à valider — sans engagement)
+## D4 — stabilité benchmark et performance snapshot (`done`)
+
+**Statut : fusionné dans `main` via PR #64 (`1819bca`).** Benchmark par défaut
+à 20 samples mesurés après 2 warm-ups, assertions JSON en CI, et chemins rapides
+de chargement de snapshot sans affaiblissement des validations, de l'intégrité
+ni du scan de secrets.
+
+## D6 — garde-fou de dérive documentaire (`in-progress`)
+
+**Statut : implémenté sur `feat/d6-docs-guardrail`.** Ajoute
+`scripts/tests/test_docs_consistency.py` (liens relatifs, index/résumés ADR,
+documents canoniques, cohérence des constantes runtime/benchmark et checklist
+PR), la ligne D6 du template de PR, et l'alignement des statuts.
+
+## Propositions post-D4 (à valider — sans engagement)
 
 Ces éléments sont des **propositions à valider** et non des tâches planifiées :
 aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
@@ -213,9 +228,7 @@ ne modifient pas le périmètre de S5.
 | D1 | Isolation processus et compensations | R-21 ; processus/adaptateur isolé, annulable et fail-closed. |
 | D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; élargissement encadré du périmètre de tests et soak. |
-| D4 | Marge de performance Termux/Python 3.12 | Watchpoint benchmark graphe et R-07, sans dégrader la sûreté. |
-| D5 | Cadre architectural et ADR des adaptations post-C4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |
-| D6 | Garde-fou de dérive documentaire | R-08 ; contrôles automatisés et revue documentaire. |
+| D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |
 | E1 | Planificateur événementiel persistant | À étudier après D1 et D2. |
 | E2 | Scope évolutif versionné + proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central avec filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
 | E3 | Exécution shell/Kali sandboxée + outils/skills/MCP dynamiques en deux temps | Contrat dédié en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
@@ -241,4 +254,4 @@ implémentation dans S5) :
 
 ## Suivi non bloquant
 
-- Benchmark graphe CI : premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance. Suivre la marge aux prochains passages.
+- Benchmark graphe CI : le premier passage S5-5 en Python 3.12 avait mesuré un p95 load+plan froid de 896,457 ms contre le budget CI de 750 ms, vert après relance. D4 a été fusionné (PR #64) pour stabiliser la mesure ; suivre la marge aux prochains passages.

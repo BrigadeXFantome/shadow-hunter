@@ -102,25 +102,19 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-25, Phase 0 and Sprints 0–4b are complete and merged into
-`feat/pentx-autonomy`; Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`;
-only S0 and S3 are promoted to `main` under tags
-`pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3
-milestone). S4a (AssetGraph, confidence/invalidation, benchmark and privacy)
-closed via PR #47 (`1816fba`); S4b (dynamic cost, goal selectors, alternatives,
-and degraded planner fallback) closed via PR #52 (`7f0b983`); neither is a
-`main` promotion gate. Sprint 5 tasks are complete: S5-1 (local versioned cost
-models, deterministic read-only business-impact resolution, and optional planner
-weighting with rationale v1.2) was merged into `feat/s5-business-ux` via PR #54
-(`15c7347`); S5-2 (one-page A4 print-ready executive summary and Markdown mirror)
-was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
-`pentx observe`, and authenticated local loopback dashboard) was merged via PR
-#56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
-transitions, durable notifications, and gate/mission/observation/CLI
-integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). C1–C3 were merged into `feat/s5-business-ux` and included in S5: C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime contracts, the closed command service with durable leases/audit, the immutable module registry, and immutable module bindings, without dynamic loading or extra authority. S5 including C1–C3 is promoted to `main` via PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`, tag `pentx-autonomy-s5`); the S5 release does not include `pentx command`. C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on `main` and pending review/merge. D1–D6 and E1–E4 remain proposals only. See [`plan/README.md`](plan/README.md) for the
-operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
-decisions.
+2026-12-25, Phase 0, Sprints 0–5, and C1–C4 are complete: S0, S3, and S5
+(including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`,
+`pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in S3, and S4a/S4b
+were delivered on the programme branch. C4 (`pentx command`) is merged into
+`main` via PR #63 (`44c34cb`), adding the operator CLI over the closed command
+service and durable branch leases without dynamic loading or extra authority.
+D4 (benchmark stability and graph snapshot performance) is merged into `main`
+via PR #64 (`1819bca`): 20 measured samples / 2 warm-ups by default, CI JSON
+assertions, and validation-preserving snapshot fast paths. D6 (documentation
+drift guardrail) adds automated link/ADR/claim checks and the PR-template
+checklist. D1–D5 and E1–E4 remain proposals only. See
+[`plan/README.md`](plan/README.md) for the operator-facing status and
+[`adr/README.md`](adr/README.md) for the accepted decisions.
 
 ## Non-negotiable invariants
 

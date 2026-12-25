@@ -16,10 +16,11 @@ C1–C3 were delivered on `feat/s5-business-ux` (PR #59–#61) and included in S
 promoted to `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`): shared
 immutable runtime contracts (ADR-0013), the closed `CommandService` with durable
 leases/idempotency/hash-chained audit, the immutable `ModuleRegistry`, and
-immutable module-to-command bindings. C4 (`pentx command`) is implemented on
-`feat/c4-command-cli`, rebased on `main` and pending review/merge; it adds the
-operator CLI over the closed command service without dynamic loading, plugin
-execution, or extra authority. The runtime remains a single local process,
+immutable module-to-command bindings. C4 (`pentx command`) is merged into
+`main` via PR #63 (`44c34cb`); it adds the operator CLI over the closed command
+service and durable branch leases without dynamic loading, plugin execution, or
+extra authority. D4 is merged via PR #64 (`1819bca`) and D6 adds the
+documentation drift guardrail. The runtime remains a single local process,
 single agent, and single mission branch.
 
 ## Components

@@ -121,15 +121,16 @@ loading referenced artifacts.
 
 ### Implementation status (2026-12-25)
 
-C1 (`206ee69`, PR #59), C2 (`ca83cc1`, PR #60), and C3 (`63fd5af`, PR #61) are
-merged into `feat/s5-business-ux` and are included in the S5 promotion gate:
-`runtime_contracts.py`, `command_service.py`, the `branch.resume` pilot,
-`module_registry.py` with the strict `config/modules.json` catalog, and
-`module_bindings.py` with the default `mission-core` → `branch.resume` binding.
-Observation projections (`1.1`–`1.3`) remain read-only and grant no authority.
-The S5 gate does not expose a `pentx command` CLI; C4 is frozen on
-`feat/c4-command-cli` and is not part of this implementation status. No
-dynamic loading, plugin execution, or new authority is added by C1–C3.
+C1 (`206ee69`, PR #59), C2 (`ca83cc1`, PR #60), and C3 (`63fd5af`, PR #61) were
+merged into `feat/s5-business-ux` and included in S5, promoted to `main` via PR
+#62 (`66a2416`, tag `pentx-autonomy-s5`): `runtime_contracts.py`,
+`command_service.py`, the `branch.resume` pilot, `module_registry.py` with the
+strict `config/modules.json` catalog, and `module_bindings.py` with the default
+`mission-core` → `branch.resume` binding. Observation projections (`1.1`–`1.3`)
+remain read-only and grant no authority. C4 (`pentx command`) is implemented on
+`feat/c4-command-cli`, rebased on `main` and pending review/merge, on top of
+the C1–C3 contracts. No dynamic loading, plugin execution, or new authority is
+added by C1–C4.
 
 ### Compatibility and migration
 

@@ -74,9 +74,9 @@ Principes de dépendance :
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | Terminé (tâches) — S5-1 à S5-5 fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`) et #58 (`eacdaf8`) | Oui — porte S5 restante : revue sécurité, démo contrôlée, promotion et tag `pentx-autonomy-s5` |
-| C1–C3 | Contrats runtime, `CommandService`/leases/audit, `ModuleRegistry` et bindings | — | Terminé — C1 PR #59 (`206ee69`), C2 PR #60 (`ca83cc1`), C3 PR #61 (`63fd5af`) fusionnés dans `feat/s5-business-ux` | Oui — inclus dans la porte S5 ; aucune commande `pentx command` |
-| C4 | `pentx command` | — | Gelé — WIP en l'état sur `feat/c4-command-cli`, hors S5, non fusionné | Non — reprise après la porte S5, après correction de la régression d'aide `pentx.py` et de l'instanciation prématurée `command_cli.py:454` |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | Terminé — S5-1 à S5-5 fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`) et #58 (`eacdaf8`) ; promu dans `main` via PR #62 (`66a2416`) | Oui — tag `pentx-autonomy-s5` publié |
+| C1–C3 | Contrats runtime, `CommandService`/leases/audit, `ModuleRegistry` et bindings | — | Terminé — C1 PR #59 (`206ee69`), C2 PR #60 (`ca83cc1`), C3 PR #61 (`63fd5af`) fusionnés dans `feat/s5-business-ux` et inclus dans S5 | Oui — inclus dans S5 ; pas de `pentx command` dans le tag S5 |
+| C4 | `pentx command` | — | Implémenté sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`), en attente de revue/fusion | Non — correctifs d'aide `pentx.py` et de construction paresseuse `MissionController` inclus, revue/fusion à faire |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C3 et les
@@ -94,8 +94,8 @@ propositions post-C4 ne sont pas inclus dans cette estimation historique.
 - S4a avant S4b (le planner consomme le graphe).
 - S4b avant S5 (le dashboard et le rapport exécutif consomment le planner).
 - S3 avant S5 (le rapport doit exposer les statuts de destruction).
-- C1–C3 sont des prérequis runtime de la porte S5 ; C4 n'est pas un prérequis de
-  S5 et reste gelé hors porte.
+- C1–C3 étaient des prérequis runtime de S5 ; C4 n'est pas un prérequis de S5 et
+  est livré séparément sur `feat/c4-command-cli`.
 - E1 et E4 sont à étudier après D1 (isolation processus/compensations) et D2
   (rétention/compaction SQLite) ; E2 et E3 nécessitent le cadre D5. Ces
   dépendances sont des propositions à valider, pas un engagement de planning.
@@ -119,13 +119,12 @@ propositions post-C4 ne sont pas inclus dans cette estimation historique.
   `feat/pentx-autonomy`, sans porte `main`. Les tâches du Sprint 5 et les lots
   C1–C3 sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55
   (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59
-  (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`). La seule prochaine porte est
-  S5 incluant C1–C3 : promotion `feat/s5-business-ux` → `feat/pentx-autonomy`
-  → `main`, revue sécurité, démo contrôlée et tag `pentx-autonomy-s5`.
-- C4 (`pentx command`) reste gelé en l'état sur `feat/c4-command-cli`, hors S5 ;
-  sa reprise intervient après la porte S5, après correction de la régression
-  d'aide dans `pentx.py` et de l'instanciation prématurée de `MissionController`
-  dans `command_cli.py:454`.
+  (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) ; S5 incluant C1–C3 est promu
+  dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`).
+- C4 (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
+  `main`, en attente de revue/fusion ; la régression d'aide dans `pentx.py` et
+  l'instanciation prématurée de `MissionController` dans `command_cli.py:454`
+  sont corrigées.
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -180,31 +179,27 @@ Une tâche est terminée lorsque :
 ## 11. État et prochaines étapes
 
 Phase 0 et Sprints S0 à S4b terminés ; `feat/pentx-autonomy` (`841527b`)
-contient l'ensemble, tandis que `main` (`d08bfbd`) ne porte que les jalons S0 et
-S3 sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` (S1 et S2 inclus
-dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
-Sprint 5 (tâches) et lots C1–C3 : `done`, fusionnés dans `feat/s5-business-ux`
-via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58
-(`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) ; la porte S5
-inclut C1–C3 et ne comporte aucun `pentx command`. La porte S5 (revue sécurité,
-démo contrôlée, promotion/tag) reste à ouvrir.
+contient l'ensemble, et `main` (`66a2416`) porte les jalons S0, S3 et S5 sous
+les tags `pentx-autonomy-s0`, `pentx-autonomy-s3` et `pentx-autonomy-s5` (S1 et
+S2 inclus dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes
+`main`. Sprint 5 (tâches) et lots C1–C3 : `done`, fusionnés via PR #54–#61 et
+promus dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; le tag S5
+ne comporte pas `pentx command`. C4 (`pentx command`) est implémenté sur
+`feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
 
-1. Préparer la revue sécurité et la démo de la porte S5 incluant C1–C3, puis
-   promouvoir `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` avec le tag
-   `pentx-autonomy-s5` (seule prochaine porte).
-2. Laisser C4 gelé sur `feat/c4-command-cli` ; après S5, reprendre le lot en
-   corrigeant la régression d'aide dans `pentx.py` et l'instanciation prématurée
-   de `MissionController` dans `command_cli.py:454`.
-3. Maintenir `status.md`/backlog et les critères d'acceptation S5 à jour ;
-   suivre la marge du benchmark graphe CI (watchpoint non bloquant S5-5).
-4. Faire valider les propositions D1–D6 et E1–E4 ci-dessous avant tout
+1. Finaliser et fusionner C4 (`pentx command`) sur `feat/c4-command-cli` après
+   revue et validations complètes ; présenter le diff et les résultats avant
+   tout push/PR.
+2. Maintenir `status.md`/backlog et les critères d'acceptation à jour ; suivre
+   la marge du benchmark graphe CI (watchpoint non bloquant S5-5).
+3. Faire valider les propositions D1–D6 et E1–E4 ci-dessous avant tout
    engagement ; mettre à jour les ADR si une décision change.
 
 ## 12. Roadmap post-C4 — propositions à valider (sans engagement)
 
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
-de la porte S5, ni le runtime actuel mono-agent/mono-branche.
+de S5, ni le runtime actuel mono-agent/mono-branche.
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|

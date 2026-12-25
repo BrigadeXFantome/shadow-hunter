@@ -194,21 +194,28 @@ All notable changes to the Pentx skill are documented here. The format follows
   secrets, binds `mission-core` → `branch.resume`, and revalidates against
   `ModuleRegistry`; `ObservationService` exposes read-only `bindings`
   projections (schema `1.3`) without imports, dynamic loading, or authority.
+- C4 operator CLI `pentx command` (implemented on `feat/c4-command-cli`, rebased
+  on `main` `66a2416`; pending review/merge): exposes `list`, `leases`,
+  `lease acquire`, `lease release`, and `run branch.resume` over the closed
+  command service and durable branch leases, with hash-chained audit, combined
+  `command`/`observe` help output, lazy `MissionController` construction after
+  lease validation and outside replay, and no dynamic loading or extra
+  authority. Not included in the S5 tag.
 
 ### Changed
 
-- S5 gate documentation alignment (documentation-only; no runtime behavior
+- S5/C4 documentation alignment (documentation-only; no runtime behavior
   change): status, backlog, acceptance criteria, release gate/checklist,
   implementation plan, architecture, interfaces, ADR-0013, testing, risks,
-  READMEs, SKILL, and CHANGELOG now record PR #54–#61, the inclusion of C1–C3
-  in the S5 gate, the absence of `pentx command` from `pentx-autonomy-s5`, the
-  promotion path `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` with
-  tag `pentx-autonomy-s5`, and the C4 freeze on `feat/c4-command-cli` with its
-  two required fixes before resumption. D1–D6 and E1–E4 are recorded only as
-  proposals to validate (no implementation commitment), including the
-  D5 artex-phantom-inspired scope-proposal, mandatory traffic proxy, sandboxed
-  shell/Kali, two-stage dynamic tooling, and persistent event-driven planner/
-  bounded orchestration concepts; no AGPL code is imported.
+  READMEs, SKILL, and CHANGELOG now record PR #54–#62, S5 promotion to `main`
+  via PR #62 (`66a2416`, tag `pentx-autonomy-s5`), and C4 (`pentx command`) on
+  `feat/c4-command-cli`, rebased on `main` and pending review/merge with help
+  and lazy-controller fixes. The S5 tag does not include `pentx command`.
+  D1–D6 and E1–E4 are recorded only as proposals to validate (no
+  implementation commitment), including the D5 artex-phantom-inspired
+  scope-proposal, mandatory traffic proxy, sandboxed shell/Kali, two-stage
+  dynamic tooling, and persistent event-driven planner/bounded orchestration
+  concepts; no AGPL code is imported.
 - S5-5 documentation honesty and release readiness (documentation-only; no
   runtime behavior change): README, SKILL, reporting design, status, and release
   docs now state that `--swarm`/`--obscura` are unavailable and explicitly
@@ -217,8 +224,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   JSON outputs remain `Suspected`, and that any `Confirmed` finding without a
   valid replayable artifact is normalized/downgraded to `Suspected`. The release
   checklist now records reproducible verification commands, local Termux
-  evidence, known limitations, completed CI/review, and the remaining security
-  review/demo, promotion, and tag steps.
+  evidence, known limitations, completed CI/review, and security
+  review/demo, promotion, and tag steps, completed via PR #62 (`66a2416`).
 - Documentation now defines the normative target doctrine: Mandate + Risk Budget
   + Delta, Co-Pilot default, fail-closed scope, two-signal ephemeral Tier 3,
   evidence-backed reporting, and bounded performance.
@@ -247,6 +254,13 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Fixed
 
+- `pentx.py --help` now uses `RawDescriptionHelpFormatter` with an explicit
+  multi-line epilogue, preserving the full `pentx.py observe --mission-dir ...`
+  line and documenting `pentx.py command ...` without wrapping corruption.
+- `command_cli.py` now constructs `MissionController` lazily via
+  `_LazyMissionController` only inside `resume_branch` after lease validation
+  and outside replay, so replay and lease-conflict paths neither instantiate the
+  controller nor mutate mission files.
 - Mission Control reports now preserve canonical action outcomes
   (`Executed`, `Compensated`, `Simulated`, `Suspended`, `Denied`,
   `Compensation-Failed`) through `ActionResult.outcome` and
@@ -329,28 +343,28 @@ All notable changes to the Pentx skill are documented here. The format follows
   via PR #57 (`ba21b61`), S5-5 via PR
   [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`),
   C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61
-  (`63fd5af`). The only remaining promotion gate to `main` is S5 including
-  C1–C3, through `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with
-  tag `pentx-autonomy-s5`.
-- C4 (`pentx command`) is frozen in place on `feat/c4-command-cli` (uncommitted
-  WIP, not merged, not part of `pentx-autonomy-s5`). After the S5 gate it
-  resumes with fixes for the `pentx.py` help regression and the premature
-  `MissionController` instantiation at `command_cli.py:454`. There is no
-  `pentx command` CLI in the S5 release.
-- S5 release notes (`pentx-autonomy-s5`, pending security review/demo and
-  promotion): this release delivers business-impact labels/ranges, the A4
-  executive summary, the read-only `pentx observe` CLI/dashboard, canonical
-  Co-Pilot/Auto-Pilot modes with durable notifications, documentation honesty/
-  release readiness, and internal C1–C3 runtime foundations (shared contracts,
-  closed command service, immutable module registry/bindings, read-only
-  observation projections). S5-5 itself has no runtime, CLI, or API migration.
-  Known limitations: there is one agent and one mission branch (`branch_id`
-  defaults to `main`); `--swarm`/`--obscura` are rejected; no `pentx command`
-  CLI is exposed; C4 remains frozen outside S5; Phase 4 heuristic outputs remain
-  `Suspected`; the CI graph-benchmark margin on Python 3.12 is tight (first
-  S5-5 run measured p95 896.457 ms against the 750 ms CI budget and passed on
-  rerun; candidate D4 watchpoint). Security review and controlled gate demo,
-  promotion through `feat/pentx-autonomy` to `main`, and tag creation remain.
+  (`63fd5af`). S5 including C1–C3 is promoted to `main` via PR #62 (`66a2416`,
+  tag `pentx-autonomy-s5`); the S5 tag does not include `pentx command`.
+- C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on
+  `main` (`66a2416`) and pending review/merge; it is not part of
+  `pentx-autonomy-s5`. The `pentx.py` help regression and the premature
+  `MissionController` instantiation at `command_cli.py:454` are fixed on that
+  branch.
+- S5 release notes (`pentx-autonomy-s5`, promoted via PR #62): this release
+  delivers business-impact labels/ranges, the A4 executive summary, the
+  read-only `pentx observe` CLI/dashboard, canonical Co-Pilot/Auto-Pilot modes
+  with durable notifications, documentation honesty/release readiness, and
+  internal C1–C3 runtime foundations (shared contracts, closed command service,
+  immutable module registry/bindings, read-only observation projections). S5-5
+  itself has no runtime, CLI, or API migration. Known limitations: there is one
+  agent and one mission branch (`branch_id` defaults to `main`);
+  `--swarm`/`--obscura` are rejected; the S5 tag does not include `pentx
+  command` (C4 is delivered separately on `feat/c4-command-cli`); Phase 4
+  heuristic outputs remain `Suspected`; the CI graph-benchmark margin on Python
+  3.12 is tight (first S5-5 run measured p95 896.457 ms against the 750 ms CI
+  budget and passed on rerun; candidate D4 watchpoint). Security review,
+  controlled gate demo, promotion through `feat/pentx-autonomy` to `main`, and
+  tag creation are complete via PR #62.
 - D1–D6 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
   proposals to validate only; no implementation, schedule, or priority is
   committed. No AGPL code is imported.

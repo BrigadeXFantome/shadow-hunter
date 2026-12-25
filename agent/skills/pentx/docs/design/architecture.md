@@ -36,6 +36,7 @@ flowchart TD
 | Component | Responsibility | Critical invariants |
 |---|---|---|
 | Mission Controller | Branch lifecycle, goal selectors, suspension | Only the affected branch suspends |
+| Command Service | Closed command registry, durable leases, idempotent audited execution | Validate before execute; no secret/raw error leakage; fail closed on integrity errors |
 | Mandate Verifier | Canonical JSON, HMAC, expiry, nonce, policy hash | Fail-closed on any mismatch |
 | Scope Resolver | Root matching, IDN/IPv6, DNS pinning, attestation | No active action outside an active root |
 | Risk Budget | Reservations, settlement, detection score, breaker | No overspend; no bypass in degraded mode |
@@ -55,7 +56,7 @@ flowchart TD
 3. Ask the planner for a candidate action and reservation.
 4. Verify mandate, scope, budget, tier, confidence, and gate cache.
 5. Append a decision event to the WAL.
-6. Execute through a tool adapter (or simulate).
+6. Execute through a command service (lease, explicit actor, idempotency, audit) and a tool adapter (or simulate).
 7. Append a settlement event and graph events.
 8. Update evidence, confidence, and budget.
 9. Recompute invalidation and continue or suspend.
@@ -101,6 +102,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
   filesystem, network, subprocess, or code-loading I/O.
 - `lib/dynamic_cost.py` may read graph snapshots but must not mutate them.
 - Reporting reads evidence and graph state; it must not execute actions.
+- `lib/command_service.py` must not import planners, executors, or reporting layers; `lib/command_pilot.py` may bind only to mission mutations that preserve gate, mandate, approval-ledger, and compensation checks.
 - New runtime dependencies require an ADR.
 
 ## Open questions

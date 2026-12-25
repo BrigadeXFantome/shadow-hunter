@@ -178,6 +178,8 @@ class ObservationServiceTests(unittest.TestCase):
                 "agent",
                 "knowledge_refs",
                 "branches",
+                "commands",
+                "leases",
                 "plan",
                 "budget",
                 "detection",
@@ -192,7 +194,7 @@ class ObservationServiceTests(unittest.TestCase):
                 "integrity",
             },
         )
-        self.assertEqual(payload["schema_version"], "1.0")
+        self.assertEqual(payload["schema_version"], "1.1")
         self.assertEqual(payload["generated_at"], "2026-01-01T12:00:00Z")
         self.assertTrue(payload["read_only"])
         self.assertEqual(payload["mission"]["mission_id"], "mission-obs")
@@ -211,6 +213,21 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertIsNone(payload["agent"])
         self.assertEqual(payload["knowledge_refs"], [])
         self.assertEqual(payload["branches"], [])
+        self.assertEqual(
+            payload["commands"],
+            {
+                "status": "missing",
+                "total": 0,
+                "completed": 0,
+                "failed": 0,
+                "in_progress": 0,
+                "recent": [],
+            },
+        )
+        self.assertEqual(
+            payload["leases"],
+            {"status": "missing", "active": [], "branches": []},
+        )
         self.assertFalse(payload["plan"]["recorded"])
         self.assertEqual(payload["plan"]["status"], "unknown")
         self.assertIsNone(payload["plan"]["tier"])

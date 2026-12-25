@@ -42,6 +42,10 @@ hard-deny override). Do not delete them blindly.
   `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`,
   `runtime_contracts`) >= 90%.
 - Coverage is a floor, not a substitute for invariant tests.
+- C1 command runtime tests cover registry closure, validation order,
+  authorization, durable lease lifecycle/epochs/expiry, idempotency replay and
+  conflict, secret-free audits, invalid results, crash recovery, corrupt logs,
+  read-only projections, and the `branch.resume` pilot path.
 
 ## Required security tests
 

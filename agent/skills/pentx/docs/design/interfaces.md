@@ -26,6 +26,44 @@ deterministic; the contract module performs no direct I/O. Durable lease state
 and atomic epoch changes are implemented by later command services under
 ADR-0011.
 
+## Command service and observation projection
+
+`CommandService(mission_dir, mission_id=..., registry=..., clock=None)` executes
+only commands declared in a closed, immutable `CommandRegistry`. Unknown names,
+duplicate registrations, non-callable handlers, sensitive field/command names,
+and malformed payloads fail closed. Execution order is fixed: validate command,
+context, payload and request fingerprint; validate a durable active branch lease;
+authorize the explicit actor `kind`; inspect/replay idempotency; append a
+`command_started` audit event; run the handler; append `command_completed` or
+`command_failed`.
+
+- The command audit log is `commands.jsonl`; lease history is `leases.jsonl`.
+  Both are hash-chained, append-only, fsynced, mode `0600`, and reject
+  truncated/corrupt/symlinked files.
+- Branch leases are durable single-writer leases with contiguous epochs starting
+  at 1, half-open expiry, holder-only release, and fencing token
+  `mission_id:branch_id:epoch`. Expired, released, stale, forged, or wrong-actor
+  leases cannot execute commands.
+- Idempotency is keyed by `request_id` and a SHA-256 fingerprint of command,
+  normalized payload, and explicit `ExecutionContext`. Replaying an identical
+  successful request returns `CommandResult(replayed=True)` without re-running
+  the handler. Reusing a request with a different fingerprint or after failure /
+  in-progress state is rejected.
+- Handler errors are audited with a safe error code only; raw exception messages,
+  payloads and secrets are never written. Invalid handler results fail closed as
+  `invalid_result`.
+- `inspect_command_runtime_readonly(mission_dir, mission_id=..., now=...)` returns
+  `commands` and `leases` projections plus integrity errors without creating
+  locks, directories, files, or temporary state.
+
+`ObservationService` embeds those projections as top-level `commands` and
+`leases` fields and reports projection integrity errors through `integrity.issues`
+(observation `schema_version` `1.1`). The `branch.resume` pilot command calls the
+existing `MissionController.resume_branch` path unchanged, so mandate, scope,
+risk-gate, approval-ledger and compensation checks remain enforced. It requires
+an `operator` actor, a durable lease, a matching mission/branch binding, and a
+non-empty `reason`.
+
 ## Gate pipeline
 
 Input:

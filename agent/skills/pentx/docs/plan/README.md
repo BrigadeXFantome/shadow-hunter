@@ -60,6 +60,7 @@ La seule prochaine porte de fusion vers `main` est S5 avec le tag
 | [0010](../adr/0010-evidence-integrity-and-reporting.md) | Intégrité des preuves et reporting | [Résumé](adr-0010-summary.md) |
 | [0011](../adr/0011-storage-persistence-and-recovery.md) | Stockage, persistance et recovery | [Résumé](adr-0011-summary.md) |
 | [0012](../adr/0012-performance-and-benchmark-policy.md) | Performance et benchmarks | [Résumé](adr-0012-summary.md) |
+| [0013](../adr/0013-runtime-contracts.md) | Contrats d'exécution partagés | [Résumé](adr-0013-summary.md) |
 
 ## Documents de pilotage
 

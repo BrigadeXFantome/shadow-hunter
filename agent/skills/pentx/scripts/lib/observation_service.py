@@ -21,13 +21,14 @@ import findings_schema
 import notifications
 import report_gen
 from action_journal import ActionJournal
+from command_service import inspect_command_runtime_readonly
 from approvals import ApprovalStatus, inspect_approval_ledger_readonly
 from decision_rationale import DecisionRationale, DecisionRationaleError
 from mission import MissionState
 from mission_trace import load_trace
 
 
-OBSERVATION_SCHEMA_VERSION = "1.0"
+OBSERVATION_SCHEMA_VERSION = "1.1"
 DEFAULT_LABEL = "non renseigné"
 
 REPORT_FILES: Tuple[Tuple[str, str, str], ...] = (
@@ -1449,6 +1450,42 @@ class ObservationService:
         }
         breaker = _build_circuit_breaker(raw)
         branches = _build_branches(raw, breaker)
+        try:
+            runtime_projection = inspect_command_runtime_readonly(
+                self.mission_dir,
+                mission_id=str(raw.get("mission_id", "")),
+                now=now,
+            )
+            commands_projection = runtime_projection["commands"]
+            leases_projection = runtime_projection["leases"]
+            for error in runtime_projection.get("errors", []):
+                if isinstance(error, Mapping):
+                    _add_issue(
+                        issues,
+                        str(error.get("section", "runtime")),
+                        str(error.get("severity", "error")),
+                        error.get("message", "runtime projection error"),
+                    )
+        except Exception as exc:
+            _add_issue(
+                issues,
+                "runtime",
+                "error",
+                f"runtime projection failed: {type(exc).__name__}",
+            )
+            commands_projection = {
+                "status": "error",
+                "total": 0,
+                "completed": 0,
+                "failed": 0,
+                "in_progress": 0,
+                "recent": [],
+            }
+            leases_projection = {
+                "status": "error",
+                "active": [],
+                "branches": [],
+            }
         budget = _build_budget(raw, gate_decision)
         detection = _build_detection(raw, gate_decision)
         graph = _project_graph(metadata, issues)
@@ -1513,6 +1550,8 @@ class ObservationService:
             "agent": _clean_text(metadata.get("agent"), limit=128),
             "knowledge_refs": [],
             "branches": branches,
+            "commands": commands_projection,
+            "leases": leases_projection,
             "plan": plan,
             "budget": budget,
             "detection": detection,

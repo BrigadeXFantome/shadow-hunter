@@ -3,11 +3,13 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
-Current status (2026-12-25): C1–C3 are implemented on `feat/s5-business-ux`
-(PR #59–#61) and are included in the S5 gate, without exposing a `pentx command`
-CLI. C4 (`pentx command`) is frozen on `feat/c4-command-cli` and is not part of
-S5. The contracts under "Deferred post-C4 contracts" are proposals only and are
-not implemented.
+Current status (2026-12-25): C1–C3 were delivered on `feat/s5-business-ux`
+(PR #59–#61) and are included in S5, promoted to `main` via PR #62 (`66a2416`,
+tag `pentx-autonomy-s5`). C4 (`pentx command`) is implemented on
+`feat/c4-command-cli`, rebased on `main` and pending review/merge; it adds the
+operator CLI over the closed command service and durable branch leases without
+dynamic loading or extra authority. The contracts under "Deferred post-C4
+contracts" are proposals only and are not implemented.
 
 ## Runtime contracts (C1)
 

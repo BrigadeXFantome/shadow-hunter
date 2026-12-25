@@ -10,15 +10,13 @@
 - Sprint 5 (tâches) et lots C1–C3 : `done`, fusionnés dans
   `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56
   (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60
-  (`ca83cc1`) et #61 (`63fd5af`). La porte S5 inclut C1–C3 et ne comporte aucun
-  `pentx command`. Seule la porte S5 promeut le programme vers `main` avec le
-  tag `pentx-autonomy-s5`, via `feat/s5-business-ux` → `feat/pentx-autonomy` →
-  `main` ; revue sécurité, démo contrôlée et promotion restent à faire ; S4a et
-  S4b ne sont pas des portes `main`.
-- C4 (`pentx command`) est gelé en l'état sur `feat/c4-command-cli` (hors S5,
-  non fusionné) et sera repris après la porte S5 avec correction de la
-  régression d'aide dans `pentx.py` et de l'instanciation prématurée de
-  `MissionController` dans `command_cli.py:454`.
+  (`ca83cc1`) et #61 (`63fd5af`). S5 inclut C1–C3 et le tag S5 ne comporte pas
+  `pentx command` ; S5 est promu dans `main` via PR #62 (`66a2416`, tag
+  `pentx-autonomy-s5`).
+- C4 (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
+  `main` et en attente de revue/fusion ; la régression d'aide dans `pentx.py`
+  et l'instanciation prématurée de `MissionController` dans
+  `command_cli.py:454` sont corrigées.
 - Les propositions D1–D6 et E1–E4 sont inscrites comme propositions à valider,
   sans engagement d'implémentation.
 
@@ -81,15 +79,15 @@
 - PR de tâche → branche de sprint → branche programme. Les PR de tâche S1/S2
   sont intégrées puis incluses dans la promotion S3 ; S4a et S4b restent dans le
   programme sans porte `main`.
-- PR programme → `main` uniquement aux portes S0, S3, S5. S0 (PR #20) et S3
-  (PR #40) sont fusionnées ; seule S5 reste à ouvrir, après fusion préalable de
-  `feat/s5-business-ux` dans `feat/pentx-autonomy` (incluant PR #54–#61).
+- PR programme → `main` uniquement aux portes S0, S3, S5. S0 (PR #20), S3
+  (PR #40) et S5 (PR #62, `66a2416`, incluant PR #54–#61) sont promus dans
+  `main`.
 - CI verte, pas de force-push, squash merge.
 - Revue sécurité explicite pour `mandate`, `scope_resolver`, `risk_gate`,
   `destruction_policy`, `action_journal`, `approval_api`, `runtime_contracts`,
   `command_service`, `module_registry`, `module_bindings` et `observation_service`.
-- Tag de jalon : `pentx-autonomy-s0`, `pentx-autonomy-s3` (créés),
-  `pentx-autonomy-s5` (seule prochaine porte).
+- Tag de jalon : `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`
+  (créés et publiés).
 
 ## Critères de sortie par jalon
 
@@ -177,37 +175,35 @@ Critères complets dans
   import, chargement dynamique ni autorité supplémentaire.
 - Tests et CI : 1186 tests, couverture cœur 88,5 %, modules de sûreté 93,6 %
   (`module_bindings.py` 100 %) ; CI verte Python 3.11–3.14, quality, CodeQL et
-  analyze ; aucune commande `pentx command` exposée.
+  analyze ; aucune commande `pentx command` exposée dans le tag S5.
 
 ### S5
 
-**État : tâches `done` et C1–C3 inclus ; porte de promotion S5 restante (revue
-sécurité, démo contrôlée, promotion/tag).** S5-1 fusionné via PR #54 (`15c7347`),
+**État : tâches `done`, C1–C3 inclus et S5 promu dans `main` via PR #62
+(`66a2416`, tag `pentx-autonomy-s5`).** S5-1 fusionné via PR #54 (`15c7347`),
 S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57
 (`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58)
-(`eacdaf8`) ; C1–C3 via PR #59–#61. Dépend de S3, S4a et S4b ; seule prochaine
-porte programme → `main` avec le tag `pentx-autonomy-s5`, via
-`feat/s5-business-ux` → `feat/pentx-autonomy` → `main`.
+(`eacdaf8`) ; C1–C3 via PR #59–#61. Dépend de S3, S4a et S4b.
 Critères complets dans
 [`sprint-5-business-ux.md`](sprint-5-business-ux.md).
 
 - Impact business labellisé.
 - Dashboard et résumé exécutif.
-- C1–C3 revus et inclus dans la porte S5 ; aucune régression de mandat, scope,
+- C1–C3 revus et inclus dans S5 ; aucune régression de mandat, scope,
   gate, budget, approbation ou compensation ; aucun chargement dynamique.
-- Aucun `pentx command` annoncé ou requis dans cette release ; C4 reste gelé
-  hors S5 sur `feat/c4-command-cli`.
+- `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est implémenté sur
+  `feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#61 et le chemin de promotion.
-- Revue sécurité et démo contrôlée effectuées, puis merge
-  `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` et tag
-  `pentx-autonomy-s5`.
+  PR #54–#62 et le périmètre S5/C4.
+- Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
+  tag `pentx-autonomy-s5` publié.
 
-### Hors porte S5 — C4 et propositions
+### C4 et propositions post-S5
 
-- C4 (`pentx command`) : gelé en l'état sur `feat/c4-command-cli` ; reprise
-  après S5 avec correction de la régression d'aide dans `pentx.py` et de
-  l'instanciation prématurée de `MissionController` dans `command_cli.py:454`.
+- C4 (`pentx command`) : implémenté sur `feat/c4-command-cli`, rebasé sur
+  `main`, en attente de revue/fusion ; régression d'aide `pentx.py` et
+  instanciation prématurée de `MissionController` (`command_cli.py:454`)
+  corrigées.
 - D1–D6 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

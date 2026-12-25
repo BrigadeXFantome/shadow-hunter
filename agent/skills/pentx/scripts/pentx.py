@@ -18,6 +18,7 @@ Auth Options:
 
 Observatory Options:
   observe --mission-dir DIR [--json] [--serve]  Read-only mission snapshot (optional local loopback console)
+  command list|leases|lease acquire|lease release|run branch.resume  Operator command runtime CLI
 
 Mandate Options:
   mandate init [--rotate] Create or rotate the local mandate signing key (~/.pentx/mandate.key, 0600)
@@ -1481,9 +1482,21 @@ def run_notifications_cli(argv):
     return notifications_main(argv)
 
 
+def run_command_cli(argv):
+    """Inspect and execute closed pilot commands with durable leases."""
+    from command_cli import run_command_cli as command_main
+
+    return command_main(argv)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "observe":
         status = run_observe_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "command":
+        status = run_command_cli(sys.argv[2:])
         if status:
             raise SystemExit(status)
         return
@@ -1510,12 +1523,20 @@ def main():
 
     parser = argparse.ArgumentParser(
         description="Pentx VAPT orchestrator",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Manage local credentials: python3 pentx.py auth init [--rotate] ; "
-            "python3 pentx.py mandate init [--rotate] ; python3 pentx.py mandate create --scope HOST ; "
-            "operator mode switches: python3 pentx.py mode prepare|analyze|commit ; "
-            "notifications: python3 pentx.py notifications list|ack|ack-all ; "
-            "view a read-only snapshot: python3 pentx.py observe --mission-dir DIR [--json] [--serve]"
+            "Manage local credentials:\n"
+            "  python3 pentx.py auth init [--rotate]\n"
+            "  python3 pentx.py mandate init [--rotate]\n"
+            "  python3 pentx.py mandate create --scope HOST\n"
+            "Operator mode switches:\n"
+            "  python3 pentx.py mode prepare|analyze|commit\n"
+            "Notifications:\n"
+            "  python3 pentx.py notifications list|ack|ack-all\n"
+            "Operator commands:\n"
+            "  python3 pentx.py command list|leases|lease acquire|lease release|run branch.resume\n"
+            "Read-only snapshot:\n"
+            "  python3 pentx.py observe --mission-dir DIR [--json] [--serve]"
         ),
     )
     parser.add_argument("target", nargs='?', help="Target URL or host")

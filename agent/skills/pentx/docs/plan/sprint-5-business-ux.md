@@ -8,13 +8,11 @@
 `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5 `done` et
 fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
 C1 `done` (PR #59, `206ee69`), C2 `done` (PR #60, `ca83cc1`) et C3 `done`
-(PR #61, `63fd5af`) sont fusionnés dans `feat/s5-business-ux`. La porte de
-promotion S5 incluant C1–C3 (revue sécurité, démo contrôlée, promotion et tag)
-reste à ouvrir. C4 (`pentx command`) est gelé sur `feat/c4-command-cli`, hors
-S5, et reprend après la porte. D1–D6/E1–E4 sont des propositions à valider.
-Dépend de S3, S4a et S4b.
-**Seule prochaine porte de promotion programme → `main`** : `feat/s5-business-ux`
-→ `feat/pentx-autonomy` → `main`, avec le tag `pentx-autonomy-s5`.
+(PR #61, `63fd5af`) sont fusionnés dans `feat/s5-business-ux`. S5 incluant
+C1–C3 est promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ;
+le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est implémenté sur
+`feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
+D1–D6/E1–E4 sont des propositions à valider. Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -127,8 +125,8 @@ accusés séparés et rédaction, intégration `RiskGate`/mission/observation/CL
 ### S5-5 — Honnêteté documentaire et release — `done`
 
 Fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) après CI verte.
-Aucun changement de comportement runtime ; la porte S5 reste soumise à revue
-sécurité, démo contrôlée et promotion.
+Aucun changement de comportement runtime ; la revue sécurité, la démo contrôlée
+et la promotion S5 sont terminées via PR #62 (`66a2416`, tag `pentx-autonomy-s5`).
 
 - Revoir README, README skill, SKILL et `status.md` pour supprimer les promesses
   non implémentées : `--swarm`/`--obscura` indisponibles et rejetés, runtime
@@ -136,10 +134,10 @@ sécurité, démo contrôlée et promotion.
   toujours `Suspected`, `Confirmed` exigeant une preuve rejouable.
 - Mettre à jour `docs/design/reporting.md`, CHANGELOG et notes de version.
 - Compléter la checklist release avec commandes, résultats locaux Termux,
-  limites connues, migration et étapes de promotion restantes.
+  limites connues, migration et étapes de promotion (réalisées via PR #62).
 - Préparer la PR vers `feat/s5-business-ux` ; fusionnée via PR #58 (`eacdaf8`).
-  Revue sécurité, démo contrôlée, PR programme → `main` et tag
-  `pentx-autonomy-s5` restent à faire.
+  Revue sécurité, démo contrôlée, PR programme → `main` (#62, `66a2416`) et
+  tag `pentx-autonomy-s5` terminés.
 - Suivi non bloquant : premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance.
 
 ### Lots C1–C3 — socle runtime — `done`
@@ -155,16 +153,15 @@ sécurité, démo contrôlée et promotion.
   `CommandSpec`, rejet des bindings manquants/dupliqués/ambigus/inconnus,
   binding `mission-core` → `branch.resume`, projection `bindings` (schéma `1.3`) ;
   aucun import ni pouvoir supplémentaire.
-- C1–C3 sont inclus dans la porte S5, sans CLI `pentx command`. La validation
-  sécurité/démo de la porte reste à faire.
+- C1–C3 sont inclus dans S5, sans CLI `pentx command` dans le tag S5. La
+  validation sécurité/démo et la promotion sont terminées via PR #62.
 
-### C4 — CLI `pentx command` — `frozen` (hors S5)
+### C4 — CLI `pentx command` — implémenté (hors tag S5)
 
-Pour mémoire, C4 est gelé en l'état sur `feat/c4-command-cli` (WIP non fusionné,
-non inclus dans S5). Reprise après la porte S5 avec correction de la régression
-d'aide `pentx.py` et de l'instanciation prématurée de `MissionController`
-(`command_cli.py:454`). Aucun `pentx command` n'est annoncé dans
-`pentx-autonomy-s5`.
+C4 est implémenté sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`) et
+en attente de revue/fusion ; il n'est pas inclus dans `pentx-autonomy-s5`. La
+régression d'aide `pentx.py` et l'instanciation prématurée de
+`MissionController` (`command_cli.py:454`) sont corrigées.
 
 ### Hors périmètre S5 — propositions post-C4
 
@@ -182,16 +179,16 @@ AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
 - Le dashboard affiche les états sans exposer de secrets.
 - L'agent ne peut pas passer en Auto-Pilot seul.
 - README/SKILL conformes au runtime réel.
-- C1–C3 inclus dans la porte : contrats, command service clos, registre et
-  bindings immuables, sans CLI `pentx command`, chargement dynamique ni pouvoir
-  supplémentaire.
-- Seule prochaine porte `main` : `feat/s5-business-ux` →
-  `feat/pentx-autonomy` → `main` avec le tag `pentx-autonomy-s5` ; C4 gelé hors
-  S5 ; propositions D1–D6/E1–E4 non implémentées.
+- C1–C3 inclus dans S5 : contrats, command service clos, registre et
+  bindings immuables, sans chargement dynamique ni pouvoir supplémentaire ; le
+  tag S5 ne comporte pas `pentx command`.
+- S5 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4
+  (`pentx command`) implémenté séparément sur `feat/c4-command-cli` ; propositions
+  D1–D6/E1–E4 non implémentées.
 
 ## Démo
 
 Générer un rapport exécutif depuis une mission de test, montrer les labels et
 fourchettes, le dashboard avec une suspension de branche et une approbation
-authentifiée, puis démontrer les projections en lecture seule C1–C3 sans exposer
-de CLI `pentx command`.
+authentifiée, puis démontrer les projections en lecture seule C1–C3. La démo C4
+(`pentx command`) s'effectue séparément sur `feat/c4-command-cli`.

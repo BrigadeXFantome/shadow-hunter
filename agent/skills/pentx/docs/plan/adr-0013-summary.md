@@ -32,11 +32,13 @@ partagés imposent un échec fermé avant tout effet de bord.
 ## Impact opérateur
 
 - Aucun changement CLI ou de sortie d'observation dans cet incrément initial.
-- C1–C3 sont désormais implémentés sur `feat/s5-business-ux` (PR #59
-  `206ee69`, PR #60 `ca83cc1`, PR #61 `63fd5af`) : le service de commandes clos
-  avec leases durables/audit, le registre de modules immuable et les bindings
-  immuables adoptent ces contrats via des adaptateurs explicites. Aucun CLI
-  `pentx command` n'est exposé dans S5.
+- C1–C3 ont été livrés sur `feat/s5-business-ux` (PR #59 `206ee69`, PR #60
+  `ca83cc1`, PR #61 `63fd5af`) et inclus dans S5, promu sur `main` via PR #62
+  (`66a2416`, tag `pentx-autonomy-s5`) : le service de commandes clos avec
+  leases durables/audit, le registre de modules immuable et les bindings
+  immuables adoptent ces contrats via des adaptateurs explicites. C4
+  (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
+  `main` et en attente de revue/fusion ; le tag S5 ne l'inclut pas.
 - Toute valeur invalide, expirée ou porteuse de secret est refusée sans être
   persistée ni exécutée.
 - Les propositions post-C4 D1–D6/E1–E4 (scope évolutif, proxy obligatoire,

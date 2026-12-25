@@ -402,8 +402,7 @@ avec le tag `pentx-autonomy-s3` : la porte finale est satisfaite.
 - Payloads destructifs réels ou automatisation d'exploitation destructrice.
 - Break-glass complet et dashboard (S5) ; seule la CLI minimale de fenêtre est
   incluse.
-- AssetGraph et goal selectors (S4a/S4b) — `todo`, non démarrés ; prochaine
-  étape : cadrage/ouverture de S4a, seule la porte S5 reste à promouvoir vers
-  `main` (`pentx-autonomy-s5`).
+- AssetGraph et goal selectors (S4a/S4b) — livrés dans le programme ; S5 a été
+  promu vers `main` (`pentx-autonomy-s5`).
 - Compensation réelle de fournisseurs externes ; S3 fournit le contrat, les
   adaptateurs de test et le chemin d'exécution sûr.

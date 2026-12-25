@@ -8,7 +8,8 @@
 (`fb3f1e0`) ; S4a-5 `done` et fusionné via PR #47 (`1816fba`, branche
 `feat/s4a-5-graph-benchmark` à `3d099cf`). Aucune tâche `in-progress`. Dépend de
 S0–S3. Pas de porte `main` : livraison dans le programme comme prérequis de
-S4b/S5. Seule la porte S5 promeut vers `main` (`pentx-autonomy-s5`).
+S4b/S5 ; S5 a été promu vers `main` via PR #62 (`66a2416`, tag
+`pentx-autonomy-s5`).
 **Effort :** 8–10 j-h
 **Objectif :** construire le graphe dynamique, rejouable et performant qui sert
 de base au planner et au rapport.

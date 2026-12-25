@@ -10,16 +10,17 @@ adapters, and reports evidence-backed findings.
 The architecture must be safe by construction: authorization, scope, budget, and
 evidence are enforced on the path to execution, not in a reporting layer.
 
-## Current S5 baseline (2026-12-25)
+## Current baseline (2026-12-25)
 
-C1–C3 are implemented on `feat/s5-business-ux` (PR #59–#61) and are included in
-the S5 promotion gate: shared immutable runtime contracts (ADR-0013), the closed
-`CommandService` with durable leases/idempotency/hash-chained audit, the
-immutable `ModuleRegistry`, and immutable module-to-command bindings. These
-components add no dynamic loading, plugin execution, or authority. The S5 gate
-does not expose `pentx command`; C4 is frozen on `feat/c4-command-cli` and is
-resumed only after S5. The runtime remains a single local process, single agent,
-and single mission branch.
+C1–C3 were delivered on `feat/s5-business-ux` (PR #59–#61) and included in S5,
+promoted to `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`): shared
+immutable runtime contracts (ADR-0013), the closed `CommandService` with durable
+leases/idempotency/hash-chained audit, the immutable `ModuleRegistry`, and
+immutable module-to-command bindings. C4 (`pentx command`) is implemented on
+`feat/c4-command-cli`, rebased on `main` and pending review/merge; it adds the
+operator CLI over the closed command service without dynamic loading, plugin
+execution, or extra authority. The runtime remains a single local process,
+single agent, and single mission branch.
 
 ## Components
 

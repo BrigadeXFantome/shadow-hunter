@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -17,10 +18,15 @@ from command_pilot import (
 )
 from command_service import CommandExecutionError
 from mission import MissionController, MissionState
+from module_registry import (
+    CommandRegistryCoherenceError,
+    ModuleRegistry,
+    ModuleCatalogLoadError,
+)
 from planner import Planner
 from risk_engine import RiskManager
 from risk_gate import GateAudit, OperatorGrant, RiskGate
-from runtime_contracts import ActorRef, ExecutionContext
+from runtime_contracts import ActorRef, ExecutionContext, ModuleManifest
 from test_branch_suspension import Clock, EmptyExecutor
 
 
@@ -173,6 +179,29 @@ class CommandPilotTests(unittest.TestCase):
         reloaded = MissionState.load(controller.state_path)
         self.assertNotEqual(reloaded.status, "running")
         self.assertNotIn("operator_resumed", str(reloaded.operator_notices))
+
+    def test_pilot_composition_rejects_incoherent_or_unavailable_catalog(self):
+        controller = self.make_controller(gate_enabled=False)
+        state = controller._load_state()
+        controller._save_state(state)
+        incoherent = ModuleRegistry(
+            [ModuleManifest("core", "1", commands=("other.command",))]
+        )
+        with mock.patch(
+            "command_pilot.load_module_registry", return_value=incoherent
+        ):
+            with self.assertRaises(CommandRegistryCoherenceError):
+                build_pilot_command_service(
+                    controller, mission_id=state.mission_id, clock=self.clock
+                )
+        with mock.patch(
+            "command_pilot.load_module_registry",
+            side_effect=ModuleCatalogLoadError("cannot load catalog"),
+        ):
+            with self.assertRaises(ModuleCatalogLoadError):
+                build_pilot_command_service(
+                    controller, mission_id=state.mission_id, clock=self.clock
+                )
 
 
 if __name__ == "__main__":

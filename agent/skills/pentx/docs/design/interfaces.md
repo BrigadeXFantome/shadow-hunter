@@ -57,12 +57,39 @@ authorize the explicit actor `kind`; inspect/replay idempotency; append a
   locks, directories, files, or temporary state.
 
 `ObservationService` embeds those projections as top-level `commands` and
-`leases` fields and reports projection integrity errors through `integrity.issues`
-(observation `schema_version` `1.1`). The `branch.resume` pilot command calls the
-existing `MissionController.resume_branch` path unchanged, so mandate, scope,
-risk-gate, approval-ledger and compensation checks remain enforced. It requires
-an `operator` actor, a durable lease, a matching mission/branch binding, and a
+`leases` fields and reports projection integrity errors through `integrity.issues`.
+The `branch.resume` pilot command calls the existing
+`MissionController.resume_branch` path unchanged, so mandate, scope, risk-gate,
+approval-ledger and compensation checks remain enforced. It requires an
+`operator` actor, a durable lease, a matching mission/branch binding, and a
 non-empty `reason`.
+
+## Module and agent registry (C2)
+
+`scripts/lib/module_registry.py` provides an immutable `ModuleRegistry` over
+the declarative `ModuleManifest` and `AgentSpec` contracts (ADR-0013). It
+rejects duplicate module or agent IDs, missing or cyclic module dependencies,
+duplicate command declarations, unknown agent module references, and
+oversized registries. Modules are exposed in deterministic ID order with a
+dependency-first topological view; no dynamic registration, import,
+entrypoint, path, or code execution is supported. Declarations grant no
+authority, capability, mandate, scope, approval, or destructive permission.
+
+- The local catalog `config/modules.json` is strict UTF-8 JSON of at most
+  262,144 bytes. The closed envelope requires exactly `schema_version` (`1.0`),
+  `modules`, and `agents`; it rejects unknown or missing fields, duplicate JSON
+  keys, non-finite numbers, malformed contract envelopes, and secrets.
+- `ModuleRegistry.validate_command_registry(registry)` requires exact equality
+  between commands declared by module manifests and a `CommandRegistry`; the
+  pilot composition in `command_pilot.py` applies this check before creating a
+  `CommandService`. Audit and lease schemas are unchanged.
+- `inspect_module_registry_readonly(path=None)` returns deterministic
+  `modules` (`status`, `total`, `items`) and `agents` projections plus
+  integrity errors without creating files, locks, or directories.
+- `ObservationService` embeds top-level `modules` and `agents` projections and
+  reports catalog/registry errors through `integrity.issues`
+  (observation `schema_version` `1.2`). Catalog failure produces error
+  projections, never fallback declarations.
 
 ## Gate pipeline
 

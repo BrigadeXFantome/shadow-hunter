@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "modules": [
+    {
+      "contract": "ModuleManifest",
+      "schema_version": "1.0",
+      "module_id": "mission-core",
+      "version": "1.0.0",
+      "commands": [
+        "branch.resume"
+      ],
+      "capabilities": [
+        "branch.control",
+        "mission.observe"
+      ],
+      "dependencies": [],
+      "description": "Declarative metadata for the mission command and observation core."
+    }
+  ],
+  "agents": [
+    {
+      "contract": "AgentSpec",
+      "schema_version": "1.0",
+      "agent_id": "mission-operator",
+      "name": "Mission Operator",
+      "version": "1.0.0",
+      "capabilities": [
+        "branch.control",
+        "mission.observe"
+      ],
+      "module_ids": [
+        "mission-core"
+      ],
+      "description": "Declarative metadata only; grants no authority or capability."
+    }
+  ]
+}

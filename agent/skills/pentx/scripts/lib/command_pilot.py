@@ -13,6 +13,7 @@ from command_service import (
     CommandSpec,
 )
 from mission import MissionState
+from module_registry import load_module_registry
 from runtime_contracts import ExecutionContext
 
 
@@ -111,10 +112,12 @@ def build_pilot_command_service(
         raise CommandBindingError(
             "mission directory is unavailable", code="mission_state_unavailable"
         )
+    registry = build_pilot_registry(controller)
+    load_module_registry().validate_command_registry(registry)
     return CommandService(
         mission_dir,
         mission_id=mission_id,
-        registry=build_pilot_registry(controller),
+        registry=registry,
         clock=clock,
         default_lease_ttl_seconds=default_lease_ttl_seconds,
     )

@@ -103,6 +103,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/dynamic_cost.py` may read graph snapshots but must not mutate them.
 - Reporting reads evidence and graph state; it must not execute actions.
 - `lib/command_service.py` must not import planners, executors, or reporting layers; `lib/command_pilot.py` may bind only to mission mutations that preserve gate, mandate, approval-ledger, and compensation checks.
+- `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
 - New runtime dependencies require an ADR.
 
 ## Open questions

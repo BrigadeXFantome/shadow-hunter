@@ -47,7 +47,20 @@ runtime partagés, `CommandService` avec registre fermé, leases durables à epo
 idempotence et audit hash-chaîné, pilote `branch.resume`, projection
 `commands`/`leases` strictement en lecture seule dans `ObservationService`
 (schéma `1.1`) ; 1161 tests, couverture cœur 88,4 %, modules de sûreté 93,4 %.
-Prochain lot : C2 (plan d'implémentation à valider avant tout code).
+
+**Lot C2 — registre modules/agents : `done`.** Fusionné dans `feat/s5-business-ux`
+via PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60) (`ca83cc1`)
+après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze) :
+`ModuleRegistry` immuable sur les contrats ADR-0013, catalogue strict
+`config/modules.json` (enveloppe fermée, clés dupliquées/nombres non finis/
+limites/secrets rejetés), validation des doublons, dépendances manquantes ou
+cycliques et commandes dupliquées, cohérence exacte avec `CommandRegistry`
+appliquée à la composition du pilote, projections `modules`/`agents` strictement
+en lecture seule dans `ObservationService` (schéma `1.2`) ; aucune autorité ni
+chargement dynamique. 1175 tests, couverture cœur 88,4 %, modules de sûreté
+93,5 %, `module_registry.py` 99,5 %.
+
+Prochain lot : C3 (plan d'implémentation à valider avant tout code).
 
 Prochaine étape : revue sécurité et démo contrôlée de la porte S5, puis promotion
 programme → `main` avec le tag `pentx-autonomy-s5` (seule prochaine porte
@@ -307,7 +320,7 @@ vers `main`).
 2. Maintenir la documentation de statut/release à jour et suivre le watchpoint
    non bloquant du benchmark graphe CI (Python 3.12 : 896,457 ms au premier
    passage S5-5 contre budget CI de 750 ms, vert après relance).
-3. C1 est `done` ; présenter et valider le plan C2 avant d'écrire du code.
+3. C2 est `done` ; présenter et valider le plan C3 avant d'écrire du code.
 
 ## Journal
 
@@ -408,3 +421,4 @@ vers `main`).
 | 2026-12-24 | S5-5 documentation honesty/release implémentée sur `feat/s5-5-docs-release` (docs uniquement, aucun changement runtime) : README, SKILL, reporting, statut, CHANGELOG et checklist release alignés (runtime mono-agent/mono-branche, `--swarm`/`--obscura` indisponibles et rejetés code 2, heuristiques Phase 4 `Suspected`, `Confirmed` sans preuve rejouable rétrogradé) ; validation locale : 1111 tests OK, couverture 88,6 % (sûreté 93,2 %), `ruff`/`mypy` (62 fichiers)/`bandit -lll`/`compileall`/`node --check`, `pip-audit`, benchmarks planner (2 actions économisées) et graphe 10k/50k (`status=pass`), CLI skill-packs/rejets et liens (92 liens, 0 manquant) OK ; PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) ouverte vers `feat/s5-business-ux` en attente de revue |
 | 2026-12-24 | PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) fusionnée dans `feat/s5-business-ux` (`eacdaf8`) ; S5-5 et les tâches du Sprint 5 `done`, porte S5 (revue sécurité, démo contrôlée, promotion/tag) restante ; CI verte après relance, watchpoint non bloquant benchmark graphe Python 3.12 (p95 896,457 ms contre budget 750 ms) |
 | 2026-12-25 | PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59) fusionnée dans `feat/s5-business-ux` (`206ee69`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1161 tests, couverture 88,4 %, sûreté 93,4 %) ; lot C1 `done` (contrats runtime, `CommandService`, leases/audit, pilote `branch.resume`, projection observation `1.1`) ; C2 à planifier avant code |
+| 2026-12-25 | PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60) fusionnée dans `feat/s5-business-ux` (`ca83cc1`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1175 tests, couverture 88,4 %, sûreté 93,5 %, `module_registry.py` 99,5 %) ; lot C2 `done` (`ModuleRegistry` immuable, catalogue strict `config/modules.json`, cohérence `CommandRegistry`, projections `modules`/`agents`, observation `1.2`) ; C3 à planifier avant code |

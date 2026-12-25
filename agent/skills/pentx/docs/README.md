@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`: S5-1 via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`). S5 including C1–C3 is promoted to `main` via PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`, tag `pentx-autonomy-s5`); the S5 release does not include `pentx command`. C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on `main` and pending review/merge; D1–D6/E1–E4 remain proposals only (updated 2026-12-25).**
+Status: **Sprints 0–5, C1–C4, and D4 are complete; S0, S3, and S5 are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5` (S1/S2 shipped in S3; S4a/S4b in the programme branch). C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4 (benchmark stability and graph snapshot performance) is merged into `main` via PR #64 (`1819bca`). D6 (documentation drift guardrail) adds automated link/ADR/claim checks and the PR-template checklist. D1–D5 and E1–E4 remain proposals only (updated 2026-12-25).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,20 +9,14 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation delivers the S0–S4b, S5 task, C1–C3, and S5
-> promotion layers on `main` (`66a2416`, tag `pentx-autonomy-s5`); it does not
-> yet satisfy the full target: S5-1 via PR #54, S5-2 via PR #55, S5-3
-> (read-only observation service, CLI, and authenticated local dashboard) via
-> PR #56 (`c351543`), S5-4 (canonical autonomy modes, hash-bound operator
-> transitions, durable notifications, and gate/mission/observation/CLI
-> integration) via PR #57 (`ba21b61`), S5-5 (documentation honesty and release)
-> via PR #58 (`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60
-> (`ca83cc1`), and C3 via PR #61 (`63fd5af`). C1–C3 add runtime contracts, the
-> closed command service, the immutable module registry, and immutable bindings
-> without dynamic loading or extra authority. C4 (`pentx command`) is
-> implemented on `feat/c4-command-cli`, rebased on `main` and pending
-> review/merge; the S5 tag does not include it. D1–D6/E1–E4 are proposals only.
-> See [`VISION.md`](VISION.md) and the accepted ADRs.
+> The current implementation delivers the S0–S5 layers, C1–C4, and D4 on `main`
+> (S5 at `66a2416`, tag `pentx-autonomy-s5`; C4 via PR #63 at `44c34cb`; D4 via
+> PR #64 at `1819bca`). C1–C3 add runtime contracts, the closed command
+> service, the immutable module registry, and immutable bindings without dynamic
+> loading or extra authority; C4 adds the `pentx command` operator CLI over that
+> service and durable leases. D6 adds the documentation drift guardrail. It does
+> not yet satisfy the full target: D1–D5 and E1–E4 remain proposals only. See
+> [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
 
@@ -104,9 +98,10 @@ only by a new superseding ADR.
   coverage, CI green on Python 3.11–3.14, quality and CodeQL), closing Sprint 4b.
   The runtime includes dynamic cost evaluation, goal selectors, deterministic
   alternatives, and a visible budget-safe greedy fallback with rationale v1.1.
-- `main` carries only the S0 and S3 milestones (tags `pentx-autonomy-s0` and
-  `pentx-autonomy-s3`); Sprints 4a and 4b are delivered on the programme branch
-  and are not `main` promotion gates.
+- `main` carries S0, S3, and S5 under tags `pentx-autonomy-s0`,
+  `pentx-autonomy-s3`, and `pentx-autonomy-s5`; Sprints 4a and 4b were not
+  `main` promotion gates. C4 (`pentx command`) and D4 were subsequently merged
+  into `main` via PR #63 (`44c34cb`) and PR #64 (`1819bca`).
 - Sprint 5 (business impact and UX) tasks are complete. S5-1 adds local versioned
   cost models and deterministic read-only business-impact resolution
   (`business_impact.py`, `config/cost_models.json`) plus optional planner
@@ -128,9 +123,11 @@ only by a new superseding ADR.
   promoted to `main` via PR
   [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`,
   tag `pentx-autonomy-s5`); the S5 release does not include `pentx command`.
-  C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on
-  `main` and pending review/merge. D1–D6 and E1–E4 are proposals to validate
-  only, not committed work.
+  C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4
+  (benchmark stability and graph snapshot performance) is merged via PR #64
+  (`1819bca`). D6 (documentation drift guardrail) adds automated checks in
+  `scripts/tests/test_docs_consistency.py` and the PR template. D1–D5 and
+  E1–E4 are proposals to validate only, not committed work.
 
 ## Who should read what
 

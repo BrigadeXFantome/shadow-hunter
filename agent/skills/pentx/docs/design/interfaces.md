@@ -5,11 +5,12 @@ interfaces, but the semantics are normative.
 
 Current status (2026-12-25): C1–C3 were delivered on `feat/s5-business-ux`
 (PR #59–#61) and are included in S5, promoted to `main` via PR #62 (`66a2416`,
-tag `pentx-autonomy-s5`). C4 (`pentx command`) is implemented on
-`feat/c4-command-cli`, rebased on `main` and pending review/merge; it adds the
-operator CLI over the closed command service and durable branch leases without
-dynamic loading or extra authority. The contracts under "Deferred post-C4
-contracts" are proposals only and are not implemented.
+tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
+(`44c34cb`); it adds the operator CLI over the closed command service and
+durable branch leases without dynamic loading or extra authority. D4 is merged
+via PR #64 (`1819bca`) and D6 adds the documentation drift guardrail. The
+contracts under "Deferred post-D4 contracts" are proposals only and are not
+implemented.
 
 ## Runtime contracts (C1)
 
@@ -126,7 +127,7 @@ destructive authority.
   through `integrity.issues` with source `bindings`. A catalog failure marks
   `bindings` as error without duplicating the catalog issue; never falls back.
 
-## Deferred post-C4 contracts (proposals only — not implemented)
+## Deferred post-D4 contracts (proposals only — not implemented)
 
 The following target semantics are proposals for D5 and E1–E4, inspired by
 concepts reviewed in `artex-phantom` without importing AGPL code. They are not

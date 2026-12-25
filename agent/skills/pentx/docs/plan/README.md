@@ -18,8 +18,10 @@ ici, en français.
 | Sprint 4a — AssetGraph | Terminé et clôturé le 2026-12-23 ; S4a-1 à S4a-3 fusionnés dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`) ; S4a-4 fusionné via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`) ; S4a-5 fusionné via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, branche `feat/s4a-5-graph-benchmark` à `3d099cf`) |
 | Sprint 4b — coût dynamique et planner | Terminé et clôturé ; S4b-1 à S4b-5 fusionnés dans `feat/pentx-autonomy` via PR [#48](https://github.com/BrigadeXFantome/shadow-hunter/pull/48) à [#52](https://github.com/BrigadeXFantome/shadow-hunter/pull/52) (S4b-5 `7f0b983`, 1027 tests, couverture 88,8 %) |
 | Sprint 5 — business et UX | `done` et promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; S5-1 `done` (PR #54, `15c7347`), S5-2 `done` (PR #55, `f2bb154`), S5-3 `done` (PR #56, `c351543`), S5-4 `done` (PR #57, `ba21b61`), S5-5 `done` (PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`), C1 `done` (PR #59, `206ee69`), C2 `done` (PR #60, `ca83cc1`) et C3 `done` (PR #61, `63fd5af`) ; le tag S5 n'inclut pas C4 |
-| C4 — CLI `pentx command` | Implémenté sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`), en attente de revue/fusion ; régression d'aide `pentx.py` et instanciation prématurée `MissionController` (`command_cli.py:454`) corrigées |
-| `main` | `66a2416` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 |
+| C4 — CLI `pentx command` | Fusionné dans `main` via PR #63 (`44c34cb`) ; `list`, `leases`, `lease acquire`, `lease release` et `run branch.resume` sur le service de commandes clos et les leases durables, audit hash-chaîné, construction différée de `MissionController`, sans chargement dynamique ni pouvoir supplémentaire |
+| D4 — stabilité benchmark et perf snapshot | Fusionné dans `main` via PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions JSON CI et chemins rapides de snapshot sans affaiblissement des validations, de l'intégrité ni du scan de secrets |
+| D6 — garde-fou dérive documentaire | Implémenté sur `feat/d6-docs-guardrail` ; `scripts/tests/test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) et alignement documentaire ; D1–D5/E1–E4 restent des propositions |
+| `main` | `1819bca` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`) et D4 (PR #64, `1819bca`) fusionnés |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -31,36 +33,35 @@ ici, en français.
   avec leases durables et audit, le registre de modules immuable et les
   bindings immuables (PR #59 `206ee69`, PR #60 `ca83cc1`, PR #61 `63fd5af`),
   sans chargement dynamique ni pouvoir supplémentaire ; S5 est promu dans
-  `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4 ajoute la CLI
-  `pentx command` sur `feat/c4-command-cli`, rebasée sur `main` et en attente
-  de revue/fusion |
+  `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4 (PR #63,
+  `44c34cb`) ajoute la CLI `pentx command` et D4 (PR #64, `1819bca`) stabilise
+  le benchmark et les snapshots du graphe, tous deux fusionnés dans `main` ;
+  D6 ajoute le garde-fou documentaire automatisé |
 
-**Important :** la documentation décrit la cible. Phase 0 et Sprints S0 à S4b
-sont implémentés et fusionnés dans `feat/pentx-autonomy` ; S0, S3 et S5
-(incluant C1–C3) sont promus dans `main` (`66a2416`, tag `pentx-autonomy-s5`).
-Les tâches du Sprint 5 et C1–C3 sont terminées : S5-1 via PR #54 (`15c7347`),
-S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57
-(`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58)
-(`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`) et C3 via PR
-#61 (`63fd5af`). Le tag S5 n'inclut pas `pentx command` ; C4 est implémenté
-sur `feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
-D1–D6 et E1–E4 sont des propositions à valider uniquement, sans engagement
+**Important :** la documentation décrit la cible. Phase 0, Sprints 0–5 et
+C1–C4 sont implémentés ; S0, S3 et S5 (incluant C1–C3) sont promus dans `main`
+(`66a2416`, tag `pentx-autonomy-s5`). C4 (`pentx command`) est fusionné dans
+`main` via PR #63 (`44c34cb`) et D4 (benchmark/snapshots) via PR #64
+(`1819bca`). D6 (garde-fou documentaire) est implémenté sur
+`feat/d6-docs-guardrail` avec `scripts/tests/test_docs_consistency.py` et
+l'alignement des statuts. Le tag S5 n'inclut pas `pentx command`. D1–D5 et
+E1–E4 sont des propositions à valider uniquement, sans engagement
 d'implémentation.
 
 ## Prochaines étapes
 
-1. Finaliser et fusionner C4 (`pentx command`) sur `feat/c4-command-cli` après
-   revue, puis publier son diff et ses validations.
-2. Suivre la marge du benchmark graphe en CI (`status.md`, `release.md`) :
-   premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance.
-3. Faire valider séparément les propositions D1–D6 et E1–E4 ; aucune n'est
+1. Finaliser et fusionner D6 (garde-fou documentaire) sur
+   `feat/d6-docs-guardrail` après revue et validations complètes.
+2. Ouvrir une branche et une PR séparées pour D1 (isolation
+   processus/compensations), puis poursuivre D2–D5 selon validation.
+3. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
    engagée.
 
-## Propositions post-C4 (à valider — sans engagement)
+## Propositions post-D4 (à valider — sans engagement)
 
-- **D1–D6** : isolation processus/compensations, rétention/compaction SQLite et
+- **D1–D5** : isolation processus/compensations, rétention/compaction SQLite et
   preuves, harnais wrappers legacy + validation réelle/soak, marge perf
-  Termux/Python 3.12, cadre architectural/ADR, garde-fou dérive documentaire.
+  Termux/Python 3.12, cadre architectural/ADR.
 - **E1–E4** : planificateur événementiel persistant, scope évolutif versionné
   et proxy trafic obligatoire, shell/Kali sandboxé et outils/skills/MCP
   dynamiques en deux étapes, orchestration hiérarchique bornée. E1/E4 à
@@ -130,13 +131,17 @@ d'implémentation.
 | S3 | Tiers de destruction, fenêtres, suspension | Oui, tag `pentx-autonomy-s3` (PR #40) |
 | S4a | AssetGraph, event sourcing, corrélation, confiance/invalidation, benchmark | Non (terminé : S4a-1 à S4a-5 fusionnés via PR #44–#47) |
 | S4b | Coût dynamique, alternatives | Non (terminé : S4b-1 à S4b-5 fusionnés via PR #48–#52) |
-| S5 | Impact business, dashboard, rapport exécutif + C1–C3 | Oui, PR #62 (`66a2416`, tag `pentx-autonomy-s5` ; C4 livré séparément sur `feat/c4-command-cli`) |
+| S5 | Impact business, dashboard, rapport exécutif + C1–C3 | Oui, PR #62 (`66a2416`, tag `pentx-autonomy-s5`) |
+| C4 | CLI `pentx command` sur service clos et leases durables | Oui, PR #63 (`44c34cb`) |
+| D4 | Stabilité benchmark et perf snapshot graphe | Oui, PR #64 (`1819bca`) |
+| D6 | Garde-fou documentaire (liens, ADR, claims, checklist PR) | Branche `feat/d6-docs-guardrail` (en cours) |
 
 ## Avertissement de sécurité
 
 Pentx ne doit être utilisé que sur des cibles explicitement autorisées. La
-doctrine est fail-closed. S0 à S4b sont implémentés et fusionnés dans
-`feat/pentx-autonomy` ; S0, S3 et S5 (incluant C1–C3) sont promus dans `main`
-sous tags (`pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`).
-C4 (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
-`main` et en attente de revue/fusion ; il n'est pas inclus dans le tag S5.
+doctrine est fail-closed. S0 à S5 et C1–C4 sont implémentés ; S0, S3 et S5
+(incluant C1–C3) sont promus dans `main` sous tags (`pentx-autonomy-s0`,
+`pentx-autonomy-s3`, `pentx-autonomy-s5`). C4 (`pentx command`) est fusionné
+dans `main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`) ; C4 n'est pas
+inclus dans le tag S5. D6 ajoute le garde-fou documentaire sur
+`feat/d6-docs-guardrail` ; D1–D5 et E1–E4 restent des propositions.

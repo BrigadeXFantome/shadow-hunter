@@ -127,10 +127,9 @@ merged into `feat/s5-business-ux` and included in S5, promoted to `main` via PR
 `command_service.py`, the `branch.resume` pilot, `module_registry.py` with the
 strict `config/modules.json` catalog, and `module_bindings.py` with the default
 `mission-core` → `branch.resume` binding. Observation projections (`1.1`–`1.3`)
-remain read-only and grant no authority. C4 (`pentx command`) is implemented on
-`feat/c4-command-cli`, rebased on `main` and pending review/merge, on top of
-the C1–C3 contracts. No dynamic loading, plugin execution, or new authority is
-added by C1–C4.
+remain read-only and grant no authority. C4 (`pentx command`) is merged into
+`main` via PR #63 (`44c34cb`), on top of the C1–C3 contracts. No dynamic
+loading, plugin execution, or new authority is added by C1–C4.
 
 ### Compatibility and migration
 

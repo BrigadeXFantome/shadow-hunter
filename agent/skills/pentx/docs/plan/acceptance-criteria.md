@@ -13,12 +13,14 @@
   (`ca83cc1`) et #61 (`63fd5af`). S5 inclut C1–C3 et le tag S5 ne comporte pas
   `pentx command` ; S5 est promu dans `main` via PR #62 (`66a2416`, tag
   `pentx-autonomy-s5`).
-- C4 (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
-  `main` et en attente de revue/fusion ; la régression d'aide dans `pentx.py`
-  et l'instanciation prématurée de `MissionController` dans
-  `command_cli.py:454` sont corrigées.
-- Les propositions D1–D6 et E1–E4 sont inscrites comme propositions à valider,
-  sans engagement d'implémentation.
+- C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`) ; la
+  régression d'aide dans `pentx.py` et l'instanciation prématurée de
+  `MissionController` dans `command_cli.py:454` sont corrigées.
+- D4 (stabilité benchmark et performance snapshot) est fusionné dans `main` via
+  PR #64 (`1819bca`) ; D6 (garde-fou documentaire) est implémenté sur
+  `feat/d6-docs-guardrail`.
+- Les propositions D1–D5 et E1–E4 restent à valider, sans engagement
+  d'implémentation.
 
 ## Definition of Done d'une tâche
 
@@ -191,20 +193,26 @@ Critères complets dans
 - Dashboard et résumé exécutif.
 - C1–C3 revus et inclus dans S5 ; aucune régression de mandat, scope,
   gate, budget, approbation ou compensation ; aucun chargement dynamique.
-- `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est implémenté sur
-  `feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
+- `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
+  séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#62 et le périmètre S5/C4.
+  PR #54–#64, C4, D4 et le garde-fou D6.
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4 et propositions post-S5
+### C4, D4, D6 et propositions post-S5
 
-- C4 (`pentx command`) : implémenté sur `feat/c4-command-cli`, rebasé sur
-  `main`, en attente de revue/fusion ; régression d'aide `pentx.py` et
-  instanciation prématurée de `MissionController` (`command_cli.py:454`)
-  corrigées.
-- D1–D6 et E1–E4 : propositions à valider uniquement, sans engagement
+- C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
+  d'aide `pentx.py` et instanciation prématurée de `MissionController`
+  (`command_cli.py:454`) corrigées ; hors tag S5.
+- D4 (stabilité benchmark et performance snapshot) : fusionné dans `main` via
+  PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions
+  JSON CI et chemins rapides snapshot sans affaiblissement des validations, de
+  l'intégrité ni du scan de secrets.
+- D6 (garde-fou documentaire) : implémenté sur `feat/d6-docs-guardrail` ;
+  `scripts/tests/test_docs_consistency.py` vérifie liens, index/résumés ADR,
+  documents canoniques, constantes runtime/benchmark et checklist PR.
+- D1–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
   évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox

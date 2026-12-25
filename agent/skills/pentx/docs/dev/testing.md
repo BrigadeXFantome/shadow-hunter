@@ -58,17 +58,22 @@ hard-deny override). Do not delete them blindly.
   `bindings` projection/integrity errors.
 
 C1–C3 were delivered via PR #59–#61 and included in S5, promoted to `main` via
-PR #62 (`66a2416`, tag `pentx-autonomy-s5`). C4 (`pentx command`) is
-implemented on `feat/c4-command-cli`, rebased on `main` and pending
-review/merge; its `test_command_cli.py` suite covers the operator commands,
-combined help output for `command` and `observe`, replay without constructing
-`MissionController` or mutating mission files, lease conflicts without touching
-files, and lazy controller construction after lease validation. C4 adds no
-dynamic loading or extra authority.
+PR #62 (`66a2416`, tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged
+into `main` via PR #63 (`44c34cb`); its `test_command_cli.py` suite covers the
+operator commands, combined help output for `command` and `observe`, replay
+without constructing `MissionController` or mutating mission files, lease
+conflicts without touching files, and lazy controller construction after lease
+validation. C4 adds no dynamic loading or extra authority. D4 (benchmark
+stability and graph snapshot performance) is merged via PR #64 (`1819bca`),
+with 20 measured samples / 2 warm-ups by default, CI JSON assertions, and
+validation-preserving snapshot fast paths. D6 adds
+`scripts/tests/test_docs_consistency.py` to verify relative links, ADR index
+and summaries, canonical documents, runtime/benchmark constants, and the PR
+template checklist.
 
 ## Deferred proposal tests (not current S5 tests)
 
-D1–D6 and E1–E4 are proposals to validate, not committed work. Before any
+D1–D5 and E1–E4 are proposals to validate, not committed work. Before any
 implementation, each accepted proposal must add fail-closed tests:
 
 - `scope.propose`: evidence/justification required; auto-inclusion only for

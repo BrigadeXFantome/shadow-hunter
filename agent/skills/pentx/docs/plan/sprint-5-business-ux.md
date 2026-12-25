@@ -10,9 +10,10 @@ fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFan
 C1 `done` (PR #59, `206ee69`), C2 `done` (PR #60, `ca83cc1`) et C3 `done`
 (PR #61, `63fd5af`) sont fusionnés dans `feat/s5-business-ux`. S5 incluant
 C1–C3 est promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ;
-le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est implémenté sur
-`feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
-D1–D6/E1–E4 sont des propositions à valider. Dépend de S3, S4a et S4b.
+le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans
+`main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`). D6 (garde-fou
+documentaire) est en cours sur `feat/d6-docs-guardrail` ; D1–D5/E1–E4 sont des
+propositions à valider. Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -156,21 +157,25 @@ et la promotion S5 sont terminées via PR #62 (`66a2416`, tag `pentx-autonomy-s5
 - C1–C3 sont inclus dans S5, sans CLI `pentx command` dans le tag S5. La
   validation sécurité/démo et la promotion sont terminées via PR #62.
 
-### C4 — CLI `pentx command` — implémenté (hors tag S5)
+### C4 — CLI `pentx command` — fusionné (hors tag S5)
 
-C4 est implémenté sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`) et
-en attente de revue/fusion ; il n'est pas inclus dans `pentx-autonomy-s5`. La
-régression d'aide `pentx.py` et l'instanciation prématurée de
-`MissionController` (`command_cli.py:454`) sont corrigées.
+C4 est fusionné dans `main` via PR #63 (`44c34cb`) ; il n'est pas inclus dans
+`pentx-autonomy-s5`. La régression d'aide `pentx.py` et l'instanciation
+prématurée de `MissionController` (`command_cli.py:454`) sont corrigées.
 
-### Hors périmètre S5 — propositions post-C4
+### Hors périmètre S5 — D4, D6 et propositions post-D4
 
-D1–D6 et E1–E4 (isolation, rétention/compaction, harnais, marge Termux,
-architecture/ADR, garde-fou documentaire ; scope évolutif, proxy réseau
-obligatoire, sandbox shell/Kali, outils dynamiques en deux étapes, planner
-persistant/orchestration bornée) sont des propositions à valider, sans
-engagement. Détails et adaptations D5 inspirées d'`artex-phantom` (sans code
-AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
+D4 (stabilité benchmark et performance snapshot) est fusionné dans `main` via
+PR #64 (`1819bca`) : 20 samples / 2 warm-ups par défaut, assertions JSON CI et
+chemins rapides snapshot sans affaiblissement des validations/secrets. D6
+(garde-fou documentaire) est implémenté sur `feat/d6-docs-guardrail` avec
+`scripts/tests/test_docs_consistency.py` et l'alignement des statuts. D1–D3,
+D5 et E1–E4 (isolation, rétention/compaction, harnais, architecture/ADR ;
+scope évolutif, proxy réseau obligatoire, sandbox shell/Kali, outils dynamiques
+en deux étapes, planner persistant/orchestration bornée) sont des propositions
+à valider, sans engagement. Détails et adaptations D5 inspirées
+d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
+`implementation-plan.md`.
 
 ## Critères d'acceptation
 
@@ -183,12 +188,13 @@ AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
   bindings immuables, sans chargement dynamique ni pouvoir supplémentaire ; le
   tag S5 ne comporte pas `pentx command`.
 - S5 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4
-  (`pentx command`) implémenté séparément sur `feat/c4-command-cli` ; propositions
-  D1–D6/E1–E4 non implémentées.
+  (`pentx command`) fusionné séparément via PR #63 (`44c34cb`) et D4 via PR #64
+  (`1819bca`) ; D6 en cours sur `feat/d6-docs-guardrail` ; propositions D1–D5 et
+  E1–E4 non implémentées.
 
 ## Démo
 
 Générer un rapport exécutif depuis une mission de test, montrer les labels et
 fourchettes, le dashboard avec une suspension de branche et une approbation
 authentifiée, puis démontrer les projections en lecture seule C1–C3. La démo C4
-(`pentx command`) s'effectue séparément sur `feat/c4-command-cli`.
+(`pentx command`) est livrée séparément via PR #63.

@@ -72,14 +72,24 @@ validation exhaustive, unique, connue et bornée fail-closed, dérivation du
 1186 tests, couverture cœur 88,5 %, modules de sûreté 93,6 %,
 `module_bindings.py` 100 %, `module_registry.py` 99,6 %.
 
-**Lot C4 — `pentx command` : implémenté, en attente de revue/fusion.** Le lot
-est sur `feat/c4-command-cli`, rebasé sur `main` (`66a2416`) ; la régression
-d'aide dans `pentx.py` et l'instanciation prématurée de `MissionController`
-dans `command_cli.py:454` sont corrigées. Il n'est pas inclus dans
-`pentx-autonomy-s5`.
+**Lot C4 — `pentx command` : `done`.** Fusionné dans `main` via PR #63
+(`44c34cb`) : CLI `list`, `leases`, `lease acquire`, `lease release` et
+`run branch.resume` sur le service de commandes clos et les leases durables,
+audit hash-chaîné, construction paresseuse de `MissionController` et
+correctifs d'aide `pentx.py` inclus ; aucun chargement dynamique ni pouvoir
+supplémentaire. Il n'est pas inclus dans `pentx-autonomy-s5`.
 
-Prochaine étape : revue et fusion de C4 (`pentx command`) sur
-`feat/c4-command-cli`, puis présentation du diff et des validations.
+**D4 — stabilité benchmark et performance snapshot : `done`.** Fusionné dans
+`main` via PR #64 (`1819bca`) : 20 samples mesurés après 2 warm-ups par défaut,
+assertions JSON en CI et chemins rapides de chargement de snapshot sans
+affaiblissement des validations, de l'intégrité ni du scan de secrets.
+
+**D6 — garde-fou de dérive documentaire : `in-progress`.** Implémenté sur
+`feat/d6-docs-guardrail` : `scripts/tests/test_docs_consistency.py` (liens,
+index/résumés ADR, documents canoniques, constantes runtime/benchmark,
+checklist PR), ligne D6 dans `.github/PULL_REQUEST_TEMPLATE.md` et alignement
+des statuts. Prochaine étape : finaliser D6, valider et fusionner, puis ouvrir
+D1 sur une branche séparée.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`), S4a-5 via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` fusionnée via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -89,7 +99,8 @@ Prochaine étape : revue et fusion de C4 (`pentx command`) sur
 - Branche S5-4 : `feat/s5-4-autonomy-notifications` depuis `feat/s5-business-ux` (`c351543`), fusionnée dans `feat/s5-business-ux` via PR [#57](https://github.com/BrigadeXFantome/shadow-hunter/pull/57) (`ba21b61`, S5-4 `done`).
 - Branche S5-5 : `feat/s5-5-docs-release` depuis `feat/s5-business-ux` (`cc37f04`), fusionnée dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`, S5-5 `done`, aucun changement runtime).
 - Lots C1–C3 : branches `feat/c1-runtime-contracts` (C1, PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`), `feat/c2-module-registry` (C2, PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`) et `feat/c3-module-bindings` (C3, PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`), fusionnées dans `feat/s5-business-ux` et incluses dans S5, promu dans `main` via PR #62.
-- Branche C4 : `feat/c4-command-cli`, rebasée sur `main` (`66a2416`) et en attente de revue/fusion ; correctifs d'aide et de construction paresseuse `MissionController` inclus.
+- Branche C4 : `feat/c4-command-cli`, fusionnée dans `main` via PR #63 (`44c34cb`) ; correctifs d'aide et de construction paresseuse `MissionController` inclus.
+- Branches D4/D6 : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 en cours sur `feat/d6-docs-guardrail`.
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
@@ -291,7 +302,7 @@ Prochaine étape : revue et fusion de C4 (`pentx command`) sur
   multi-agent/multi-branche. `--swarm` et `--obscura` sont indisponibles et
   rejetés explicitement (code 2). Les heuristiques Phase 4 restent `Suspected`
   et tout `Confirmed` sans preuve rejouable valide est rétrogradé.
-- `main` : `66a2416`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur `main` et en attente de revue/fusion.
+- `main` : `1819bca`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), `66a2416`, tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`). D6 est en cours sur `feat/d6-docs-guardrail`.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -328,24 +339,23 @@ Prochaine étape : revue et fusion de C4 (`pentx command`) sur
   `bandit`, `coverage`) sont installés dans le venv local et les validations
   S5-5 ont été exécutées localement ; la CI reste la référence multi-versions
   Python 3.11–3.14. Point de vigilance non bloquant : surveiller la marge du
-  benchmark graphe CI en Python 3.12.
-- C4 (`pentx command`) est en cours de finalisation sur `feat/c4-command-cli`,
-  rebasé sur `main` ; sa revue/fusion reste à faire.
+  benchmark graphe CI en Python 3.12 après D4.
+- D6 (garde-fou documentaire) est en cours sur `feat/d6-docs-guardrail` ;
+  sa validation complète et sa fusion restent à faire.
 
-## Propositions post-C4 (à valider — sans engagement)
+## Propositions post-D4 (à valider — sans engagement)
 
 Ces éléments sont inscrits comme **propositions à valider** ; ils ne sont ni
 planifiés, ni engagés, ni inclus dans le périmètre S5. Aucun code ne doit être
-écrit sur cette base avant validation explicite.
+écrit sur cette base avant validation explicite. D4 (`done`, PR #64) et D6
+(`in-progress`, `feat/d6-docs-guardrail`) sont suivis séparément ci-dessus.
 
 | ID | Proposition | Notes |
 |---|---|---|
 | D1 | Isolation processus et compensations | Adresser R-21 (thread daemon non tuable) par processus/adaptateur isolé et annulable, fail-closed. |
 | D2 | Rétention, compaction, schéma SQLite et preuves | Adresser R-11 : bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy et validation réelle/soak | Adresser R-12 : périmètre de couverture, tests d'intégration et soak encadrés. |
-| D4 | Marge de performance Termux/Python 3.12 | Adresser le watchpoint benchmark graphe (896,457 ms contre 750 ms en CI) et R-07 sans dégrader la sûreté. |
-| D5 | Cadre architectural et ADR des adaptations post-C4 | Étudier les adaptations inspirées d'artex-phantom (sans importer de code AGPL) avant tout contrat ou code. |
-| D6 | Garde-fou de dérive documentaire | Adresser R-08 : contrôles automatisés statut/liens/claims et revue documentaire. |
+| D5 | Cadre architectural et ADR des adaptations post-D4 | Étudier les adaptations inspirées d'artex-phantom (sans importer de code AGPL) avant tout contrat ou code. |
 | E1 | Planificateur événementiel persistant | État de planification structuré/durable et reprise ; à étudier après D1 et D2. |
 | E2 | Scope évolutif versionné et proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central de filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
 | E3 | Exécution sandboxée et outils dynamiques en deux temps | Shell/Kali en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; prototypage `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
@@ -373,13 +383,12 @@ dans S5) :
 
 ## Prochaines actions
 
-1. Finaliser et fusionner C4 (`pentx command`) sur `feat/c4-command-cli`,
-   rebasé sur `main`, après revue et validations complètes ; présenter le diff
-   et les résultats avant tout push/PR.
-2. Maintenir la documentation de statut/release à jour et suivre le watchpoint
-   non bloquant du benchmark graphe CI (Python 3.12 : 896,457 ms au premier
-   passage S5-5 contre budget CI de 750 ms, vert après relance).
-3. Faire valider séparément les propositions D1–D6 et E1–E4 ; aucune n'est
+1. Finaliser et fusionner D6 (garde-fou documentaire) sur
+   `feat/d6-docs-guardrail` après validations complètes.
+2. Ouvrir une branche et une PR séparées pour D1 (isolation
+   processus/compensations), puis poursuivre D2–D5 selon validation ; suivre la
+   marge du benchmark graphe CI après D4.
+3. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
    engagée.
 
 ## Journal
@@ -485,3 +494,6 @@ dans S5) :
 | 2026-12-25 | PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61) fusionnée dans `feat/s5-business-ux` (`63fd5af`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1186 tests, couverture 88,5 %, sûreté 93,6 %, `module_bindings.py` 100 %) ; lot C3 `done` (`module_bindings.py` immuable, plan `mission-core` → `branch.resume`, projection observation `1.3`) ; documentation de pilotage alignée (statut, backlog, acceptance, release, plan, design, ADR-0013, testing, risques, README/SKILL, CHANGELOG) et propositions post-C4 D1–D6/E1–E4 inscrites sans engagement |
 | 2026-12-25 | PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) fusionnée dans `main` (`66a2416`) et tag `pentx-autonomy-s5` publié ; S5 incluant C1–C3 promu, sans `pentx command` dans le tag S5 ; synchronisation `0d5d0f2` |
 | 2026-12-25 | C4 (`pentx command`) rebasé sur `main` (`66a2416`) sur `feat/c4-command-cli` ; régression d'aide `pentx.py` corrigée, construction paresseuse de `MissionController` ajoutée dans `command_cli.py`, tests ciblés `test_command_cli.py` (13) et `test_observation_cli.py` (8) verts ; documentation C4/S5 alignée ; en attente de revue/fusion |
+| 2026-12-25 | PR [#63](https://github.com/BrigadeXFantome/shadow-hunter/pull/63) fusionnée dans `main` (`44c34cb`) ; C4 (`pentx command`) `done` sur le service de commandes clos et les leases durables, hors tag S5 |
+| 2026-12-25 | PR [#64](https://github.com/BrigadeXFantome/shadow-hunter/pull/64) fusionnée dans `main` (`1819bca`, squash) ; D4 `done` (benchmark 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement validation/intégrité/secrets) ; 1204 tests verts avant la branche D6 |
+| 2026-12-25 | D6 implémenté sur `feat/d6-docs-guardrail` : `scripts/tests/test_docs_consistency.py` (7 tests : liens, index/résumés ADR, documents canoniques, constantes runtime/benchmark, checklist PR), ligne D6 dans `.github/PULL_REQUEST_TEMPLATE.md` et alignement documentaire (README, SKILL, VISION, plan, design, ADR, release, testing, risques, CHANGELOG) ; validation : 7 tests ciblés OK, suite complète 1211 tests OK, `ruff`/`mypy` (68 fichiers)/`bandit -lll`/`compileall` et `git diff --check` OK |

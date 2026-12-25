@@ -13,36 +13,21 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints S0–S4b are complete and implemented on
-> `feat/pentx-autonomy`: S0 (PR #20) and S3 (PR #40, `d08bfbd`) are on `main`
-> under tags `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2
-> (PR #27–#32) shipped in the S3 milestone; S4a (AssetGraph, noisy-OR confidence,
-> invalidation, and benchmark/privacy) closed via PR #47 (`1816fba`); S4b
-> (dynamic cost, goal selectors, alternatives, and degraded planner fallback)
-> closed via PR #52 (`7f0b983`). Sprints 4a and 4b are not `main` promotion
-> gates. Sprint 5 tasks are complete: S5-1 (local versioned cost models, read-only
-> business-impact resolution, optional planner weighting, and rationale v1.2)
-> was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 (print-ready
-> executive summary with A4 HTML and Markdown mirror) was merged via PR #55
-> (`f2bb154`). S5-3 (read-only observation service, `pentx observe` CLI, and
-> authenticated local loopback dashboard) was merged into `feat/s5-business-ux`
-> via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
-> transitions, durable notifications, and gate/mission/observation/CLI
-> integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-> after green CI; S5-5 (documentation honesty and release) is `done` (merged
-> via PR #58, `eacdaf8`). C1–C3 were merged into `feat/s5-business-ux` and
-> included in S5: C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3
-> via PR #61 (`63fd5af`) add shared runtime contracts, a closed command service
-> with durable leases/audit, an immutable module registry, and immutable module
-> bindings, without dynamic loading or extra authority. S5 including C1–C3 is
-> promoted to `main` via PR
+> replayable artifact. Sprints 0–5, C1–C4, and D4 are complete: S0 (PR #20) and
+> S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
+> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
+> milestone; S4a/S4b were delivered via PR #44–#52. S5 tasks and C1–C3 were
+> delivered via PR #54–#61 and promoted to `main` via PR
 > [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`,
-> tag `pentx-autonomy-s5`); the S5 release does not include `pentx command`.
-> C4 (`pentx command`) is implemented on `feat/c4-command-cli`, rebased on
-> `main` and pending review/merge; it adds `list`, `leases`, `lease acquire`,
-> `lease release`, and `run branch.resume` with durable leases and hash-chained
-> audit, without dynamic loading or extra authority. D1–D6 and E1–E4 are
-> proposals only, not committed functionality.
+> tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR
+> #63 (`44c34cb`): it adds `list`, `leases`, `lease acquire`, `lease release`,
+> and `run branch.resume` with durable leases and hash-chained audit, without
+> dynamic loading or extra authority. D4 (benchmark stability and graph
+> snapshot performance) is merged into `main` via PR #64 (`1819bca`): 20
+> measured samples / 2 warm-ups by default, CI JSON assertions, and
+> validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
+> adds `scripts/tests/test_docs_consistency.py` and PR-template claim checks.
+> D1–D5 and E1–E4 are proposals only, not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
@@ -57,10 +42,10 @@ metadata:
 > are branch-scoped safety controls, not parallel multi-agent or multi-branch
 > orchestration. `--swarm` and `--obscura` are unavailable and rejected with
 > exit code 2; only the default mission and legacy single-phase runs execute.
-> C4 adds the `pentx command` operator CLI on `feat/c4-command-cli` (pending
-> review/merge) for the closed command service and durable branch leases; the
-> deferred scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration
-> concepts are proposals only.
+> C4 provides the `pentx command` operator CLI for the closed command service
+> and durable branch leases; the deferred
+> scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
+> are proposals only.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report. A `Confirmed`

@@ -37,13 +37,15 @@ partagés imposent un échec fermé avant tout effet de bord.
   (`66a2416`, tag `pentx-autonomy-s5`) : le service de commandes clos avec
   leases durables/audit, le registre de modules immuable et les bindings
   immuables adoptent ces contrats via des adaptateurs explicites. C4
-  (`pentx command`) est implémenté sur `feat/c4-command-cli`, rebasé sur
-  `main` et en attente de revue/fusion ; le tag S5 ne l'inclut pas.
+  (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`) ; le tag S5
+  ne l'inclut pas.
 - Toute valeur invalide, expirée ou porteuse de secret est refusée sans être
   persistée ni exécutée.
-- Les propositions post-C4 D1–D6/E1–E4 (scope évolutif, proxy obligatoire,
-  sandbox, outils dynamiques, planner persistant/orchestration bornée) ne font
-  pas partie de cette décision et restent à valider.
+- D4 (PR #64, `1819bca`) et D6 (garde-fou documentaire, en cours sur
+  `feat/d6-docs-guardrail`) sont suivis hors de cette décision ; les
+  propositions D1–D3, D5 et E1–E4 (scope évolutif, proxy obligatoire, sandbox,
+  outils dynamiques, planner persistant/orchestration bornée) restent à
+  valider.
 
 ## Points de vigilance
 

@@ -195,7 +195,7 @@ class ObservationServerTests(unittest.TestCase):
         self.assertEqual(headers["Content-Security-Policy"], APP_CSP)
         self.assertEqual(headers["Cache-Control"], "no-store")
         payload = json.loads(body)
-        self.assertEqual(payload["schema_version"], "1.2")
+        self.assertEqual(payload["schema_version"], "1.3")
         self.assertEqual(payload["mission"]["mission_id"], "mission-web")
         self.assertTrue(payload["read_only"])
         self.assertEqual(payload["mode"]["value"], "co_pilot")

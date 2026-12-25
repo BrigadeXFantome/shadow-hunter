@@ -22,6 +22,7 @@ from module_registry import (
     clear_module_registry_cache,
     inspect_module_registry_readonly,
     load_module_registry,
+    project_module_registry,
 )
 from runtime_contracts import AgentSpec, ModuleManifest
 
@@ -309,6 +310,20 @@ class ModuleRegistryTests(unittest.TestCase):
         self.assertIsNot(first, third)
 
     def test_readonly_inspection_projects_modules_agents_and_errors(self):
+        registry = ModuleRegistry([ModuleManifest("core", "1")])
+        self.assertEqual(
+            project_module_registry(registry),
+            {
+                "modules": {
+                    "status": "ok",
+                    "total": 1,
+                    "items": [ModuleManifest("core", "1").to_dict()],
+                },
+                "agents": {"status": "ok", "total": 0, "items": []},
+            },
+        )
+        with self.assertRaises(ModuleRegistryValidationError):
+            project_module_registry(object())
         good = self.write_catalog(catalog_payload(), "inspect-good.json")
         before = good.read_bytes()
         projection = inspect_module_registry_readonly(good)

@@ -128,7 +128,7 @@ class ObservationCliTests(unittest.TestCase):
                 code = observation_cli.main(["--mission-dir", str(target), "--json"])
             self.assertEqual(code, 0)
             payload = json.loads(stdout.getvalue())
-            self.assertEqual(payload["schema_version"], "1.2")
+            self.assertEqual(payload["schema_version"], "1.3")
             self.assertEqual(payload["mission"]["mission_id"], "mission-cli")
             self.assertEqual(payload["mode"]["value"], "co_pilot")
             self.assertEqual(payload["notifications"]["count"], 0)

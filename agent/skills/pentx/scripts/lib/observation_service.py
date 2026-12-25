@@ -26,9 +26,10 @@ from approvals import ApprovalStatus, inspect_approval_ledger_readonly
 from decision_rationale import DecisionRationale, DecisionRationaleError
 from mission import MissionState
 from mission_trace import load_trace
+from module_registry import inspect_module_registry_readonly
 
 
-OBSERVATION_SCHEMA_VERSION = "1.1"
+OBSERVATION_SCHEMA_VERSION = "1.2"
 DEFAULT_LABEL = "non renseigné"
 
 REPORT_FILES: Tuple[Tuple[str, str, str], ...] = (
@@ -1406,10 +1407,12 @@ class ObservationService:
         mission_dir: Any,
         *,
         clock: Optional[Callable[[], datetime]] = None,
+        module_catalog_path: Optional[Any] = None,
     ):
         self.source_path = Path(mission_dir).expanduser()
         self.mission_dir, self.out_dir = resolve_mission_layout(self.source_path)
         self.clock = clock or _utc_now
+        self.module_catalog_path = module_catalog_path
 
     def build_snapshot(self) -> Dict[str, Any]:
         now = self.clock()
@@ -1486,6 +1489,37 @@ class ObservationService:
                 "active": [],
                 "branches": [],
             }
+        try:
+            module_projection = inspect_module_registry_readonly(
+                self.module_catalog_path
+            )
+            modules_projection = module_projection["modules"]
+            agents_projection = module_projection["agents"]
+            for error in module_projection.get("errors", []):
+                if isinstance(error, Mapping):
+                    _add_issue(
+                        issues,
+                        str(error.get("section", "modules")),
+                        str(error.get("severity", "error")),
+                        error.get("message", "module registry projection error"),
+                    )
+        except Exception as exc:
+            _add_issue(
+                issues,
+                "modules",
+                "error",
+                f"module registry projection failed: {type(exc).__name__}",
+            )
+            modules_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
+            agents_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
         budget = _build_budget(raw, gate_decision)
         detection = _build_detection(raw, gate_decision)
         graph = _project_graph(metadata, issues)
@@ -1552,6 +1586,8 @@ class ObservationService:
             "branches": branches,
             "commands": commands_projection,
             "leases": leases_projection,
+            "modules": modules_projection,
+            "agents": agents_projection,
             "plan": plan,
             "budget": budget,
             "detection": detection,
@@ -1574,5 +1610,10 @@ def build_snapshot(
     mission_dir: Any,
     *,
     clock: Optional[Callable[[], datetime]] = None,
+    module_catalog_path: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    return ObservationService(mission_dir, clock=clock).build_snapshot()
+    return ObservationService(
+        mission_dir,
+        clock=clock,
+        module_catalog_path=module_catalog_path,
+    ).build_snapshot()

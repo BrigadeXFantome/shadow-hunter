@@ -180,6 +180,8 @@ class ObservationServiceTests(unittest.TestCase):
                 "branches",
                 "commands",
                 "leases",
+                "modules",
+                "agents",
                 "plan",
                 "budget",
                 "detection",
@@ -194,7 +196,7 @@ class ObservationServiceTests(unittest.TestCase):
                 "integrity",
             },
         )
-        self.assertEqual(payload["schema_version"], "1.1")
+        self.assertEqual(payload["schema_version"], "1.2")
         self.assertEqual(payload["generated_at"], "2026-01-01T12:00:00Z")
         self.assertTrue(payload["read_only"])
         self.assertEqual(payload["mission"]["mission_id"], "mission-obs")
@@ -228,6 +230,16 @@ class ObservationServiceTests(unittest.TestCase):
             payload["leases"],
             {"status": "missing", "active": [], "branches": []},
         )
+        self.assertEqual(payload["modules"]["status"], "ok")
+        self.assertEqual(payload["modules"]["total"], 1)
+        self.assertEqual(
+            payload["modules"]["items"][0]["module_id"], "mission-core"
+        )
+        self.assertEqual(payload["agents"]["status"], "ok")
+        self.assertEqual(payload["agents"]["total"], 1)
+        self.assertEqual(
+            payload["agents"]["items"][0]["agent_id"], "mission-operator"
+        )
         self.assertFalse(payload["plan"]["recorded"])
         self.assertEqual(payload["plan"]["status"], "unknown")
         self.assertIsNone(payload["plan"]["tier"])
@@ -246,6 +258,33 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(
             payload["integrity"],
             {"status": "ok", "issues": []},
+        )
+
+    def test_invalid_module_catalog_is_reported_without_mutating_files(self):
+        self.write_state()
+        bad_catalog = self.out / "bad-modules.json"
+        bad_catalog.write_text('{"schema_version": "9.9"}', encoding="utf-8")
+        before = tree_state(self.out)
+
+        payload = self.snapshot(module_catalog_path=bad_catalog)
+
+        self.assertEqual(tree_state(self.out), before)
+        self.assertEqual(payload["schema_version"], "1.2")
+        self.assertEqual(
+            payload["modules"],
+            {"status": "error", "total": 0, "items": []},
+        )
+        self.assertEqual(
+            payload["agents"],
+            {"status": "error", "total": 0, "items": []},
+        )
+        self.assertEqual(payload["integrity"]["status"], "error")
+        self.assertTrue(
+            any(
+                issue["source"] == "modules"
+                and "module registry integrity error" in issue["message"]
+                for issue in payload["integrity"]["issues"]
+            )
         )
 
     def test_layout_resolves_output_root_mission_dir_and_state_file(self):

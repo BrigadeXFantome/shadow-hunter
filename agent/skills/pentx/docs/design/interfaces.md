@@ -87,9 +87,36 @@ authority, capability, mandate, scope, approval, or destructive permission.
   `modules` (`status`, `total`, `items`) and `agents` projections plus
   integrity errors without creating files, locks, or directories.
 - `ObservationService` embeds top-level `modules` and `agents` projections and
-  reports catalog/registry errors through `integrity.issues`
-  (observation `schema_version` `1.2`). Catalog failure produces error
+  reports catalog/registry errors through `integrity.issues` (introduced in
+  observation `schema_version` `1.2`). Catalog failure produces error
   projections, never fallback declarations.
+
+## Module command bindings (C3)
+
+`scripts/lib/module_bindings.py` provides immutable `BindingDescriptor`,
+`ModuleCommandBinding`, and `ModuleBindingRegistry` values binding declared
+`module_id` values to already registered `CommandSpec` objects in code.
+Validation requires a known module, a command declared by that module, unique
+command bindings, and exhaustiveness with `ModuleRegistry.commands()`; missing,
+extra, duplicate, unknown, ambiguous/wrong-owner, malformed, or oversized plans
+fail closed with `ModuleBindingError`. Bindings never import or execute modules,
+load paths, plugins, or entrypoints, register handlers, mutate the
+`CommandRegistry`, or grant capability, mandate, scope, budget, approval, or
+destructive authority.
+
+- The code-defined default plan binds `mission-core` to `branch.resume`.
+  `build_pilot_bindings` constructs the immutable binding registry for the
+  existing `resume_branch_spec`, and `build_pilot_command_service` derives its
+  `CommandRegistry`, then revalidates exact coherence with `ModuleRegistry`.
+  CommandService leases, idempotency, audit, and handler behavior are unchanged.
+- `inspect_module_bindings_readonly(module_registry, plan=...)` returns a
+  deterministic `bindings` projection (`status`, `total`, `items`) with
+  `module_id` and `command` only, plus integrity errors, without I/O or
+  mutation.
+- `ObservationService` embeds top-level `bindings` alongside `modules` and
+  `agents` (observation `schema_version` `1.3`) and reports binding errors
+  through `integrity.issues` with source `bindings`. A catalog failure marks
+  `bindings` as error without duplicating the catalog issue; never falls back.
 
 ## Gate pipeline
 

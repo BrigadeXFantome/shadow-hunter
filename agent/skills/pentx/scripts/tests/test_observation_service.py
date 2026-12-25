@@ -182,6 +182,7 @@ class ObservationServiceTests(unittest.TestCase):
                 "leases",
                 "modules",
                 "agents",
+                "bindings",
                 "plan",
                 "budget",
                 "detection",
@@ -196,7 +197,7 @@ class ObservationServiceTests(unittest.TestCase):
                 "integrity",
             },
         )
-        self.assertEqual(payload["schema_version"], "1.2")
+        self.assertEqual(payload["schema_version"], "1.3")
         self.assertEqual(payload["generated_at"], "2026-01-01T12:00:00Z")
         self.assertTrue(payload["read_only"])
         self.assertEqual(payload["mission"]["mission_id"], "mission-obs")
@@ -240,6 +241,19 @@ class ObservationServiceTests(unittest.TestCase):
         self.assertEqual(
             payload["agents"]["items"][0]["agent_id"], "mission-operator"
         )
+        self.assertEqual(
+            payload["bindings"],
+            {
+                "status": "ok",
+                "total": 1,
+                "items": [
+                    {
+                        "module_id": "mission-core",
+                        "command": "branch.resume",
+                    }
+                ],
+            },
+        )
         self.assertFalse(payload["plan"]["recorded"])
         self.assertEqual(payload["plan"]["status"], "unknown")
         self.assertIsNone(payload["plan"]["tier"])
@@ -269,7 +283,7 @@ class ObservationServiceTests(unittest.TestCase):
         payload = self.snapshot(module_catalog_path=bad_catalog)
 
         self.assertEqual(tree_state(self.out), before)
-        self.assertEqual(payload["schema_version"], "1.2")
+        self.assertEqual(payload["schema_version"], "1.3")
         self.assertEqual(
             payload["modules"],
             {"status": "error", "total": 0, "items": []},
@@ -278,11 +292,45 @@ class ObservationServiceTests(unittest.TestCase):
             payload["agents"],
             {"status": "error", "total": 0, "items": []},
         )
+        self.assertEqual(
+            payload["bindings"],
+            {"status": "error", "total": 0, "items": []},
+        )
         self.assertEqual(payload["integrity"]["status"], "error")
         self.assertTrue(
             any(
                 issue["source"] == "modules"
                 and "module registry integrity error" in issue["message"]
+                for issue in payload["integrity"]["issues"]
+            )
+        )
+        self.assertFalse(
+            any(
+                issue["source"] == "bindings"
+                for issue in payload["integrity"]["issues"]
+            )
+        )
+
+    def test_invalid_module_binding_plan_is_reported_readonly(self):
+        self.write_state()
+        before = tree_state(self.out)
+
+        payload = self.snapshot(module_binding_plan=())
+
+        self.assertEqual(tree_state(self.out), before)
+        self.assertEqual(payload["schema_version"], "1.3")
+        self.assertEqual(payload["modules"]["status"], "ok")
+        self.assertEqual(payload["agents"]["status"], "ok")
+        self.assertEqual(
+            payload["bindings"],
+            {"status": "error", "total": 0, "items": []},
+        )
+        self.assertEqual(payload["integrity"]["status"], "error")
+        self.assertTrue(
+            any(
+                issue["source"] == "bindings"
+                and "module binding integrity error" in issue["message"]
+                and "branch.resume" in issue["message"]
                 for issue in payload["integrity"]["issues"]
             )
         )

@@ -40,7 +40,7 @@ hard-deny override). Do not delete them blindly.
   `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
   `destruction_policy`, `destructive_window`, `baseline_calibration`,
   `detection_score`, `circuit_breaker`, `destructive_gate`, `compensation`,
-  `runtime_contracts`, `module_registry`) >= 90%.
+  `runtime_contracts`, `module_registry`, `module_bindings`) >= 90%.
 - Coverage is a floor, not a substitute for invariant tests.
 - C1 command runtime tests cover registry closure, validation order,
   authorization, durable lease lifecycle/epochs/expiry, idempotency replay and
@@ -49,7 +49,13 @@ hard-deny override). Do not delete them blindly.
 - C2 registry tests cover strict catalog syntax/limits/secret rejection,
   duplicate/missing/cyclic declarations, topological ordering, exact
   `CommandRegistry` coherence, read-only module/agent projections, and
-  observation schema `1.2` integrity errors.
+  observation schema `1.2` module/agent projections (carried in `1.3`).
+- C3 binding tests cover immutable `module_id` → `CommandSpec` assignment,
+  missing/duplicate/extra/ambiguous/wrong-owner/unknown bindings, collection
+  limits and malformed values, secret-free errors, exhaustive validation with
+  `ModuleRegistry.commands()`, the `mission-core` → `branch.resume` pilot
+  binding, absence of dynamic loading, and read-only observation `schema 1.3`
+  `bindings` projection/integrity errors.
 
 ## Required security tests
 

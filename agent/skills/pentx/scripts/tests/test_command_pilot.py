@@ -12,14 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _gate_fixtures import FIXTURE_KEY, fixture_mandate
 from action_registry import ActionRegistry
 from command_pilot import (
+    PILOT_MODULE_ID,
     RESUME_BRANCH_COMMAND,
     CommandBindingError,
+    build_pilot_bindings,
     build_pilot_command_service,
 )
 from command_service import CommandExecutionError
 from mission import MissionController, MissionState
+from module_bindings import (
+    DEFAULT_BINDING_PLAN,
+    ModuleBindingValidationError,
+)
 from module_registry import (
-    CommandRegistryCoherenceError,
     ModuleRegistry,
     ModuleCatalogLoadError,
 )
@@ -180,6 +185,21 @@ class CommandPilotTests(unittest.TestCase):
         self.assertNotEqual(reloaded.status, "running")
         self.assertNotIn("operator_resumed", str(reloaded.operator_notices))
 
+    def test_pilot_binds_resume_spec_to_declared_module_and_default_plan(self):
+        controller = self.make_controller(gate_enabled=False)
+        state = controller._load_state()
+        controller._save_state(state)
+        bindings = build_pilot_bindings(controller)
+        self.assertEqual(bindings.descriptors(), DEFAULT_BINDING_PLAN)
+        self.assertEqual(bindings.commands(), (RESUME_BRANCH_COMMAND,))
+        binding = bindings.get(RESUME_BRANCH_COMMAND)
+        self.assertIsNotNone(binding)
+        self.assertEqual(binding.module_id, PILOT_MODULE_ID)
+        self.assertEqual(binding.spec.name, RESUME_BRANCH_COMMAND)
+        self.assertEqual(
+            bindings.command_registry().names(), (RESUME_BRANCH_COMMAND,)
+        )
+
     def test_pilot_composition_rejects_incoherent_or_unavailable_catalog(self):
         controller = self.make_controller(gate_enabled=False)
         state = controller._load_state()
@@ -190,7 +210,7 @@ class CommandPilotTests(unittest.TestCase):
         with mock.patch(
             "command_pilot.load_module_registry", return_value=incoherent
         ):
-            with self.assertRaises(CommandRegistryCoherenceError):
+            with self.assertRaises(ModuleBindingValidationError):
                 build_pilot_command_service(
                     controller, mission_id=state.mission_id, clock=self.clock
                 )
@@ -202,6 +222,21 @@ class CommandPilotTests(unittest.TestCase):
                 build_pilot_command_service(
                     controller, mission_id=state.mission_id, clock=self.clock
                 )
+
+        default_module = ModuleManifest(
+            "mission-core", "1", commands=(RESUME_BRANCH_COMMAND,)
+        )
+        with mock.patch(
+            "command_pilot.load_module_registry",
+            return_value=ModuleRegistry([default_module]),
+        ), mock.patch(
+            "command_pilot.validate_binding_plan", return_value=()
+        ):
+            with self.assertRaisesRegex(
+                ModuleBindingValidationError,
+                "do not match the default module binding plan",
+            ):
+                build_pilot_bindings(controller)
 
 
 if __name__ == "__main__":

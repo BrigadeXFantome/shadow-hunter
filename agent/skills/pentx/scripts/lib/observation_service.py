@@ -26,10 +26,18 @@ from approvals import ApprovalStatus, inspect_approval_ledger_readonly
 from decision_rationale import DecisionRationale, DecisionRationaleError
 from mission import MissionState
 from mission_trace import load_trace
-from module_registry import inspect_module_registry_readonly
+from module_bindings import (
+    DEFAULT_BINDING_PLAN,
+    inspect_module_bindings_readonly,
+)
+from module_registry import (
+    ModuleRegistryError,
+    load_module_registry,
+    project_module_registry,
+)
 
 
-OBSERVATION_SCHEMA_VERSION = "1.2"
+OBSERVATION_SCHEMA_VERSION = "1.3"
 DEFAULT_LABEL = "non renseigné"
 
 REPORT_FILES: Tuple[Tuple[str, str, str], ...] = (
@@ -1408,11 +1416,13 @@ class ObservationService:
         *,
         clock: Optional[Callable[[], datetime]] = None,
         module_catalog_path: Optional[Any] = None,
+        module_binding_plan: Optional[Any] = None,
     ):
         self.source_path = Path(mission_dir).expanduser()
         self.mission_dir, self.out_dir = resolve_mission_layout(self.source_path)
         self.clock = clock or _utc_now
         self.module_catalog_path = module_catalog_path
+        self.module_binding_plan = module_binding_plan
 
     def build_snapshot(self) -> Dict[str, Any]:
         now = self.clock()
@@ -1490,19 +1500,30 @@ class ObservationService:
                 "branches": [],
             }
         try:
-            module_projection = inspect_module_registry_readonly(
-                self.module_catalog_path
+            module_registry = load_module_registry(self.module_catalog_path)
+            module_projection = project_module_registry(module_registry)
+        except ModuleRegistryError as exc:
+            _add_issue(
+                issues,
+                "modules",
+                "error",
+                f"module registry integrity error: {exc}",
             )
-            modules_projection = module_projection["modules"]
-            agents_projection = module_projection["agents"]
-            for error in module_projection.get("errors", []):
-                if isinstance(error, Mapping):
-                    _add_issue(
-                        issues,
-                        str(error.get("section", "modules")),
-                        str(error.get("severity", "error")),
-                        error.get("message", "module registry projection error"),
-                    )
+            modules_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
+            agents_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
+            bindings_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
         except Exception as exc:
             _add_issue(
                 issues,
@@ -1520,6 +1541,46 @@ class ObservationService:
                 "total": 0,
                 "items": [],
             }
+            bindings_projection = {
+                "status": "error",
+                "total": 0,
+                "items": [],
+            }
+        else:
+            modules_projection = module_projection["modules"]
+            agents_projection = module_projection["agents"]
+            binding_plan = (
+                DEFAULT_BINDING_PLAN
+                if self.module_binding_plan is None
+                else self.module_binding_plan
+            )
+            try:
+                binding_projection = inspect_module_bindings_readonly(
+                    module_registry, binding_plan
+                )
+                bindings_projection = binding_projection["bindings"]
+                for error in binding_projection.get("errors", []):
+                    if isinstance(error, Mapping):
+                        _add_issue(
+                            issues,
+                            str(error.get("section", "bindings")),
+                            str(error.get("severity", "error")),
+                            error.get(
+                                "message", "module binding projection error"
+                            ),
+                        )
+            except Exception as exc:
+                _add_issue(
+                    issues,
+                    "bindings",
+                    "error",
+                    f"module binding projection failed: {type(exc).__name__}",
+                )
+                bindings_projection = {
+                    "status": "error",
+                    "total": 0,
+                    "items": [],
+                }
         budget = _build_budget(raw, gate_decision)
         detection = _build_detection(raw, gate_decision)
         graph = _project_graph(metadata, issues)
@@ -1588,6 +1649,7 @@ class ObservationService:
             "leases": leases_projection,
             "modules": modules_projection,
             "agents": agents_projection,
+            "bindings": bindings_projection,
             "plan": plan,
             "budget": budget,
             "detection": detection,
@@ -1611,9 +1673,11 @@ def build_snapshot(
     *,
     clock: Optional[Callable[[], datetime]] = None,
     module_catalog_path: Optional[Any] = None,
+    module_binding_plan: Optional[Any] = None,
 ) -> Dict[str, Any]:
     return ObservationService(
         mission_dir,
         clock=clock,
         module_catalog_path=module_catalog_path,
+        module_binding_plan=module_binding_plan,
     ).build_snapshot()

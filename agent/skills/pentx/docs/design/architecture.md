@@ -104,6 +104,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - Reporting reads evidence and graph state; it must not execute actions.
 - `lib/command_service.py` must not import planners, executors, or reporting layers; `lib/command_pilot.py` may bind only to mission mutations that preserve gate, mandate, approval-ledger, and compensation checks.
 - `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
+- `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
 - New runtime dependencies require an ADR.
 
 ## Open questions

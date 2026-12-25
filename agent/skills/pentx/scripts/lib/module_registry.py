@@ -352,6 +352,26 @@ def _empty_projection(status: str) -> Dict[str, Any]:
     return {"status": status, "total": 0, "items": []}
 
 
+def project_module_registry(registry: ModuleRegistry) -> Dict[str, Any]:
+    """Project an already validated registry without any I/O."""
+    if not isinstance(registry, ModuleRegistry):
+        raise ModuleRegistryValidationError(
+            "registry must be a ModuleRegistry"
+        )
+    return {
+        "modules": {
+            "status": "ok",
+            "total": len(registry.module_ids()),
+            "items": [module.to_dict() for module in registry.modules()],
+        },
+        "agents": {
+            "status": "ok",
+            "total": len(registry.agent_ids()),
+            "items": [agent.to_dict() for agent in registry.agents()],
+        },
+    }
+
+
 def inspect_module_registry_readonly(
     path: Optional[Any] = None,
 ) -> Dict[str, Any]:
@@ -373,19 +393,9 @@ def inspect_module_registry_readonly(
                 }
             ],
         }
-    return {
-        "modules": {
-            "status": "ok",
-            "total": len(registry.module_ids()),
-            "items": [module.to_dict() for module in registry.modules()],
-        },
-        "agents": {
-            "status": "ok",
-            "total": len(registry.agent_ids()),
-            "items": [agent.to_dict() for agent in registry.agents()],
-        },
-        "errors": [],
-    }
+    projection = project_module_registry(registry)
+    projection["errors"] = []
+    return projection
 
 
 __all__ = [
@@ -402,4 +412,5 @@ __all__ = [
     "clear_module_registry_cache",
     "inspect_module_registry_readonly",
     "load_module_registry",
+    "project_module_registry",
 ]

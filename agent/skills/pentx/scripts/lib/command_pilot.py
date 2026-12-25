@@ -13,11 +13,18 @@ from command_service import (
     CommandSpec,
 )
 from mission import MissionState
-from module_registry import load_module_registry
+from module_bindings import (
+    ModuleBindingRegistry,
+    ModuleBindingValidationError,
+    ModuleCommandBinding,
+    validate_binding_plan,
+)
+from module_registry import ModuleRegistry, load_module_registry
 from runtime_contracts import ExecutionContext
 
 
 RESUME_BRANCH_COMMAND = "branch.resume"
+PILOT_MODULE_ID = "mission-core"
 
 
 class CommandBindingError(CommandServiceError):
@@ -88,8 +95,27 @@ def resume_branch_spec(controller: Any) -> CommandSpec:
     )
 
 
+def build_pilot_bindings(
+    controller: Any,
+    module_registry: Optional[ModuleRegistry] = None,
+) -> ModuleBindingRegistry:
+    """Bind the pilot CommandSpec to its declared module and default plan."""
+    registry_model = (
+        load_module_registry() if module_registry is None else module_registry
+    )
+    bindings = ModuleBindingRegistry(
+        registry_model,
+        (ModuleCommandBinding(PILOT_MODULE_ID, resume_branch_spec(controller)),),
+    )
+    if bindings.descriptors() != validate_binding_plan(registry_model):
+        raise ModuleBindingValidationError(
+            "pilot bindings do not match the default module binding plan"
+        )
+    return bindings
+
+
 def build_pilot_registry(controller: Any) -> CommandRegistry:
-    return CommandRegistry((resume_branch_spec(controller),))
+    return build_pilot_bindings(controller).command_registry()
 
 
 def build_pilot_command_service(
@@ -112,8 +138,10 @@ def build_pilot_command_service(
         raise CommandBindingError(
             "mission directory is unavailable", code="mission_state_unavailable"
         )
-    registry = build_pilot_registry(controller)
-    load_module_registry().validate_command_registry(registry)
+    module_registry = load_module_registry()
+    bindings = build_pilot_bindings(controller, module_registry)
+    registry = bindings.command_registry()
+    module_registry.validate_command_registry(registry)
     return CommandService(
         mission_dir,
         mission_id=mission_id,
@@ -125,7 +153,9 @@ def build_pilot_command_service(
 
 __all__ = [
     "CommandBindingError",
+    "PILOT_MODULE_ID",
     "RESUME_BRANCH_COMMAND",
+    "build_pilot_bindings",
     "build_pilot_command_service",
     "build_pilot_registry",
     "resume_branch_spec",

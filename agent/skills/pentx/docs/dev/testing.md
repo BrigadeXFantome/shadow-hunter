@@ -57,6 +57,35 @@ hard-deny override). Do not delete them blindly.
   binding, absence of dynamic loading, and read-only observation `schema 1.3`
   `bindings` projection/integrity errors.
 
+C1–C3 are merged into `feat/s5-business-ux` and included in the S5 gate. The
+`pentx command` CLI is not part of S5: the C4 CLI tests (`test_command_cli.py`)
+remain uncommitted WIP on `feat/c4-command-cli` and are not part of S5 CI or
+coverage claims. After the S5 gate, C4 resumes only after fixing the `pentx.py`
+help regression and the premature `MissionController` instantiation at
+`command_cli.py:454`.
+
+## Deferred proposal tests (not current S5 tests)
+
+D1–D6 and E1–E4 are proposals to validate, not committed work. Before any
+implementation, each accepted proposal must add fail-closed tests:
+
+- `scope.propose`: evidence/justification required; auto-inclusion only for
+  targets covered by the initial signed mandate; operator approval required for
+  any expansion; denylist/forbidden-zone override attempts rejected; versioned
+  scope transitions and stale/ambiguous proposals rejected.
+- Mandatory traffic proxy: active-scope filtering and rate limiting at the
+  network boundary; bypass/proxy unavailable fails closed; replayable evidence
+  verifies and integrates with `ObservationService`.
+- Sandboxed shell/Kali: isolated ephemeral container, bounded resources, no host
+  secret/path escape, `BranchLease`/`ActorRef`/`request_id` correlation, stale
+  or mismatched context rejected before execution.
+- `tool.propose`: prototype cannot exit sandbox or be loaded directly; static
+  analysis/validation and operator approval are mandatory before promotion into
+  `ModuleRegistry`; failed/rejected promotion stays unrunnable.
+- Persistent planner / bounded orchestration (after D1 and D2): deterministic
+  replay across restarts, bounded fan-out/depth/timeouts, duplicate-work and
+  stale-lease rejection, audit correlation.
+
 ## Required security tests
 
 - Out-of-scope target denied; CNAME/CDN/IPv6/IDN cases.

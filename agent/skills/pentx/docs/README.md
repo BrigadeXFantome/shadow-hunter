@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 tasks are complete: S5-1 was merged into `feat/s5-business-ux` via PR #54 (`15c7347`); S5-2 via PR #55 (`f2bb154`); S5-3 (read-only observation service, `pentx observe` CLI, and authenticated local loopback dashboard) via PR #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator transitions, durable notifications, and gate/mission/observation/CLI integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). The only remaining `main` promotion gate is S5 with tag `pentx-autonomy-s5` (updated 2026-12-24).**
+Status: **Sprints 0–4b complete and merged into `feat/pentx-autonomy`; S0 and S3 are promoted to `main` under tags `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3 milestone). Sprint 4a was closed via PR #47 (`1816fba`); Sprint 4b was closed via PR #52 (`7f0b983`, 1027 tests, 88.8% coverage). Sprints 4a and 4b are not `main` promotion gates. Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`: S5-1 via PR #54 (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`), S5-5 via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`). The only remaining `main` promotion gate is S5 including C1–C3, via `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with tag `pentx-autonomy-s5`. The S5 release exposes no `pentx command` CLI; C4 is frozen on `feat/c4-command-cli` until after S5, and D1–D6/E1–E4 remain proposals only (updated 2026-12-25).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,16 +9,19 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation delivers the S0–S4b and S5 task layers on the
-> programme branch (only S0 and S3 promoted to `main`), with the S5 security
-> review/demo and promotion gate remaining; it does not yet satisfy the full target:
-> S5-1 is merged into `feat/s5-business-ux` via PR #54, S5-2 via PR #55, and
-> S5-3 (read-only observation service, CLI, and authenticated local dashboard)
-> via PR #56 (`c351543`); S5-4 (canonical autonomy modes, hash-bound operator
-> transitions, durable notifications, and gate/mission/observation/CLI
-> integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-> after green CI; S5-5 (documentation honesty and release) is `done` (merged
-> into `feat/s5-business-ux` via PR #58, `eacdaf8`).
+> The current implementation delivers the S0–S4b, S5 task, and C1–C3 layers on
+> `feat/s5-business-ux` (only S0 and S3 promoted to `main`), with the S5
+> security review/demo and promotion gate remaining; it does not yet satisfy the
+> full target: S5-1 via PR #54, S5-2 via PR #55, S5-3 (read-only observation
+> service, CLI, and authenticated local dashboard) via PR #56 (`c351543`), S5-4
+> (canonical autonomy modes, hash-bound operator transitions, durable
+> notifications, and gate/mission/observation/CLI integration) via PR #57
+> (`ba21b61`), S5-5 (documentation honesty and release) via PR #58
+> (`eacdaf8`), C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via
+> PR #61 (`63fd5af`). C1–C3 add runtime contracts, the closed command service,
+> the immutable module registry, and immutable bindings without a `pentx
+> command` CLI, dynamic loading, or extra authority. C4 is frozen on
+> `feat/c4-command-cli` outside S5; D1–D6/E1–E4 are proposals only.
 > See [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -119,9 +122,17 @@ only by a new superseding ADR.
   notifications, and gate/mission/observation/CLI integration) was merged into
   `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
   (documentation honesty and release) is `done` and merged into
-  `feat/s5-business-ux` via PR #58 (`eacdaf8`). The only remaining program →
-  `main` promotion gate is S5 (`pentx-autonomy-s5`); security review, controlled
-  demo, and promotion remain.
+  `feat/s5-business-ux` via PR #58 (`eacdaf8`). C1–C3 are merged into
+  `feat/s5-business-ux` and included in the S5 gate: C1 via PR #59
+  (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`). C4
+  (`pentx command`) is frozen on `feat/c4-command-cli` and is not part of
+  `pentx-autonomy-s5`; it resumes after the gate with fixes for the `pentx.py`
+  help regression and the premature `MissionController` instantiation at
+  `command_cli.py:454`. The only remaining program → `main` promotion gate is
+  S5 including C1–C3, via `feat/s5-business-ux` → `feat/pentx-autonomy` →
+  `main`, with tag `pentx-autonomy-s5`; security review, controlled demo, and
+  promotion remain. D1–D6 and E1–E4 are proposals to validate only, not
+  committed work.
 
 ## Who should read what
 

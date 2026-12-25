@@ -1,5 +1,7 @@
 # Plan d'implémentation — Pentx Autonomy
 
+Dernière mise à jour : 2026-12-25.
+
 ## 1. Objectif
 
 Transformer Pentx en agent offensif autonome, sûr et auditable :
@@ -29,6 +31,7 @@ Le plan corrige d'abord les fondations de sûreté, puis construit l'autonomie.
 | `Confirmed` seulement avec artefact rejouable, statuts explicites, redaction | [ADR-0010](../adr/0010-evidence-integrity-and-reporting.md) |
 | WAL hash-chain, snapshots, replay, `Integrity-Error` fail-closed | [ADR-0011](../adr/0011-storage-persistence-and-recovery.md) |
 | CI p95 < 750 ms, Termux < 1 000 ms, fallback `degraded` | [ADR-0012](../adr/0012-performance-and-benchmark-policy.md) |
+| Contrats runtime partagés et immuables (identité, leases, déclarations, références de connaissance) | [ADR-0013](../adr/0013-runtime-contracts.md) |
 
 ## 3. Architecture cible
 
@@ -71,10 +74,13 @@ Principes de dépendance :
 | S3 | Tiers, fenêtres signées, compensation, suspension de branche | 6–8 j-h | Terminé — clôture PR #39 (`399d35e`), durcissement PR #41 (`83dae0e`), sync PR #42 (`88cacd0`), promotion PR #40 (`d08bfbd`), 818 tests verts | Oui — `main` + tag `pentx-autonomy-s3` |
 | S4a | AssetGraph, event sourcing, corrélation, invalidation | 8–10 j-h | Terminé — S4a-1 à S4a-5 fusionnés via PR #44–#47 (S4a-5 `1816fba`) | Non |
 | S4b | Coût dynamique, goal selectors, k-shortest, fallback greedy | 7–9 j-h | Terminé — S4b-1 à S4b-5 fusionnés via PR #48–#52 (S4b-5 `7f0b983`) | Non |
-| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | Terminé (tâches) — S5-1 à S5-5 fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`) et #58 (`eacdaf8`) | Oui — seule prochaine porte : revue sécurité, démo contrôlée, promotion et tag `pentx-autonomy-s5` |
+| S5 | Impact business, dashboard, rapport exécutif, honnêteté docs | 7–9 j-h | Terminé (tâches) — S5-1 à S5-5 fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`) et #58 (`eacdaf8`) | Oui — porte S5 restante : revue sécurité, démo contrôlée, promotion et tag `pentx-autonomy-s5` |
+| C1–C3 | Contrats runtime, `CommandService`/leases/audit, `ModuleRegistry` et bindings | — | Terminé — C1 PR #59 (`206ee69`), C2 PR #60 (`ca83cc1`), C3 PR #61 (`63fd5af`) fusionnés dans `feat/s5-business-ux` | Oui — inclus dans la porte S5 ; aucune commande `pentx command` |
+| C4 | `pentx command` | — | Gelé — WIP en l'état sur `feat/c4-command-cli`, hors S5, non fusionné | Non — reprise après la porte S5, après correction de la régression d'aide `pentx.py` et de l'instanciation prématurée `command_cli.py:454` |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
-6–8 semaines en parallèle avec un reviewer sécurité.
+6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C3 et les
+propositions post-C4 ne sont pas inclus dans cette estimation historique.
 
 ## 5. Dépendances
 
@@ -88,6 +94,11 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
 - S4a avant S4b (le planner consomme le graphe).
 - S4b avant S5 (le dashboard et le rapport exécutif consomment le planner).
 - S3 avant S5 (le rapport doit exposer les statuts de destruction).
+- C1–C3 sont des prérequis runtime de la porte S5 ; C4 n'est pas un prérequis de
+  S5 et reste gelé hors porte.
+- E1 et E4 sont à étudier après D1 (isolation processus/compensations) et D2
+  (rétention/compaction SQLite) ; E2 et E3 nécessitent le cadre D5. Ces
+  dépendances sont des propositions à valider, pas un engagement de planning.
 - S0-7 (CI) peut démarrer en parallèle de S0-1.
 
 ## 6. Stratégie de branches et merge
@@ -101,17 +112,20 @@ Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur uniqu
 - Hotfix : `fix/pentx-{description}` depuis la branche programme.
 - PR de tâche → branche du sprint → branche programme. La PR de sprint peut être
   unique si le diff reste relisible ; sinon, découper par module.
-- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-23 :
+- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-25 :
   S0 (PR #20, tag `pentx-autonomy-s0`) et S3 (PR #40, tag
   `pentx-autonomy-s3`) sont promus ; S1 (PR #26) et S2 (PR #27–#32) sont inclus
   dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
-  `feat/pentx-autonomy`, sans porte `main`. Les tâches du Sprint 5 sont
-  terminées : S5-1 est fusionné dans `feat/s5-business-ux` via PR #54 (`15c7347`),
-  S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57
-  (`ba21b61`) et S5-5 (honnêteté documentaire et release) via PR
-  [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
-  la porte de promotion S5 (revue sécurité, démo contrôlée, promotion et tag)
-  reste à ouvrir (`pentx-autonomy-s5`).
+  `feat/pentx-autonomy`, sans porte `main`. Les tâches du Sprint 5 et les lots
+  C1–C3 sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55
+  (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59
+  (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`). La seule prochaine porte est
+  S5 incluant C1–C3 : promotion `feat/s5-business-ux` → `feat/pentx-autonomy`
+  → `main`, revue sécurité, démo contrôlée et tag `pentx-autonomy-s5`.
+- C4 (`pentx command`) reste gelé en l'état sur `feat/c4-command-cli`, hors S5 ;
+  sa reprise intervient après la porte S5, après correction de la régression
+  d'aide dans `pentx.py` et de l'instanciation prématurée de `MissionController`
+  dans `command_cli.py:454`.
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -169,13 +183,58 @@ Phase 0 et Sprints S0 à S4b terminés ; `feat/pentx-autonomy` (`841527b`)
 contient l'ensemble, tandis que `main` (`d08bfbd`) ne porte que les jalons S0 et
 S3 sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` (S1 et S2 inclus
 dans la promotion S3). Les Sprints 4a et 4b ne sont pas des portes `main`.
-Sprint 5 (tâches) : `done`, S5-1 fusionné via PR #54 (`15c7347`), S5-2 via
-PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4 via PR #57 (`ba21b61`) et
-S5-5 (honnêteté documentaire et release) via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
-la porte S5 (revue sécurité, démo contrôlée, promotion/tag) reste à ouvrir.
+Sprint 5 (tâches) et lots C1–C3 : `done`, fusionnés dans `feat/s5-business-ux`
+via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58
+(`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) ; la porte S5
+inclut C1–C3 et ne comporte aucun `pentx command`. La porte S5 (revue sécurité,
+démo contrôlée, promotion/tag) reste à ouvrir.
 
-1. Préparer la revue sécurité et la démo de la porte S5, puis ouvrir la seule
-   prochaine porte programme → `main` avec le tag `pentx-autonomy-s5`.
-2. Maintenir `status.md`/backlog et les critères d'acceptation S5 à jour ;
+1. Préparer la revue sécurité et la démo de la porte S5 incluant C1–C3, puis
+   promouvoir `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` avec le tag
+   `pentx-autonomy-s5` (seule prochaine porte).
+2. Laisser C4 gelé sur `feat/c4-command-cli` ; après S5, reprendre le lot en
+   corrigeant la régression d'aide dans `pentx.py` et l'instanciation prématurée
+   de `MissionController` dans `command_cli.py:454`.
+3. Maintenir `status.md`/backlog et les critères d'acceptation S5 à jour ;
    suivre la marge du benchmark graphe CI (watchpoint non bloquant S5-5).
-3. Mettre à jour les ADR si une décision change.
+4. Faire valider les propositions D1–D6 et E1–E4 ci-dessous avant tout
+   engagement ; mettre à jour les ADR si une décision change.
+
+## 12. Roadmap post-C4 — propositions à valider (sans engagement)
+
+Les éléments ci-dessous sont des **propositions à valider**, sans engagement
+d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
+de la porte S5, ni le runtime actuel mono-agent/mono-branche.
+
+| ID | Proposition | Dépendances / notes |
+|---|---|---|
+| D1 | Isolation processus et compensations | R-21 ; processus/adaptateur isolé, annulable, fail-closed. |
+| D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
+| D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; périmètre de tests encadré et validation réelle autorisée. |
+| D4 | Marge de performance Termux/Python 3.12 | Watchpoint benchmark graphe et R-07, sans dégrader la sûreté. |
+| D5 | Cadre architectural et ADR des adaptations post-C4 | Inclut le scope évolutif versionné, le proxy trafic, la sandbox, les outils dynamiques et le planner/orchestration ci-dessous ; aucun code AGPL importé. |
+| D6 | Garde-fou de dérive documentaire | R-08 ; contrôles automatisés statut/liens/claims et revue documentaire. |
+| E1 | Planificateur événementiel persistant | À étudier après D1 et D2. |
+| E2 | Scope évolutif versionné + proxy trafic obligatoire | À valider dans D5. |
+| E3 | Exécution shell/Kali sandboxée + outils/skills/MCP dynamiques en deux temps | À valider dans D5 ; traçabilité `BranchLease`, `ActorRef`, `request_id` ; promotion via `ModuleRegistry`. |
+| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2. |
+
+### D5 — Adaptations inspirées d'artex-phantom (propositions, sans import AGPL)
+
+1. **Scope évolutif versionné.** L'agent ne modifie jamais librement le scope :
+   il soumet uniquement `scope.propose` avec preuve et justification.
+   L'auto-inclusion est strictement limitée à ce qui est couvert par le mandat
+   initial ; tout élargissement exige une approbation opérateur asynchrone ; toute
+   denylist ou zone interdite est rejetée fail-closed.
+2. **Proxy trafic obligatoire.** Point de contrôle réseau central assurant le
+   filtrage du scope actif et le rate limiting, et produisant des preuves
+   rejouables pour `ObservationService` ; aucun contournement silencieux.
+3. **Exécution shell / outils Kali sandboxée.** Contrat dédié en conteneur
+   éphémère isolé, tracé par `BranchLease`, `ActorRef` et `request_id`.
+4. **Création dynamique d'outils / skills / MCP en deux temps.** Prototypage
+   libre en sandbox via `tool.propose`, puis validation/analyse statique et
+   approbation avant promotion dans `ModuleRegistry` ; aucun chargement direct.
+5. **Planificateur événementiel persistant et orchestration hiérarchique
+   bornée.** État de planification durable et reprise, orchestration planner/
+   workers bornée et traçable ; à étudier après D1 (isolation
+   processus/compensations) et D2 (rétention/compaction SQLite).

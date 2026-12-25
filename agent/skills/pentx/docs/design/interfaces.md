@@ -3,6 +3,12 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
+Current status (2026-12-25): C1–C3 are implemented on `feat/s5-business-ux`
+(PR #59–#61) and are included in the S5 gate, without exposing a `pentx command`
+CLI. C4 (`pentx command`) is frozen on `feat/c4-command-cli` and is not part of
+S5. The contracts under "Deferred post-C4 contracts" are proposals only and are
+not implemented.
+
 ## Runtime contracts (C1)
 
 Shared immutable values live in `scripts/lib/runtime_contracts.py` (ADR-0013).
@@ -23,8 +29,8 @@ fields. Missing/unknown/mistyped fields, invalid identifiers, naive
 timestamps, and secret-like values fail closed with `RuntimeContractError`
 (`runtime_contract_invalid`). Canonical JSON and `sha256:` digests are
 deterministic; the contract module performs no direct I/O. Durable lease state
-and atomic epoch changes are implemented by later command services under
-ADR-0011.
+and atomic epoch changes are implemented by `CommandService` under ADR-0011
+(C1).
 
 ## Command service and observation projection
 
@@ -118,6 +124,79 @@ destructive authority.
   through `integrity.issues` with source `bindings`. A catalog failure marks
   `bindings` as error without duplicating the catalog issue; never falls back.
 
+## Deferred post-C4 contracts (proposals only — not implemented)
+
+The following target semantics are proposals for D5 and E1–E4, inspired by
+concepts reviewed in `artex-phantom` without importing AGPL code. They are not
+part of S5, C1–C3, or the current runtime, and they grant no authority by
+themselves. Each requires explicit validation, an ADR (new or superseding), and
+fail-closed tests before implementation. The current runtime remains
+single-agent, single-branch, with a closed static module catalog.
+
+### Versioned scope proposals (`scope.propose`)
+
+- The agent cannot mutate scope directly. It may only submit a `scope.propose`
+  containing an explicit target, justification, and supporting evidence.
+- The scope is versioned; accepted proposals produce a new immutable scope
+  version with provenance, decision, and audit linkage.
+- Auto-inclusion is allowed only when the proposed target is already covered by
+  the initial signed mandate. Any expansion beyond that mandate requires
+  asynchronous operator approval.
+- Any denylist entry or forbidden zone is rejected fail-closed, including when
+  evidence claims a legitimate need; operator approval cannot silently bypass a
+  denylist without an explicit signed mandate change.
+- No mission may execute against a proposed target before the relevant version
+  is accepted; ambiguous, stale, or conflicting proposals fail closed.
+
+### Mandatory traffic proxy
+
+- All target network traffic for supported capabilities must traverse a central
+  proxy checkpoint. It enforces active-scope filtering and rate limiting at the
+  network boundary, independently of planner intent.
+- The proxy records tamper-evident, content-addressed or hash-chained
+  replayable evidence suitable for `ObservationService` and report generation.
+- Bypass, missing policy, proxy unavailability, or unverifiable evidence fails
+  closed for active actions; observation remains read-only.
+- The proxy is a proposed control for D5/E2, not a current S5 component.
+
+### Sandboxed shell / Kali execution contract
+
+- Shell and Kali tool execution would use a dedicated contract running in an
+  isolated ephemeral container with bounded CPU, memory, time, filesystem, and
+  network access.
+- Every execution is correlated with an active `BranchLease`, `ActorRef`, and
+  `ExecutionContext.request_id`; stale leases, mismatched actors/missions, or
+  missing correlation identifiers fail closed before execution.
+- Host secrets, session credentials, and unbounded host paths are not mounted;
+  outputs are redacted and recorded as bounded evidence references.
+- This contract is a proposal for D5/E3; current S5 execution paths are
+  unchanged and no container sandbox is implemented.
+
+### Two-stage dynamic tools, skills, and MCP (`tool.propose`)
+
+- Stage 1: the agent may prototype in an isolated sandbox via `tool.propose`; no
+  prototype is loaded by the runtime or able to act outside the sandbox.
+- Stage 2: promotion requires static analysis/validation, explicit operator
+  approval, and an auditable promotion record into `ModuleRegistry`.
+- Promoted tools remain declarative catalog entries bound to reviewed handlers
+  under ADR-0013 rules; there is no implicit dynamic import, plugin loading, or
+  authority grant. Rejection or failed validation leaves the prototype
+  unrunnable outside the sandbox.
+- This is a proposal for D5/E3, not a change to C2/C3; current S5 supports no
+  dynamic tool, skill, or MCP loading.
+
+### Persistent event-driven planner and bounded hierarchical orchestration
+
+- The planner would persist structured planning state and events so restarts
+  are deterministic, replayable, and auditable rather than relying on
+  process-local memory.
+- Hierarchical orchestration would be bounded in fan-out, depth, leases,
+  timeouts, and budgets; every action carries explicit mission, branch, actor,
+  and request identifiers. Open-ended swarms and ambient identity are excluded.
+- This work is to be studied only after D1 (process isolation/compensation) and
+  D2 (retention/SQLite compaction); it is a proposal for D5/E1/E4, not current
+  S5 behavior.
+
 ## Gate pipeline
 
 Input:
@@ -180,6 +259,8 @@ example `Auto-Approved-Ephemeral`), `policy_version`, `epoch`.
 - IDNA normalization before matching.
 - Pin addresses; re-check before execution.
 - Attestation must bind to the mandate nonce.
+- Current S5 scope remains the signed mandate plus operator-approved amendments;
+  `scope.propose` and versioned scope versions are deferred proposals only.
 
 `verify_ephemeral_attestation(target, mandate, now, tier=3, evidence...) ->
 AttestationResult`

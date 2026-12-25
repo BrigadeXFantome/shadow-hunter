@@ -19,7 +19,7 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–4b and Sprint 5 tasks complete; S5 security review and promotion pending (2026-12-24).**
+> **Status: alpha / Sprints 0–4b, Sprint 5 tasks, and C1–C3 runtime lots complete; S5 security review and promotion pending (2026-12-25).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
 > shipped in the S3 milestone. S4a-1 through S4a-3 (event-sourced AssetGraph,
@@ -44,9 +44,18 @@
 > gate/mission/observation/CLI integration) was merged into
 > `feat/s5-business-ux` via PR #57 (`ba21b61`) after green CI; S5-5
 > (documentation honesty and release) is `done` (merged into
-> `feat/s5-business-ux` via PR #58, `eacdaf8`). The only remaining promotion
-> gate to `main` is S5 with tag `pentx-autonomy-s5`; S5 security review,
-> controlled demo, and promotion remain. The runtime enforces fail-closed scope, signed HMAC-SHA256
+> `feat/s5-business-ux` via PR #58, `eacdaf8`). C1–C3 are also merged into
+> `feat/s5-business-ux` and included in the S5 gate: C1 via PR #59 (`206ee69`),
+> C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime
+> contracts, a closed command service with durable leases/audit, an immutable
+> module registry, and immutable module bindings, without exposing a
+> `pentx command` CLI, dynamic loading, or extra authority. The only remaining
+> promotion gate to `main` is S5 including C1–C3, via
+> `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with tag
+> `pentx-autonomy-s5`; S5 security review, controlled demo, and promotion
+> remain. C4 (`pentx command`) is frozen on `feat/c4-command-cli` and resumes
+> after the S5 gate. Post-C4 proposals D1–D6 and E1–E4 are proposals only, not
+> committed functionality. The runtime enforces fail-closed scope, signed HMAC-SHA256
 > mandates at every gate/mission/CLI decision, approval ledger v2, two-signal
 > ephemeral Tier 3 attestation, authoritative destruction profiles, signed
 > destruction windows, destructive batches, verified compensation, extended
@@ -59,14 +68,17 @@
 > fallback. The target doctrine is specified in [`docs/`](docs/README.md). Start with
 > [`docs/plan/README.md`](docs/plan/README.md) for the operator view.
 
-> **Runtime model (2026-12-24):** Pentx runs a single agent on one mission
+> **Runtime model (2026-12-25):** Pentx runs a single agent on one mission
 > branch at a time (`branch_id` defaults to `main`). Branch suspension, risk
 > budgets, circuit breaking, and branch-local state are isolation and safety
 > controls, not parallel multi-agent or multi-branch orchestration.
 > `--swarm` and `--obscura` are unavailable and explicitly rejected with exit
 > code 2 (`--swarm is unavailable: the swarm orchestrator module is not
 > installed`; `--obscura is unavailable: the obscura wrapper is not
-> installed`). Use the default mission or legacy single-phase runs.
+> installed`). C1–C3 are internal runtime foundations only: there is no
+> `pentx command` CLI in S5, and the deferred scope/traffic-proxy/sandbox/
+> dynamic-tooling/planner-orchestration concepts are proposals only. Use the
+> default mission or legacy single-phase runs.
 
 ---
 

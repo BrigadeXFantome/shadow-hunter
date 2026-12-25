@@ -102,8 +102,8 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-24, Phase 0 and Sprints 0–4b are complete and merged into
-`feat/pentx-autonomy`, and Sprint 5 tasks are complete on `feat/s5-business-ux`;
+2026-12-25, Phase 0 and Sprints 0–4b are complete and merged into
+`feat/pentx-autonomy`; Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`;
 only S0 and S3 are promoted to `main` under tags
 `pentx-autonomy-s0` and `pentx-autonomy-s3` (S1 and S2 shipped in the S3
 milestone). S4a (AssetGraph, confidence/invalidation, benchmark and privacy)
@@ -118,8 +118,8 @@ was merged via PR #55 (`f2bb154`). S5-3 (read-only observation service,
 #56 (`c351543`). S5-4 (canonical autonomy modes, hash-bound operator
 transitions, durable notifications, and gate/mission/observation/CLI
 integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
-after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). The only remaining promotion gate to `main` is S5 with
-tag `pentx-autonomy-s5`. See [`plan/README.md`](plan/README.md) for the
+after green CI; S5-5 (documentation honesty and release) is `done` (merged into `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58), `eacdaf8`). C1–C3 are merged into `feat/s5-business-ux` and included in the S5 gate: C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime contracts, the closed command service with durable leases/audit, the immutable module registry, and immutable module bindings, without a `pentx command` CLI, dynamic loading, or extra authority. The only remaining promotion gate to `main` is S5 including C1–C3, via `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with
+tag `pentx-autonomy-s5`. C4 (`pentx command`) is frozen on `feat/c4-command-cli` outside S5 and resumes after the gate. D1–D6 and E1–E4 remain proposals only. See [`plan/README.md`](plan/README.md) for the
 operator-facing status and [`adr/README.md`](adr/README.md) for the accepted
 decisions.
 

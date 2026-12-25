@@ -173,9 +173,42 @@ All notable changes to the Pentx skill are documented here. The format follows
   mode transitions. `RiskGate`, `Mission`, `ObservationService`, and the
   observation CLI resolve the confirmed ledger as the single source of truth
   for mode/fallback warnings, notifications, and safety downgrade hooks.
+- C1 shared runtime contracts and command service (merged into
+  `feat/s5-business-ux` via PR #59, `206ee69`): ADR-0013 immutable
+  `ActorRef`, `ExecutionContext`, `BranchLease`, `AgentSpec`,
+  `ModuleManifest`, and `KnowledgeRef`; closed immutable `CommandRegistry`;
+  `CommandService` with durable single-writer leases, fencing epochs,
+  `request_id` idempotency, hash-chained `commands.jsonl`/`leases.jsonl`,
+  secret-free audit, and the `branch.resume` pilot preserving mandate, scope,
+  gate, approval, and compensation controls. `ObservationService` exposes
+  read-only `commands`/`leases` projections (schema `1.1`).
+- C2 immutable module registry (merged via PR #60, `ca83cc1`): `ModuleRegistry`
+  validates the strict local `config/modules.json` catalog, rejects duplicate
+  IDs, missing/cyclic dependencies, duplicate commands, malformed or oversized
+  declarations, and secrets; requires exact coherence with `CommandRegistry`
+  and exposes read-only `modules`/`agents` projections (schema `1.2`). No
+  dynamic registration, import, entrypoint, loading, or authority is added.
+- C3 immutable module command bindings (merged via PR #61, `63fd5af`):
+  `ModuleBindingRegistry` assigns known modules to registered `CommandSpec`
+  objects, rejects missing/extra/duplicate/unknown/ambiguous bindings and
+  secrets, binds `mission-core` → `branch.resume`, and revalidates against
+  `ModuleRegistry`; `ObservationService` exposes read-only `bindings`
+  projections (schema `1.3`) without imports, dynamic loading, or authority.
 
 ### Changed
 
+- S5 gate documentation alignment (documentation-only; no runtime behavior
+  change): status, backlog, acceptance criteria, release gate/checklist,
+  implementation plan, architecture, interfaces, ADR-0013, testing, risks,
+  READMEs, SKILL, and CHANGELOG now record PR #54–#61, the inclusion of C1–C3
+  in the S5 gate, the absence of `pentx command` from `pentx-autonomy-s5`, the
+  promotion path `feat/s5-business-ux` → `feat/pentx-autonomy` → `main` with
+  tag `pentx-autonomy-s5`, and the C4 freeze on `feat/c4-command-cli` with its
+  two required fixes before resumption. D1–D6 and E1–E4 are recorded only as
+  proposals to validate (no implementation commitment), including the
+  D5 artex-phantom-inspired scope-proposal, mandatory traffic proxy, sandboxed
+  shell/Kali, two-stage dynamic tooling, and persistent event-driven planner/
+  bounded orchestration concepts; no AGPL code is imported.
 - S5-5 documentation honesty and release readiness (documentation-only; no
   runtime behavior change): README, SKILL, reporting design, status, and release
   docs now state that `--swarm`/`--obscura` are unavailable and explicitly
@@ -291,21 +324,33 @@ All notable changes to the Pentx skill are documented here. The format follows
 - Sprint 4a was closed via PR #47 (`1816fba`, S4a-5) and Sprint 4b via PR #48–#52
   (`7f0b983` for S4b-5); both are merged into `feat/pentx-autonomy` and have no
   separate `main` gate.
-- Sprint 5 tasks are complete: S5-1 is merged into `feat/s5-business-ux` via PR #54
-  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`),
-  S5-4 (canonical autonomy modes, hash-bound operator transitions, durable
-  notifications, and gate/mission/observation/CLI integration) via PR #57
-  (`ba21b61`) after green CI, and S5-5 (documentation honesty and release) via
-  PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`).
-  The only remaining promotion gate to `main` is S5 with tag `pentx-autonomy-s5`.
+- Sprint 5 tasks and C1–C3 are complete on `feat/s5-business-ux`: S5-1 via PR #54
+  (`15c7347`), S5-2 via PR #55 (`f2bb154`), S5-3 via PR #56 (`c351543`), S5-4
+  via PR #57 (`ba21b61`), S5-5 via PR
+  [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`),
+  C1 via PR #59 (`206ee69`), C2 via PR #60 (`ca83cc1`), and C3 via PR #61
+  (`63fd5af`). The only remaining promotion gate to `main` is S5 including
+  C1–C3, through `feat/s5-business-ux` → `feat/pentx-autonomy` → `main`, with
+  tag `pentx-autonomy-s5`.
+- C4 (`pentx command`) is frozen in place on `feat/c4-command-cli` (uncommitted
+  WIP, not merged, not part of `pentx-autonomy-s5`). After the S5 gate it
+  resumes with fixes for the `pentx.py` help regression and the premature
+  `MissionController` instantiation at `command_cli.py:454`. There is no
+  `pentx command` CLI in the S5 release.
 - S5 release notes (`pentx-autonomy-s5`, pending security review/demo and
   promotion): this release delivers business-impact labels/ranges, the A4
   executive summary, the read-only `pentx observe` CLI/dashboard, canonical
-  Co-Pilot/Auto-Pilot modes with durable notifications, and documentation
-  honesty/release readiness. S5-5 itself has no runtime, CLI, or API migration.
+  Co-Pilot/Auto-Pilot modes with durable notifications, documentation honesty/
+  release readiness, and internal C1–C3 runtime foundations (shared contracts,
+  closed command service, immutable module registry/bindings, read-only
+  observation projections). S5-5 itself has no runtime, CLI, or API migration.
   Known limitations: there is one agent and one mission branch (`branch_id`
-  defaults to `main`); `--swarm`/`--obscura` are rejected; Phase 4 heuristic
-  outputs remain `Suspected`; the CI graph-benchmark margin on Python 3.12 is
-  tight (first S5-5 run measured p95 896.457 ms against the 750 ms CI budget and
-  passed on rerun; follow-up watchpoint). Security review and controlled gate
-  demo, promotion to `main`, and tag creation remain.
+  defaults to `main`); `--swarm`/`--obscura` are rejected; no `pentx command`
+  CLI is exposed; C4 remains frozen outside S5; Phase 4 heuristic outputs remain
+  `Suspected`; the CI graph-benchmark margin on Python 3.12 is tight (first
+  S5-5 run measured p95 896.457 ms against the 750 ms CI budget and passed on
+  rerun; candidate D4 watchpoint). Security review and controlled gate demo,
+  promotion through `feat/pentx-autonomy` to `main`, and tag creation remain.
+- D1–D6 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
+  proposals to validate only; no implementation, schedule, or priority is
+  committed. No AGPL code is imported.

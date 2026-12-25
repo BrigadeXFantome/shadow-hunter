@@ -30,8 +30,17 @@ metadata:
 > transitions, durable notifications, and gate/mission/observation/CLI
 > integration) was merged into `feat/s5-business-ux` via PR #57 (`ba21b61`)
 > after green CI; S5-5 (documentation honesty and release) is `done` (merged
-> via PR #58, `eacdaf8`). The only
-> remaining `main` promotion gate is S5 (`pentx-autonomy-s5`). The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
+> via PR #58, `eacdaf8`). C1–C3 are merged into `feat/s5-business-ux` and
+> included in the S5 gate: C1 via PR #59 (`206ee69`), C2 via PR #60
+> (`ca83cc1`), and C3 via PR #61 (`63fd5af`) add shared runtime contracts, a
+> closed command service with durable leases/audit, an immutable module
+> registry, and immutable module bindings, without exposing a `pentx command`
+> CLI, dynamic loading, or extra authority. The only remaining `main` promotion
+> gate is S5 including C1–C3, via `feat/s5-business-ux` →
+> `feat/pentx-autonomy` → `main`, with tag `pentx-autonomy-s5`. C4
+> (`pentx command`) is frozen on `feat/c4-command-cli` and resumes after the
+> S5 gate. D1–D6 and E1–E4 are proposals only, not committed functionality.
+> The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
 > compensation, and branch-local suspension are enforced. The CLI still accepts
@@ -46,6 +55,8 @@ metadata:
 > are branch-scoped safety controls, not parallel multi-agent or multi-branch
 > orchestration. `--swarm` and `--obscura` are unavailable and rejected with
 > exit code 2; only the default mission and legacy single-phase runs execute.
+> There is no `pentx command` CLI in S5, and the deferred scope/traffic-proxy/
+> sandbox/dynamic-tooling/planner-orchestration concepts are proposals only.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report. A `Confirmed`

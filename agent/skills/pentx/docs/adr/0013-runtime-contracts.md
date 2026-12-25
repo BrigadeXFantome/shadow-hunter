@@ -119,6 +119,18 @@ decisions, journal integrity, or evidence redaction. Callers remain responsible
 for those controls and for verifying `KnowledgeRef` content hashes when
 loading referenced artifacts.
 
+### Implementation status (2026-12-25)
+
+C1 (`206ee69`, PR #59), C2 (`ca83cc1`, PR #60), and C3 (`63fd5af`, PR #61) are
+merged into `feat/s5-business-ux` and are included in the S5 promotion gate:
+`runtime_contracts.py`, `command_service.py`, the `branch.resume` pilot,
+`module_registry.py` with the strict `config/modules.json` catalog, and
+`module_bindings.py` with the default `mission-core` → `branch.resume` binding.
+Observation projections (`1.1`–`1.3`) remain read-only and grant no authority.
+The S5 gate does not expose a `pentx command` CLI; C4 is frozen on
+`feat/c4-command-cli` and is not part of this implementation status. No
+dynamic loading, plugin execution, or new authority is added by C1–C3.
+
 ### Compatibility and migration
 
 - Version `1.0` is fail-closed: unknown schema versions are rejected. Additive
@@ -130,6 +142,32 @@ loading referenced artifacts.
   compatible during migration.
 - Unknown contract names or classes MUST fail closed; there is no permissive
   fallback parser.
+
+### Deferred proposals (not part of this ADR)
+
+The following proposals are recorded for D5/E1–E4 and are not accepted
+contracts, not implemented in S5, and not authorized by this ADR. They are
+inspired by concepts reviewed in `artex-phantom`, without importing AGPL code.
+Adopting any of them requires a new or updated ADR, explicit validation, and
+fail-closed tests:
+
+- **Versioned scope (`scope.propose`)**: agent-submitted proposals with evidence
+  and justification; auto-inclusion only when already covered by the initial
+  signed mandate; asynchronous operator approval for any expansion; fail-closed
+  rejection of denylists and forbidden zones. The agent never freely mutates
+  scope.
+- **Mandatory traffic proxy**: central network checkpoint for active-scope
+  filtering and rate limiting, producing replayable evidence for
+  `ObservationService`; bypass fails closed.
+- **Sandboxed shell / Kali execution contract**: isolated ephemeral container
+  execution correlated with `BranchLease`, `ActorRef`, and `request_id`.
+- **Two-stage dynamic tools/skills/MCP (`tool.propose`)**: sandbox prototyping
+  first, then static analysis/validation and operator approval before promotion
+  into `ModuleRegistry`; no direct dynamic loading.
+- **Persistent event-driven planner and bounded hierarchical orchestration**:
+  durable planning state/events and bounded planner/worker hierarchy, to be
+  studied only after D1 (process isolation/compensation) and D2 (retention and
+  SQLite compaction).
 
 ## Consequences
 
@@ -207,6 +245,8 @@ Implementation tests live in
 - [`../design/interfaces.md`](../design/interfaces.md)
 - [`../design/architecture.md`](../design/architecture.md)
 - [`../plan/adr-0013-summary.md`](../plan/adr-0013-summary.md)
+- [`../plan/implementation-plan.md`](../plan/implementation-plan.md)
+- [`../plan/backlog.md`](../plan/backlog.md)
 - ADR-0001, ADR-0005, ADR-0009, ADR-0010, ADR-0011
 - Code: `scripts/lib/runtime_contracts.py`,
   `scripts/lib/graph_events.py`

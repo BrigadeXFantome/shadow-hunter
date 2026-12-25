@@ -1,16 +1,20 @@
 # Sprint 5 — Impact business, dashboard et rapport exécutif
 
 **Branche :** `feat/s5-business-ux` depuis `feat/pentx-autonomy`
-**Statut :** `done` (tâches) — S5-1 `done` et fusionné dans
+**Statut :** `done` (tâches et C1–C3) — S5-1 `done` et fusionné dans
 `feat/s5-business-ux` via PR #54 (`15c7347`) ; S5-2 `done` et fusionné dans
 `feat/s5-business-ux` via PR #55 (`f2bb154`) ; S5-3 `done` et fusionné dans
 `feat/s5-business-ux` via PR #56 (`c351543`) ; S5-4 `done` et fusionné dans
 `feat/s5-business-ux` via PR #57 (`ba21b61`) après CI verte ; S5-5 `done` et
-fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`). La porte de
-promotion S5 (revue sécurité, démo contrôlée, promotion et tag) reste à ouvrir.
+fusionné dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`) ;
+C1 `done` (PR #59, `206ee69`), C2 `done` (PR #60, `ca83cc1`) et C3 `done`
+(PR #61, `63fd5af`) sont fusionnés dans `feat/s5-business-ux`. La porte de
+promotion S5 incluant C1–C3 (revue sécurité, démo contrôlée, promotion et tag)
+reste à ouvrir. C4 (`pentx command`) est gelé sur `feat/c4-command-cli`, hors
+S5, et reprend après la porte. D1–D6/E1–E4 sont des propositions à valider.
 Dépend de S3, S4a et S4b.
-**Seule prochaine porte de promotion programme → `main`**, avec le tag
-`pentx-autonomy-s5`.
+**Seule prochaine porte de promotion programme → `main`** : `feat/s5-business-ux`
+→ `feat/pentx-autonomy` → `main`, avec le tag `pentx-autonomy-s5`.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -138,6 +142,39 @@ sécurité, démo contrôlée et promotion.
   `pentx-autonomy-s5` restent à faire.
 - Suivi non bloquant : premier passage S5-5 en Python 3.12 : p95 load+plan froid 896,457 ms contre budget CI 750 ms, vert après relance.
 
+### Lots C1–C3 — socle runtime — `done`
+
+- C1 (PR #59, `206ee69`) : contrats d'exécution partagés ADR-0013, registre de
+  commandes clos et `CommandService` avec leases durables, fencing, idempotence
+  `request_id`, audit hash-chaîné et pilote `branch.resume` ; observation
+  lecture seule `commands`/`leases` (schéma `1.1`).
+- C2 (PR #60, `ca83cc1`) : `ModuleRegistry` immuable validant le catalogue local
+  strict `config/modules.json`, cohérence avec `CommandRegistry`, projection
+  lecture seule `modules`/`agents` (schéma `1.2`) ; aucun chargement dynamique.
+- C3 (PR #61, `63fd5af`) : `ModuleBindingRegistry` immuable module →
+  `CommandSpec`, rejet des bindings manquants/dupliqués/ambigus/inconnus,
+  binding `mission-core` → `branch.resume`, projection `bindings` (schéma `1.3`) ;
+  aucun import ni pouvoir supplémentaire.
+- C1–C3 sont inclus dans la porte S5, sans CLI `pentx command`. La validation
+  sécurité/démo de la porte reste à faire.
+
+### C4 — CLI `pentx command` — `frozen` (hors S5)
+
+Pour mémoire, C4 est gelé en l'état sur `feat/c4-command-cli` (WIP non fusionné,
+non inclus dans S5). Reprise après la porte S5 avec correction de la régression
+d'aide `pentx.py` et de l'instanciation prématurée de `MissionController`
+(`command_cli.py:454`). Aucun `pentx command` n'est annoncé dans
+`pentx-autonomy-s5`.
+
+### Hors périmètre S5 — propositions post-C4
+
+D1–D6 et E1–E4 (isolation, rétention/compaction, harnais, marge Termux,
+architecture/ADR, garde-fou documentaire ; scope évolutif, proxy réseau
+obligatoire, sandbox shell/Kali, outils dynamiques en deux étapes, planner
+persistant/orchestration bornée) sont des propositions à valider, sans
+engagement. Détails et adaptations D5 inspirées d'`artex-phantom` (sans code
+AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
+
 ## Critères d'acceptation
 
 - Aucune valeur business inventée ; labels et sources visibles.
@@ -145,11 +182,16 @@ sécurité, démo contrôlée et promotion.
 - Le dashboard affiche les états sans exposer de secrets.
 - L'agent ne peut pas passer en Auto-Pilot seul.
 - README/SKILL conformes au runtime réel.
-- Seule prochaine porte `main` : PR programme → `main` avec le tag
-  `pentx-autonomy-s5`.
+- C1–C3 inclus dans la porte : contrats, command service clos, registre et
+  bindings immuables, sans CLI `pentx command`, chargement dynamique ni pouvoir
+  supplémentaire.
+- Seule prochaine porte `main` : `feat/s5-business-ux` →
+  `feat/pentx-autonomy` → `main` avec le tag `pentx-autonomy-s5` ; C4 gelé hors
+  S5 ; propositions D1–D6/E1–E4 non implémentées.
 
 ## Démo
 
 Générer un rapport exécutif depuis une mission de test, montrer les labels et
-fourchettes, puis le dashboard avec une suspension de branche et une approbation
-authentifiée.
+fourchettes, le dashboard avec une suspension de branche et une approbation
+authentifiée, puis démontrer les projections en lecture seule C1–C3 sans exposer
+de CLI `pentx command`.

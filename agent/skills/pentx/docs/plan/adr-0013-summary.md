@@ -31,17 +31,25 @@ partagés imposent un échec fermé avant tout effet de bord.
 
 ## Impact opérateur
 
-- Aucun changement CLI ou de sortie d'observation dans cet incrément.
-- Les futurs services `CommandService` et `ObservationService` adopteront ces
-  contrats via des adaptateurs explicites.
+- Aucun changement CLI ou de sortie d'observation dans cet incrément initial.
+- C1–C3 sont désormais implémentés sur `feat/s5-business-ux` (PR #59
+  `206ee69`, PR #60 `ca83cc1`, PR #61 `63fd5af`) : le service de commandes clos
+  avec leases durables/audit, le registre de modules immuable et les bindings
+  immuables adoptent ces contrats via des adaptateurs explicites. Aucun CLI
+  `pentx command` n'est exposé dans S5.
 - Toute valeur invalide, expirée ou porteuse de secret est refusée sans être
   persistée ni exécutée.
+- Les propositions post-C4 D1–D6/E1–E4 (scope évolutif, proxy obligatoire,
+  sandbox, outils dynamiques, planner persistant/orchestration bornée) ne font
+  pas partie de cette décision et restent à valider.
 
 ## Points de vigilance
 
 - Les contrats ne remplacent ni mandat, ni scope, ni budget, ni gate, ni
   approbations.
-- L'acquisition/liberation durable des leases et l'incrément d'epoch restent
-  à implémenter dans le service de commandes selon ADR-0011.
+- L'acquisition/libération durable des leases et l'incrément d'epoch sont
+  implémentés dans `CommandService` selon ADR-0011 (C1) ; les extensions
+  proposées (proxy réseau, sandbox, outils dynamiques, planner persistant) sont
+  hors périmètre et exigeraient leurs propres ADR/tests.
 - Toute évolution de schéma exige une nouvelle version et une mise à jour ADR.
 - Ne pas affaiblir le scanner de secrets pour accepter des libellés risqués.

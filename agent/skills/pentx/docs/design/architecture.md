@@ -10,6 +10,17 @@ adapters, and reports evidence-backed findings.
 The architecture must be safe by construction: authorization, scope, budget, and
 evidence are enforced on the path to execution, not in a reporting layer.
 
+## Current S5 baseline (2026-12-25)
+
+C1–C3 are implemented on `feat/s5-business-ux` (PR #59–#61) and are included in
+the S5 promotion gate: shared immutable runtime contracts (ADR-0013), the closed
+`CommandService` with durable leases/idempotency/hash-chained audit, the
+immutable `ModuleRegistry`, and immutable module-to-command bindings. These
+components add no dynamic loading, plugin execution, or authority. The S5 gate
+does not expose `pentx command`; C4 is frozen on `feat/c4-command-cli` and is
+resumed only after S5. The runtime remains a single local process, single agent,
+and single mission branch.
+
 ## Components
 
 ```mermaid
@@ -37,6 +48,8 @@ flowchart TD
 |---|---|---|
 | Mission Controller | Branch lifecycle, goal selectors, suspension | Only the affected branch suspends |
 | Command Service | Closed command registry, durable leases, idempotent audited execution | Validate before execute; no secret/raw error leakage; fail closed on integrity errors |
+| Module Registry | Declarative module/agent catalog validation | Strict local JSON; no imports, entrypoints, paths, or authority |
+| Module Bindings | Immutable module-to-`CommandSpec` assignment | Exhaustive, unique, code-backed bindings; no dynamic loading or authority |
 | Mandate Verifier | Canonical JSON, HMAC, expiry, nonce, policy hash | Fail-closed on any mismatch |
 | Scope Resolver | Root matching, IDN/IPv6, DNS pinning, attestation | No active action outside an active root |
 | Risk Budget | Reservations, settlement, detection score, breaker | No overspend; no bypass in degraded mode |
@@ -106,6 +119,32 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
 - `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
 - New runtime dependencies require an ADR.
+
+## Deferred architecture proposals (D5 / E1–E4 — not implemented)
+
+The following ideas are recorded as proposals to validate, inspired by
+`artex-phantom` concepts without importing AGPL code. None is part of S5 or the
+current runtime; each requires D5 analysis, an explicit ADR, and fail-closed
+tests before implementation.
+
+- **Versioned evolving scope (`scope.propose`)**: the agent may only propose a
+  target with evidence and justification; auto-inclusion is strictly limited to
+  targets already covered by the initial signed mandate; any expansion requires
+  asynchronous operator approval; any denylist or forbidden zone is rejected
+  fail-closed. The LLM never mutates scope freely.
+- **Mandatory traffic proxy**: a central network checkpoint enforcing active
+  scope filtering and rate limiting, and producing replayable evidence for
+  `ObservationService`; bypass fails closed.
+- **Sandboxed shell / Kali execution**: a dedicated contract running in an
+  isolated ephemeral container, traced by `BranchLease`, `ActorRef`, and
+  `request_id`, with bounded resources and no host secret exposure.
+- **Two-stage dynamic tools, skills, and MCP**: sandbox prototyping via
+  `tool.propose`, followed by static analysis/validation and operator approval
+  before promotion into `ModuleRegistry`; no direct runtime loading.
+- **Persistent event-driven planner and bounded hierarchical orchestration**:
+  durable planning state/events and bounded planner/worker hierarchy, to be
+  studied only after D1 (process isolation/compensation) and D2 (retention and
+  SQLite compaction). No open-ended swarm is proposed.
 
 ## Open questions
 

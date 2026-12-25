@@ -60,7 +60,19 @@ en lecture seule dans `ObservationService` (schéma `1.2`) ; aucune autorité ni
 chargement dynamique. 1175 tests, couverture cœur 88,4 %, modules de sûreté
 93,5 %, `module_registry.py` 99,5 %.
 
-Prochain lot : C3 (plan d'implémentation à valider avant tout code).
+**Lot C3 — liaisons de commandes modules : `done`.** Fusionné dans
+`feat/s5-business-ux` via PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61)
+(`63fd5af`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze) :
+`module_bindings.py` immuable (`BindingDescriptor`, `ModuleCommandBinding`,
+`ModuleBindingRegistry`), plan par défaut `mission-core` → `branch.resume`,
+validation exhaustive, unique, connue et bornée fail-closed, dérivation du
+`CommandRegistry` pilote puis revalidation par `ModuleRegistry`, projection
+`bindings` strictement en lecture seule dans `ObservationService` (schéma
+`1.3`) ; aucun import/chargement dynamique ni autorité supplémentaire.
+1186 tests, couverture cœur 88,5 %, modules de sûreté 93,6 %,
+`module_bindings.py` 100 %, `module_registry.py` 99,6 %.
+
+Prochain lot : C4 (plan d'implémentation à valider avant tout code).
 
 Prochaine étape : revue sécurité et démo contrôlée de la porte S5, puis promotion
 programme → `main` avec le tag `pentx-autonomy-s5` (seule prochaine porte
@@ -320,7 +332,7 @@ vers `main`).
 2. Maintenir la documentation de statut/release à jour et suivre le watchpoint
    non bloquant du benchmark graphe CI (Python 3.12 : 896,457 ms au premier
    passage S5-5 contre budget CI de 750 ms, vert après relance).
-3. C2 est `done` ; présenter et valider le plan C3 avant d'écrire du code.
+3. C3 est `done` ; présenter et valider le plan C4 avant d'écrire du code.
 
 ## Journal
 
@@ -422,3 +434,4 @@ vers `main`).
 | 2026-12-24 | PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) fusionnée dans `feat/s5-business-ux` (`eacdaf8`) ; S5-5 et les tâches du Sprint 5 `done`, porte S5 (revue sécurité, démo contrôlée, promotion/tag) restante ; CI verte après relance, watchpoint non bloquant benchmark graphe Python 3.12 (p95 896,457 ms contre budget 750 ms) |
 | 2026-12-25 | PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59) fusionnée dans `feat/s5-business-ux` (`206ee69`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1161 tests, couverture 88,4 %, sûreté 93,4 %) ; lot C1 `done` (contrats runtime, `CommandService`, leases/audit, pilote `branch.resume`, projection observation `1.1`) ; C2 à planifier avant code |
 | 2026-12-25 | PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60) fusionnée dans `feat/s5-business-ux` (`ca83cc1`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1175 tests, couverture 88,4 %, sûreté 93,5 %, `module_registry.py` 99,5 %) ; lot C2 `done` (`ModuleRegistry` immuable, catalogue strict `config/modules.json`, cohérence `CommandRegistry`, projections `modules`/`agents`, observation `1.2`) ; C3 à planifier avant code |
+| 2026-12-25 | PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61) fusionnée dans `feat/s5-business-ux` (`63fd5af`) après CI verte (quality, tests Python 3.11–3.14, CodeQL, analyze ; 1186 tests, couverture 88,5 %, sûreté 93,6 %, `module_bindings.py` 100 %) ; lot C3 `done` (`module_bindings.py` immuable, plan `mission-core` → `branch.resume`, projection observation `1.3`) ; C4 à planifier avant code |

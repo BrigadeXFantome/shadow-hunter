@@ -10,7 +10,7 @@ adapters, and reports evidence-backed findings.
 The architecture must be safe by construction: authorization, scope, budget, and
 evidence are enforced on the path to execution, not in a reporting layer.
 
-## Current baseline (2026-12-25)
+## Current baseline (2026-12-26)
 
 C1–C3 were delivered on `feat/s5-business-ux` (PR #59–#61) and included in S5,
 promoted to `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`): shared
@@ -19,9 +19,14 @@ leases/idempotency/hash-chained audit, the immutable `ModuleRegistry`, and
 immutable module-to-command bindings. C4 (`pentx command`) is merged into
 `main` via PR #63 (`44c34cb`); it adds the operator CLI over the closed command
 service and durable branch leases without dynamic loading, plugin execution, or
-extra authority. D4 is merged via PR #64 (`1819bca`) and D6 adds the
-documentation drift guardrail. The runtime remains a single local process,
-single agent, and single mission branch.
+extra authority. D4 is merged via PR #64 (`1819bca`) and D6 is merged via PR #65
+(`c8c7869`) with the documentation drift guardrail. D1 (ADR-0014) is in
+progress: D1a is merged via PR #66 (`517f34b`) and provides the bounded
+compensation runner; D1b wires it into `CompensationController` on
+`feat/d1b-compensation-runner-wiring` with spawned subprocess execution by
+default, allowlisted adapters, and no silent in-process fallback. The mission
+runtime remains single-agent and single-mission-branch; compensation operations
+run in a bounded spawned worker by default while the main runtime stays local.
 
 ## Components
 
@@ -57,6 +62,7 @@ flowchart TD
 | Risk Budget | Reservations, settlement, detection score, breaker | No overspend; no bypass in degraded mode |
 | Gate | Combines mandate, scope, budget, tier, confidence | Deny by default; no cached stale allow |
 | Action Executor | Tool adapters, timeouts, compensation | No `shell=True`; bounded blast radius |
+| Compensation Runner | Isolated capture/restore/verify worker and allowlist (ADR-0014) | Subprocess by default; bounded JSON; no shell; fail closed; no silent fallback |
 | Action Journal | Hash-chained WAL, replay | Integrity error stops execution |
 | Asset Graph | Nodes/edges, confidence, event sourcing | No secrets; deterministic replay |
 | Dynamic Cost Engine | Lazy, versioned action cost | Invalidate on policy/graph change |
@@ -84,6 +90,9 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - **Agent ↔ target**: untrusted input, network responses, tool output.
 - **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key.
 - **Agent ↔ external tools**: subprocess boundaries, argument validation.
+- **Agent ↔ compensation adapters**: allowlisted adapters in a spawned worker
+  by default, bounded JSON protocol, timeout/cancel/reap, and explicit opt-in
+  for any in-process compatibility path (ADR-0014).
 - **Agent ↔ optional external models**: disabled by default; explicit opt-in.
 
 ## Failure modes
@@ -97,7 +106,8 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 | Missing evidence | `Suspected`, never `Confirmed` |
 | Tool timeout | Settle as failed/suspended; no blind retry |
 | Performance limit | `degraded` mode; no safety bypass |
-| Compensation failure | Notify operator; keep mission state |
+| Compensation failure | Notify operator; keep mission state; block/suspend branch |
+| Compensation runner unavailable or rejects adapter | Fail closed before action/capture; no in-process fallback |
 
 ## Deployment and performance
 
@@ -120,6 +130,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/command_service.py` must not import planners, executors, or reporting layers; `lib/command_pilot.py` may bind only to mission mutations that preserve gate, mandate, approval-ledger, and compensation checks.
 - `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
 - `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
+- `lib/compensation_runner.py` owns bounded worker spawning, allowlist validation, protocol framing, timeout/cancel/reap, and secret scanning; it must never use `shell=True` or fall back to in-process execution. `lib/compensation.py` must route capture/restore/verify and simulation through the configured runner by default and must not spawn processes directly.
 - New runtime dependencies require an ADR.
 
 ## Deferred architecture proposals (D5 / E1–E4 — not implemented)

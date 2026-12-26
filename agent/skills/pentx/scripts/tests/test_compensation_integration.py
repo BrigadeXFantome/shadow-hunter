@@ -222,7 +222,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         controller = CompensationController(adapter)
         executor = self._executor(
             dry_run=True,
-            plans={"EXPLOIT_OTHER": make_plan()},
+            plans={"EXPLOIT_OTHER": make_plan(timeout_seconds=10.0)},
             controller=controller,
         )
         called = []

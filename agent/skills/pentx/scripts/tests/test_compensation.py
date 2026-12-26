@@ -47,6 +47,18 @@ from compensation import (
     require_compensation_plan,
     validate_compensation_plan,
 )
+from compensation_runner import (
+    EXECUTION_MODE_IN_PROCESS,
+    EXECUTION_MODE_SUBPROCESS,
+    CompensationFailed as RunnerFailure,
+    CompensationOperationResult,
+    CompensationRunnerCancelled,
+    CompensationRunnerProtocolError,
+    CompensationRunnerTimeout,
+    CompensationRunnerUnavailable,
+    RunnerCapabilities,
+    SubprocessSpawnRunner,
+)
 from destruction_policy import default_destruction_policy
 
 
@@ -132,6 +144,82 @@ class FakeAdapter:
         if isinstance(self.verify_result, BaseException):
             raise self.verify_result
         return self.verify_result
+
+
+class StubRunner:
+    execution_mode = EXECUTION_MODE_SUBPROCESS
+
+    def __init__(self):
+        self.calls = []
+        self.errors = {}
+
+    def _result(self, operation, payload, adapter, timeout_seconds):
+        return CompensationOperationResult(
+            operation=operation,
+            adapter=str(adapter or "stub"),
+            payload=payload,
+            execution_mode=self.execution_mode,
+            explicit_opt_in=False,
+            timeout_seconds=float(timeout_seconds or 1.0),
+            elapsed_seconds=0.01,
+            reaped=True,
+        )
+
+    def _begin(self, operation, adapter):
+        self.calls.append((operation, adapter))
+        error = self.errors.get(operation)
+        if error is not None:
+            raise error
+
+    def capture(
+        self, plan, target, *, adapter=None, timeout_seconds=None, cancel_event=None
+    ):
+        self._begin("capture", adapter)
+        return self._result(
+            "capture",
+            {
+                "snapshot_ref": plan.snapshot_ref,
+                "state_hash": plan.expected_state_hash,
+            },
+            adapter,
+            timeout_seconds,
+        )
+
+    def restore(
+        self,
+        plan,
+        snapshot,
+        target,
+        *,
+        adapter=None,
+        timeout_seconds=None,
+        cancel_event=None,
+    ):
+        self._begin("restore", adapter)
+        return self._result(
+            "restore",
+            {"restored": True, "restore_ref": plan.restore_ref},
+            adapter,
+            timeout_seconds,
+        )
+
+    def verify(
+        self,
+        plan,
+        target,
+        expected_state_hash,
+        *,
+        adapter=None,
+        timeout_seconds=None,
+        cancel_event=None,
+    ):
+        self._begin("verify", adapter)
+        return self._result(
+            "verify",
+            {"verified": True, "state_hash": expected_state_hash},
+            adapter,
+            timeout_seconds,
+        )
 
 
 class RecordingJournal:
@@ -672,6 +760,9 @@ class CompensationControllerTest(unittest.TestCase):
         self.assertTrue(compensation.compensated)
         self.assertTrue(compensation.verified)
         self.assertFalse(compensation.simulation)
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_IN_PROCESS)
+        self.assertTrue(compensation.explicit_opt_in)
+        self.assertFalse(compensation.fallback_used)
         self.assertFalse(compensation.idempotent)
         self.assertFalse(compensation.branch_blocked)
         self.assertFalse(compensation.branch_suspended)
@@ -707,6 +798,11 @@ class CompensationControllerTest(unittest.TestCase):
         self.assertEqual(events[1]["compensation_plan_hash"], make_plan().plan_hash)
         self.assertEqual(events[1]["tier"], "2")
         self.assertTrue(events[1]["details"]["verified"])
+        self.assertEqual(
+            events[1]["details"]["execution_mode"], EXECUTION_MODE_IN_PROCESS
+        )
+        self.assertTrue(events[1]["details"]["explicit_opt_in"])
+        self.assertFalse(events[1]["details"]["fallback_used"])
         self.assertEqual(events[1]["prev_hash"], events[0]["hash"])
         self.assertEqual(
             compensation.journal_before_event_id, events[0]["event_id"]
@@ -727,7 +823,7 @@ class CompensationControllerTest(unittest.TestCase):
         controller = CompensationController(adapter, journal=journal)
         called = []
         execution = controller.execute(
-            make_plan(),
+            make_plan(timeout_seconds=10.0),
             "example.com",
             lambda: called.append(True),
             profile=make_profile(),
@@ -1494,6 +1590,9 @@ class CompensationControllerTest(unittest.TestCase):
                 "reason": "",
                 "plan_hash": "",
                 "occurred_at": "",
+                "execution_mode": "",
+                "explicit_opt_in": False,
+                "fallback_used": False,
             },
         )
 
@@ -1533,6 +1632,313 @@ class CompensationControllerTest(unittest.TestCase):
         verified = adapter.verify(plan, "example.com", plan.expected_state_hash)
         self.assertTrue(verified["verified"])
         self.assertEqual(verified["state_hash"], plan.expected_state_hash)
+
+
+class CompensationRunnerWiringTest(unittest.TestCase):
+    def test_runner_configuration_is_explicit_and_fail_closed(self):
+        with self.assertRaises(CompensationPlanInvalid):
+            CompensationController(adapter_name="   ")
+        with self.assertRaises(CompensationPlanInvalid):
+            CompensationController(FakeAdapter(), runner=StubRunner())
+        with self.assertRaises(CompensationError) as caught:
+            CompensationController(adapter_allowlist={"bad": "not valid"})
+        self.assertEqual(caught.exception.reason_code, "invalid_config")
+        with self.assertRaises(CompensationError) as caught:
+            CompensationController(runner_mode=EXECUTION_MODE_IN_PROCESS)
+        self.assertEqual(caught.exception.reason_code, "in_process_not_opted_in")
+
+        explicit = CompensationController(
+            adapter_name="noop",
+            runner_mode=EXECUTION_MODE_IN_PROCESS,
+            allow_in_process=True,
+        )
+        execution = explicit.execute(
+            make_plan(compensation_id="runner-explicit-in-process"),
+            "example.com",
+            lambda: None,
+            profile=make_profile(),
+            simulation=True,
+        )
+        self.assertTrue(execution.ok)
+        compensation = execution.compensation
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_IN_PROCESS)
+        self.assertTrue(compensation.explicit_opt_in)
+        self.assertFalse(compensation.fallback_used)
+
+    def test_default_simulation_uses_subprocess_noop_and_traces_without_payload(self):
+        journal = RecordingJournal()
+        adapter = FakeAdapter(capture_result=RuntimeError("must not be used"))
+        controller = CompensationController(adapter, journal=journal)
+        self.assertIsInstance(controller.runner, SubprocessSpawnRunner)
+        called = []
+        execution = controller.execute(
+            make_plan(
+                compensation_id="runner-sim-subprocess",
+                notes="private-note-value",
+                timeout_seconds=10.0,
+            ),
+            "https://example.com/x",
+            lambda: called.append(True),
+            profile=make_profile(),
+            simulation=True,
+        )
+        self.assertTrue(execution.ok)
+        self.assertEqual(called, [])
+        self.assertIsNone(execution.action_result)
+        compensation = execution.compensation
+        self.assertEqual(compensation.status, SIMULATED)
+        self.assertEqual(compensation.reason_code, "simulation_noop")
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(compensation.explicit_opt_in)
+        self.assertFalse(compensation.fallback_used)
+        self.assertEqual(adapter.calls, [])
+        self.assertEqual(len(journal.events), 2)
+        details = journal.events[-1]["details"]
+        self.assertEqual(details["execution_mode"], EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(details["explicit_opt_in"])
+        self.assertFalse(details["fallback_used"])
+        self.assertNotIn("private-note-value", repr(details))
+        self.assertNotIn("snapshot://1", repr(details))
+        payload = compensation.to_dict()
+        self.assertEqual(payload["execution_mode"], EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(payload["explicit_opt_in"])
+        self.assertFalse(payload["fallback_used"])
+
+    def test_simulation_selects_noop_even_when_real_adapter_is_configured(self):
+        runner = StubRunner()
+        controller = CompensationController(runner=runner, adapter_name="runtime")
+        called = []
+        execution = controller.execute(
+            make_plan(compensation_id="runner-sim-select-noop"),
+            "example.com",
+            lambda: called.append(True),
+            profile=make_profile(),
+            simulation=True,
+        )
+        self.assertTrue(execution.ok)
+        self.assertEqual(called, [])
+        self.assertEqual(
+            runner.calls,
+            [("capture", "noop"), ("restore", "noop"), ("verify", "noop")],
+        )
+        compensation = execution.compensation
+        self.assertEqual(compensation.status, SIMULATED)
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(compensation.explicit_opt_in)
+        self.assertFalse(compensation.fallback_used)
+
+    def test_configured_allowlist_runs_real_adapter_and_rejects_unlisted(self):
+        tests_dir = Path(__file__).resolve().parent
+        journal = RecordingJournal()
+        controller = CompensationController(
+            adapter_name="runtime",
+            adapter_allowlist={
+                "runtime": "compensation_runner_fakes:RoundTripAdapter"
+            },
+            adapter_import_paths=[tests_dir],
+            journal=journal,
+        )
+        called = []
+        execution = controller.execute(
+            make_plan(
+                compensation_id="runner-real-allowlisted",
+                timeout_seconds=10.0,
+            ),
+            "example.com",
+            lambda: called.append(True),
+            profile=make_profile(),
+        )
+        self.assertTrue(execution.ok)
+        self.assertEqual(called, [True])
+        compensation = execution.compensation
+        self.assertEqual(compensation.status, COMPENSATED)
+        self.assertTrue(compensation.verified)
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(compensation.explicit_opt_in)
+        self.assertFalse(compensation.fallback_used)
+        self.assertEqual(
+            journal.events[-1]["details"]["execution_mode"],
+            EXECUTION_MODE_SUBPROCESS,
+        )
+
+        breaker = FakeBreaker()
+        blocked = []
+        unlisted = CompensationController(
+            adapter_name="not-listed",
+            adapter_allowlist={
+                "runtime": "compensation_runner_fakes:RoundTripAdapter"
+            },
+            adapter_import_paths=[tests_dir],
+            circuit_breaker=breaker,
+        )
+        rejected = unlisted.execute(
+            make_plan(compensation_id="runner-unlisted"),
+            "example.com",
+            lambda: blocked.append(True),
+            profile=make_profile(),
+        )
+        self.assertFalse(rejected.ok)
+        self.assertEqual(blocked, [])
+        self.assertEqual(rejected.compensation.status, COMPENSATION_FAILED)
+        self.assertEqual(rejected.compensation.reason_code, "adapter_not_allowed")
+        self.assertTrue(rejected.compensation.branch_blocked)
+        self.assertTrue(rejected.compensation.branch_suspended)
+        self.assertEqual(
+            rejected.compensation.execution_mode, EXECUTION_MODE_SUBPROCESS
+        )
+        self.assertFalse(rejected.compensation.fallback_used)
+        self.assertEqual(breaker.state, "suspended")
+
+    def test_unavailable_runner_blocks_branch_and_simulation_does_not_fallback(self):
+        capabilities = RunnerCapabilities(
+            mode=EXECUTION_MODE_SUBPROCESS,
+            available=False,
+            spawn_supported=False,
+            bounded_json_protocol=True,
+            platform=sys.platform,
+            termux_detected=False,
+            python_version="3.14.0",
+            reason="spawn_disabled",
+        )
+        runner = SubprocessSpawnRunner(capabilities=capabilities)
+        breaker = FakeBreaker()
+        called = []
+        controller = CompensationController(
+            adapter_name="noop", runner=runner, circuit_breaker=breaker
+        )
+        execution = controller.execute(
+            make_plan(compensation_id="runner-unavailable"),
+            "example.com",
+            lambda: called.append(True),
+            profile=make_profile(),
+        )
+        self.assertFalse(execution.ok)
+        self.assertEqual(called, [])
+        self.assertEqual(execution.compensation.status, COMPENSATION_FAILED)
+        self.assertEqual(
+            execution.compensation.reason_code, "runner_unavailable"
+        )
+        self.assertTrue(execution.compensation.branch_blocked)
+        self.assertTrue(execution.compensation.branch_suspended)
+        self.assertEqual(
+            execution.compensation.execution_mode, EXECUTION_MODE_SUBPROCESS
+        )
+        self.assertFalse(execution.compensation.explicit_opt_in)
+        self.assertFalse(execution.compensation.fallback_used)
+        self.assertEqual(breaker.state, "suspended")
+
+        sim_controller = CompensationController(runner=runner)
+        fallback_adapter = FakeAdapter()
+        sim_controller.set_adapter(fallback_adapter)
+        sim_called = []
+        sim_execution = sim_controller.execute(
+            make_plan(compensation_id="runner-unavailable-sim"),
+            "example.com",
+            lambda: sim_called.append(True),
+            profile=make_profile(),
+            simulation=True,
+        )
+        self.assertFalse(sim_execution.ok)
+        self.assertEqual(sim_called, [])
+        self.assertEqual(fallback_adapter.calls, [])
+        self.assertEqual(
+            sim_execution.compensation.status, COMPENSATION_FAILED
+        )
+        self.assertEqual(
+            sim_execution.compensation.reason_code, "runner_unavailable"
+        )
+        self.assertFalse(sim_execution.compensation.branch_blocked)
+        self.assertEqual(
+            sim_execution.compensation.execution_mode, EXECUTION_MODE_SUBPROCESS
+        )
+        self.assertFalse(sim_execution.compensation.fallback_used)
+
+    def test_runner_errors_map_to_compensation_failures(self):
+        cases = (
+            (
+                "timeout",
+                lambda: CompensationRunnerTimeout("slow"),
+                "timeout",
+            ),
+            (
+                "cancelled",
+                lambda: CompensationRunnerCancelled("stop"),
+                "cancelled",
+            ),
+            (
+                "unavailable",
+                lambda: CompensationRunnerUnavailable("no spawn"),
+                "runner_unavailable",
+            ),
+            (
+                "protocol",
+                lambda: CompensationRunnerProtocolError(
+                    "bad response", reason_code="invalid_response"
+                ),
+                "invalid_response",
+            ),
+            (
+                "worker",
+                lambda: RunnerFailure(
+                    "worker crashed", reason_code="worker_crashed"
+                ),
+                "worker_crashed",
+            ),
+        )
+        for name, factory, expected in cases:
+            with self.subTest(name=name):
+                runner = StubRunner()
+                runner.errors["capture"] = factory()
+                controller = CompensationController(
+                    adapter_name="fake", runner=runner
+                )
+                called = []
+                execution = controller.execute(
+                    make_plan(compensation_id=f"runner-error-{name}"),
+                    "example.com",
+                    lambda: called.append(True),
+                    profile=make_profile(),
+                )
+                self.assertFalse(execution.ok)
+                self.assertEqual(called, [])
+                compensation = execution.compensation
+                self.assertEqual(compensation.status, COMPENSATION_FAILED)
+                self.assertEqual(compensation.reason_code, expected)
+                self.assertTrue(compensation.branch_blocked)
+                self.assertEqual(
+                    compensation.execution_mode, EXECUTION_MODE_SUBPROCESS
+                )
+                self.assertFalse(compensation.explicit_opt_in)
+                self.assertFalse(compensation.fallback_used)
+                self.assertEqual(runner.calls, [("capture", "fake")])
+
+    def test_pre_cancel_event_fails_closed_without_spawning(self):
+        breaker = FakeBreaker()
+        controller = CompensationController(
+            adapter_name="noop", circuit_breaker=breaker
+        )
+        cancel_event = threading.Event()
+        cancel_event.set()
+        called = []
+        execution = controller.execute(
+            make_plan(
+                compensation_id="runner-pre-cancel", timeout_seconds=5.0
+            ),
+            "example.com",
+            lambda: called.append(True),
+            profile=make_profile(),
+            cancel_event=cancel_event,
+        )
+        self.assertFalse(execution.ok)
+        self.assertEqual(called, [])
+        compensation = execution.compensation
+        self.assertEqual(compensation.status, COMPENSATION_FAILED)
+        self.assertEqual(compensation.reason_code, "cancelled")
+        self.assertTrue(compensation.branch_blocked)
+        self.assertTrue(compensation.branch_suspended)
+        self.assertEqual(compensation.execution_mode, EXECUTION_MODE_SUBPROCESS)
+        self.assertFalse(compensation.fallback_used)
+        self.assertEqual(breaker.state, "suspended")
 
 
 if __name__ == "__main__":

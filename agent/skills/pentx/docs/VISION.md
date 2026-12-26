@@ -102,7 +102,7 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-25, Phase 0, Sprints 0–5, and C1–C4 are complete: S0, S3, and S5
+2026-12-26, Phase 0, Sprints 0–5, C1–C4, D4, and D6 are complete: S0, S3, and S5
 (including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`,
 `pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in S3, and S4a/S4b
 were delivered on the programme branch. C4 (`pentx command`) is merged into
@@ -111,8 +111,11 @@ service and durable branch leases without dynamic loading or extra authority.
 D4 (benchmark stability and graph snapshot performance) is merged into `main`
 via PR #64 (`1819bca`): 20 measured samples / 2 warm-ups by default, CI JSON
 assertions, and validation-preserving snapshot fast paths. D6 (documentation
-drift guardrail) adds automated link/ADR/claim checks and the PR-template
-checklist. D1–D5 and E1–E4 remain proposals only. See
+drift guardrail) is merged via PR #65 (`c8c7869`) and adds automated
+link/ADR/claim checks and the PR-template checklist. D1 (compensation runner
+and controller wiring, ADR-0014) is in progress: D1a is merged via PR #66
+(`517f34b`) and D1b is implemented on `feat/d1b-compensation-runner-wiring`.
+D2–D5 and E1–E4 remain proposals only. See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

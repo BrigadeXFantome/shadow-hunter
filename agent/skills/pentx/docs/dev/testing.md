@@ -66,14 +66,27 @@ conflicts without touching files, and lazy controller construction after lease
 validation. C4 adds no dynamic loading or extra authority. D4 (benchmark
 stability and graph snapshot performance) is merged via PR #64 (`1819bca`),
 with 20 measured samples / 2 warm-ups by default, CI JSON assertions, and
-validation-preserving snapshot fast paths. D6 adds
-`scripts/tests/test_docs_consistency.py` to verify relative links, ADR index
-and summaries, canonical documents, runtime/benchmark constants, and the PR
-template checklist.
+validation-preserving snapshot fast paths. D6 is merged via PR #65
+(`c8c7869`) and adds `scripts/tests/test_docs_consistency.py` to verify
+relative links, ADR index and summaries, canonical documents,
+runtime/benchmark constants, and the PR template checklist. D1a (runner,
+merged via PR #66, `517f34b`) is covered by
+`scripts/tests/test_compensation_runner.py` (protocol bounds, allowlist,
+secret scanning, timeout/cancel/terminate/reap, typed failures, explicit
+in-process opt-in) and `test_compensation_runner_termux_smoke.py` (spawn smoke).
+D1b (controller wiring, ADR-0014, on `feat/d1b-compensation-runner-wiring`) is
+covered in `test_compensation.py` by the seven `CompensationRunnerWiringTest`
+cases: fail-closed configuration, subprocess `noop` simulation and payload-free
+traces, simulation selecting `noop` over a real adapter, allowlisted real
+adapter execution plus unlisted rejection, unavailable runner without fallback,
+runner error mapping, and pre-cancellation without spawning. Existing
+compensation tests continue to cover explicit adapter objects, failure
+blocking/suspension, journaling, idempotence, and timeouts. D1b validation
+passed 1236 tests on the full suite.
 
 ## Deferred proposal tests (not current S5 tests)
 
-D1–D5 and E1–E4 are proposals to validate, not committed work. Before any
+D2–D5 and E1–E4 remain proposals to validate, not committed work. Before any
 implementation, each accepted proposal must add fail-closed tests:
 
 - `scope.propose`: evidence/justification required; auto-inclusion only for

@@ -69,31 +69,36 @@
 
 ## Storage retention configuration and audit
 
-- `pentx storage status` is read-only and must show every active threshold and
-  policy flag with its source (`default`, `config`, `env`, or `cli`). An invalid
-  configuration fails closed with a typed error; fix the offending layer or
-  unset it. Do not add fallback defaults or edit retention logic to bypass
-  validation.
+- D2b-1 (PR #70, review) implements runtime `StorageRetentionConfig` resolution
+  and the hash-chained `mission/retention.jsonl` ledger. D2b-2 will add the
+  `pentx storage status|compact|prune` CLI; until it ships, no `pentx storage`
+  command is available.
+- `pentx storage status` (D2b-2) will be read-only and must show every active
+  threshold and policy flag with its source (`default`, `config`, `env`, or
+  `cli`). An invalid configuration already fails closed at runtime with a typed
+  error; fix the offending layer or unset it. Do not add fallback defaults or
+  edit retention logic to bypass validation.
 - Thresholds come only from `StorageRetentionConfig` defaults or explicit
   operator overrides (ADR-0015). Defaults are 8 MiB / 4 archives for ops logs,
   64 MiB for graph compaction (or explicit), and no automatic purge for audit
   chains, graph archives, or evidence.
-- Retention mutations are recorded in the hash-chained
-  `mission/retention.jsonl`. Never delete or edit that ledger to hide a
-  failure. If the audit ledger cannot be written, rotation, compaction,
-  migration, and prune must not proceed.
+- Retention mutations (D2b-1 migration/compaction; D2b-2 rotation/prune) are
+  recorded in the hash-chained `mission/retention.jsonl`. Never delete or edit
+  that ledger to hide a failure. If the audit ledger cannot be written,
+  compaction, migration, and future rotation/prune must not proceed.
 
-## Operational log rotation
+## Operational log rotation (D2b-2, not yet available)
 
-- Inspect `mission/trace.jsonl`, `output/gate-audit.jsonl`, their sealed
-  archives, and `mission/retention.jsonl` entries together. Readers must
-  aggregate retained archives and the active segment in order.
+- Once D2b-2 is delivered, inspect `mission/trace.jsonl`,
+  `output/gate-audit.jsonl`, their sealed archives, and
+  `mission/retention.jsonl` entries together. Readers must aggregate retained
+  archives and the active segment in order.
 - If rotation or archive checksums mismatch, stop mutation and preserve all
   segments. Do not split a JSONL record or remove an archive outside the
   configured ops cap.
-- Automatic archive removal applies only to ops logs under
+- Automatic archive removal will apply only to ops logs under
   `ops_log_keep_archives`; it never applies to audit chains, graph archives, or
-  evidence.
+  evidence. D2b-1 does not rotate ops logs.
 
 ## Graph snapshot
 
@@ -116,10 +121,11 @@
 - Verify content hashes.
 - A missing/tampered artifact invalidates the associated finding; downgrade to
   `Suspected` or remove the confirmation.
-- Keep raw artifacts restricted. Default retention is keep all; only explicit
-  `pentx storage prune --confirm`, with SHA-256 verification, referenced-finding
-  downgrade, and retention audit intent/result, may remove artifacts. Never
-  manually delete evidence or rewrite finding references to hide a proof loss.
+- Keep raw artifacts restricted. Default retention is keep all; D2b-2 plans
+  explicit `pentx storage prune --confirm` (not yet available) with SHA-256
+  verification, referenced-finding downgrade, and retention audit
+  intent/result. Never manually delete evidence or rewrite finding references
+  to hide a proof loss.
 
 ## After recovery
 

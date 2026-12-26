@@ -84,44 +84,51 @@ compensation tests continue to cover explicit adapter objects, failure
 blocking/suspension, journaling, idempotence, and timeouts. D1b validation
 passed 1236 tests on the full suite.
 
-## Deferred proposal and D2a implementation tests (not current runtime tests)
+## D2 implementation tests and deferred proposals
 
-D2a (ADR-0015) is accepted documentation only; D2b-1 and D2b-2 implementation
-tests are not written yet. D3–D5 and E1–E4 remain proposals to validate. Before
-any implementation, each accepted proposal must add fail-closed tests. D2b MUST
-first cover:
+D2a (ADR-0015, docs-only) is merged via PR #69 (`7746dad`). D2b-1 is implemented
+in open PR #70 (`d14a901` + `954eb4c`, review): `test_storage_retention.py`,
+`test_graph_loader.py`, `test_graph_events.py`, and `test_graph_compaction.py`
+cover centralized config/precedence/sources, ledger integrity and lock safety,
+snapshot v2/migration/backup, and graph compaction/checkpoint crash safety.
+Full local validation: 1263 tests OK, 87.8% coverage, `ruff`/`mypy`/`bandit
+-lll`/`compileall`/`git diff --check` OK, benchmarks pass, CI PR #70 7/7 green.
+D2b-2 tests remain to be written for ops rotation, evidence prune, and CLI.
+D3–D5 and E1–E4 remain proposals to validate. Before any implementation, each
+accepted proposal must add fail-closed tests. Required D2 coverage:
 
-- **StorageRetentionConfig:** exact centralized defaults (`8 MiB` segment,
-  `4` archives, `64 MiB` graph threshold, auto-purge flags `false`); strict
-  precedence CLI > env > config > default with per-field source labels; every
-  supplied layer validated independently; rejection of unknown/duplicate keys,
-  wrong types, booleans-as-integers, floats/non-finite values, negatives,
-  zero segment size, out-of-range values, malformed/empty env values, missing
-  explicit config paths, and `true` auto-purge flags; failed resolution performs
-  no mutation. `pentx storage status` is read-only, reports values/sources, and
-  fails non-zero on invalid config.
-- **No hard-coded thresholds:** ops rotation and graph compaction tests use
-  tiny configured values to prove behavior follows configuration; retention
-  literals are confined to the centralized defaults/validation module.
-- **Ops rotation and readers:** record-boundary rotation, checksummed archives,
-  archive cap removes only oldest ops archive with retention audit, aggregate
-  counts/latest decisions preserved across segments, failed audit write blocks
-  removal.
-- **Snapshot and migration:** v2 schema version independent from graph schema;
-  v1 read does not auto-migrate; explicit migration with `.v1.bak` backup and
-  atomic `0600` output; corruption/mismatch leaves source untouched; corrupt v2
-  falls back only when replay integrity is provable.
-- **Graph compaction/checkpoints:** threshold and explicit modes, `0` disables
-  auto only, snapshot+checkpoint/tail equals full replay, no archive deletion by
-  compaction, crash injection at ordering boundaries, single-writer rejection,
-  missing/mismatched archive/checkpoint fail closed.
-- **Evidence/prune and audit:** deterministic inventory, SHA-256 verification,
-  orphan deletion audited intent/result, referenced evidence included only with
-  explicit request and downgraded to `Suspected`, failed audit write prevents
-  deletion, evidence auto-purge impossible.
-- **CLI:** `pentx storage status|compact|prune` read-only status, source labels,
-  non-zero invalid-config exit, `--confirm` required for mutation, deterministic
-  JSON, no secrets, and no mutation on failure.
+- **[D2b-1 done, D2b-2 CLI pending] StorageRetentionConfig:** exact centralized
+  defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge
+  flags `false`); strict precedence CLI > env > config > default with per-field
+  source labels; every supplied layer validated independently; rejection of
+  unknown/duplicate keys, wrong types, booleans-as-integers, floats/non-finite
+  values, negatives, zero segment size, out-of-range values, malformed/empty
+  env values, missing explicit config paths, and `true` auto-purge flags;
+  failed resolution performs no mutation. `[D2b-2]` `pentx storage status` is
+  read-only, reports values/sources, and fails non-zero on invalid config.
+- **[D2b-1 done for graph] No hard-coded thresholds:** ops rotation and graph
+  compaction tests use tiny configured values to prove behavior follows
+  configuration; retention literals are confined to the centralized
+  defaults/validation module.
+- **[D2b-2] Ops rotation and readers:** record-boundary rotation, checksummed
+  archives, archive cap removes only oldest ops archive with retention audit,
+  aggregate counts/latest decisions preserved across segments, failed audit
+  write blocks removal.
+- **[D2b-1 done] Snapshot and migration:** v2 schema version independent from
+  graph schema; v1 read does not auto-migrate; explicit migration with
+  `.v1.bak` backup and atomic `0600` output; corruption/mismatch leaves source
+  untouched; corrupt v2 falls back only when replay integrity is provable.
+- **[D2b-1 done] Graph compaction/checkpoints:** threshold and explicit modes,
+  `0` disables auto only, snapshot+checkpoint/tail equals full replay, no
+  archive deletion by compaction, crash injection at ordering boundaries,
+  single-writer rejection, missing/mismatched archive/checkpoint fail closed.
+- **[D2b-2] Evidence/prune and audit:** deterministic inventory, SHA-256
+  verification, orphan deletion audited intent/result, referenced evidence
+  included only with explicit request and downgraded to `Suspected`, failed
+  audit write prevents deletion, evidence auto-purge impossible.
+- **[D2b-2] CLI:** `pentx storage status|compact|prune` read-only status, source
+  labels, non-zero invalid-config exit, `--confirm` required for mutation,
+  deterministic JSON, no secrets, and no mutation on failure.
 
 **Existing deferred proposals (D3–D5, E1–E4):**
 
@@ -138,7 +145,7 @@ first cover:
 - `tool.propose`: prototype cannot exit sandbox or be loaded directly; static
   analysis/validation and operator approval are mandatory before promotion into
   `ModuleRegistry`; failed/rejected promotion stays unrunnable.
-- Persistent planner / bounded orchestration (after D1 and D2b): deterministic
+- Persistent planner / bounded orchestration (after D1 and D2b-2): deterministic
   replay across restarts, bounded fan-out/depth/timeouts, duplicate-work and
   stale-lease rejection, audit correlation.
 

@@ -1986,6 +1986,14 @@ class GraphIngestor:
         self.ensure_loaded()
         return self.loader.write_snapshot()
 
+    def compact(self, *, reason: str = "explicit") -> Dict[str, Any]:
+        self.ensure_loaded()
+        return self.loader.compact(reason=reason)
+
+    def maybe_compact(self, *, reason: str = "threshold") -> Dict[str, Any]:
+        self.ensure_loaded()
+        return self.loader.maybe_compact(reason=reason)
+
     def ingest_findings(
         self,
         findings: Iterable[Any],

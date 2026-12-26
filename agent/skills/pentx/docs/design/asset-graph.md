@@ -76,9 +76,11 @@ Invalidation removes cached costs and gate allows; it does not delete history.
   checkpoint/tail equals full replay. Compaction never deletes archives.
 - Automatic compaction uses `graph_compact_threshold_bytes` from
   `StorageRetentionConfig` (default 64 MiB; `0` disables automatic triggering
-  only) or explicit `pentx storage compact --confirm`. No threshold literal is
-  embedded in graph logic.
-- Any archive purge is explicit, confirmed, verified, and recorded in
+  only) or the explicit `compact_graph`/`GraphCompactor` facade (D2b-1). The
+  `pentx storage compact --confirm` CLI remains D2b-2 and is not yet available.
+  No threshold literal is embedded in graph logic.
+- Compaction never deletes archives. Any future archive/evidence purge belongs
+  to D2b-2 and must be explicit, confirmed, verified, and recorded in
   `mission/retention.jsonl`; missing retained archives/checkpoints fail closed.
   Ordering is crash-safe: snapshot → archive → checkpoint → active tail.
 
@@ -102,4 +104,4 @@ Invalidation removes cached costs and gate allows; it does not delete history.
 - Snapshot v1 read without auto-migration, explicit v1→v2 migration with backup,
   threshold/explicit compaction preserving archives, checkpoint/tail replay
   equality, crash injection, and missing/corrupt checkpoint fail-closed behavior
-  (ADR-0015; D2b).
+  (ADR-0015; D2b-1).

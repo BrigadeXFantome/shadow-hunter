@@ -237,8 +237,8 @@ single-agent, single-branch, with a closed static module catalog.
   timeouts, and budgets; every action carries explicit mission, branch, actor,
   and request identifiers. Open-ended swarms and ambient identity are excluded.
 - This work is to be studied only after D1 (process isolation/compensation) and
-  D2b (retention/SQLite compaction); it is a proposal for D5/E1/E4, not current
-  S5 behavior.
+  D2b-2 (ops rotation, evidence pruning, storage CLI); it is a proposal for
+  D5/E1/E4, not current S5 behavior.
 
 ## Gate pipeline
 

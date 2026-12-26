@@ -13,10 +13,12 @@ C1–C3 est promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ;
 le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans
 `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 (garde-fou
 documentaire) via PR #65 (`c8c7869`), D1a (runner de compensation borné,
-ADR-0014) via PR #66 (`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est
-terminé ; D2a (ADR-0015) est accepté en docs uniquement (D2b-1/D2b-2 à
-implémenter) ; D3–D5/E1–E4 sont des propositions à valider. Dépend de S3, S4a et
-S4b.
+ADR-0014) via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via
+PR #68 (`006f83b`) et D2a (ADR-0015, docs-only) via PR #69 (`7746dad`) ; D1 et
+D2a sont terminés ; D2b-1 est en review via PR #70 (`d14a901` + `954eb4c`,
+config, snapshot v2/migration, compaction graphe) et D2b-2 reste à implémenter
+(rotation ops, preuves, CLI `pentx storage`) ; D3–D5/E1–E4 sont des
+propositions à valider. Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -196,11 +198,11 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   tag S5 ne comporte pas `pentx command`.
 - S5 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4
   (`pentx command`) fusionné séparément via PR #63 (`44c34cb`), D4 via PR #64
-  (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`) et D1b
-  via PR #67 (`9f55d68`) et clôture via PR #68 (`006f83b`) ; D1 est terminé ;
-  D2a (ADR-0015) est accepté en docs uniquement (D2b-1/D2b-2 à implémenter) ;
-  propositions D3–D5 et E1–E4
-  non implémentées.
+  (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b
+  via PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`) et D2a (ADR-0015,
+  docs-only) via PR #69 (`7746dad`) ; D1 et D2a sont terminés ; D2b-1 est en
+  review via PR #70 (`d14a901` + `954eb4c`) et D2b-2 reste à implémenter ;
+  propositions D3–D5 et E1–E4 non implémentées.
 
 ## Démo
 

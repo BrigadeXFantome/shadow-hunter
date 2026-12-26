@@ -25,8 +25,10 @@ PR #63 (`44c34cb`), D4 (stabilité benchmark/snapshots) via PR #64 (`1819bca`)
 et D6 (garde-fou documentaire) via PR #65 (`c8c7869`). D1 (isolation processus
 et compensations, ADR-0014) est `done` : D1a fusionné via PR #66 (`517f34b`)
 et D1b via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`). D2a
-(rétention/compaction, ADR-0015) est `done` en documentation seule, D2b reste à
-implémenter ; D3–D5 et E1–E4 restent des propositions.
+(rétention/compaction, ADR-0015) est `done` (docs-only, fusionné via PR #69
+`7746dad`) ; D2b-1 est `review` sur `feat/d2b-1-graph-snapshot-v2` (PR #70
+ouverte, `d14a901` + `954eb4c`, CI 7/7 verte), D2b-2 reste `todo` ; D3–D5 et
+E1–E4 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -230,33 +232,34 @@ PR), la ligne D6 du template de PR, et l'alignement des statuts.
 | D1a | Runner borné `compensation_runner.py` | done | PR #66 (`517f34b`) : protocole JSON `pentx-compensation-runner/1`, worker subprocess par opération, allowlist (`noop` par défaut), limites, scan de secrets, timeout/annulation/reap, `in-process-explicit` sur opt-in, tests runner et smoke Termux |
 | D1b | Câblage `CompensationController` et traces | done | PR #67 (`9f55d68`) : runner subprocess par défaut, simulation `noop` via runner sans fallback, traces `execution_mode`/`explicit_opt_in`/`fallback_used`, mapping d'erreurs et tests d'intégration ; validation locale OK (47 tests ciblés, suite complète 1236 tests), CI PR 7/7 verte |
 
-## D2 — rétention, compaction, schéma SQLite et preuves (D2a `done` docs-only, ADR-0015)
+## D2 — rétention, compaction, schéma SQLite et preuves (D2a `done`, D2b-1 `review`, D2b-2 `todo`)
 
-**Statut : D2a accepté en documentation seule sur `feat/d2-retention-compaction`
-(aucun code runtime) ; D2b-1 et D2b-2 à implémenter ; D2c différé.**
+**Statut : D2a `done` (docs-only, PR #69 `7746dad`, ADR-0015) ; D2b-1 `review`
+(PR #70 ouverte, `d14a901` + `954eb4c`, CI 7/7 verte) ; D2b-2 `todo` ; D2c
+différé.**
 
 | ID | Tâche | Statut | Notes |
 |---|---|---|---|
-| D2a | Cadrage, ADR-0015, contrat de configuration et politique de rétention | done (docs-only) | ADR-0015 + résumé FR : `StorageRetentionConfig` centralisé et fail-closed, seuils logiques 8 MiB / 4 archives ops et 64 MiB (ou explicite) pour la compaction graphe sans suppression d'archives, aucune purge automatique audit/graphe/preuves, statut avec seuils actifs et sources, snapshot v2/migration explicite, ledger d'audit ; `test_docs_consistency` (7 tests) et `git diff --check` OK ; diff à valider avant commit |
-| D2b-1 | `storage_retention.py`, snapshot v2/migration, compaction graphe | todo | Module de config unique et validé, chargement/replay v2 avec fallback sûr, compaction par seuil ou explicite, checkpoints/archives immuables, tests de crash/fail-closed |
-| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | todo | Rotation `8 MiB`/`4` archives, lecteurs agrégés, purge de preuves explicite `--confirm` avec downgrade/audit, `pentx storage status|compact|prune`, tests de conformité |
+| D2a | Cadrage, ADR-0015, contrat de configuration et politique de rétention | done (docs-only) | ADR-0015 + résumé FR : `StorageRetentionConfig` centralisé et fail-closed, seuils logiques 8 MiB / 4 archives ops et 64 MiB (ou explicite) pour la compaction graphe sans suppression d'archives, aucune purge automatique audit/graphe/preuves, statut avec seuils actifs et sources, snapshot v2/migration explicite, ledger d'audit ; fusionné dans `main` via PR [#69](https://github.com/BrigadeXFantome/shadow-hunter/pull/69) (`7746dad`) |
+| D2b-1 | `storage_retention.py`, snapshot v2/migration, compaction graphe | review | Implémenté sur `feat/d2b-1-graph-snapshot-v2` (PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70), `d14a901` + `954eb4c`) : `StorageRetentionConfig` validé avec précédence et sources, ledger hash-chaîné `mission/retention.jsonl`, snapshot SQLite v2 avec lecture v1 sans auto-migration et migration explicite avec backup `.v1.bak`, compaction graphe par seuil ou explicite avec archives immuables, checkpoints et reprise fail-closed ; validation locale : 1263 tests OK, couverture 87,8 %, `ruff`/`mypy`/`bandit -lll`/`compileall`/`git diff --check` OK, benchmarks graphe et planner pass, CI PR 7/7 verte ; en attente de fusion |
+| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | todo | Rotation `8 MiB`/`4` archives, lecteurs agrégés, purge de preuves explicite `--confirm` avec downgrade/audit, `pentx storage status|compact|prune`, tests de conformité ; s'appuie sur `StorageRetentionConfig` de D2b-1 |
 | D2c | Généralisation aux autres chaînes d'audit | différé | Hors D2b ; suivra le même ledger/config sans seuils codés en dur |
 
 ## Propositions post-D4 (à valider — sans engagement)
 
 Ces éléments sont des **propositions à valider** et non des tâches planifiées :
 aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
-ne modifient pas le périmètre de S5. D2a (ADR-0015) est suivi séparément
-ci-dessus et D2b est le prochain lot d'implémentation validé.
+ne modifient pas le périmètre de S5. D2a (ADR-0015) est fusionné, D2b-1 est en
+revue (PR #70) et D2b-2 est le prochain lot d'implémentation validé.
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|
 | D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; élargissement encadré du périmètre de tests et soak. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |
-| E1 | Planificateur événementiel persistant | À étudier après D1 et D2b. |
+| E1 | Planificateur événementiel persistant | À étudier après D1 et D2b-2. |
 | E2 | Scope évolutif versionné + proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central avec filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
 | E3 | Exécution shell/Kali sandboxée + outils/skills/MCP dynamiques en deux temps | Contrat dédié en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
-| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2b ; fan-out, leases et traçabilité bornés. |
+| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2b-2 ; fan-out, leases et traçabilité bornés. |
 
 D5 — adaptations architecturales inspirées d'artex-phantom (propositions, aucune
 implémentation dans S5) :

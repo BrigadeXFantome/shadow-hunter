@@ -5,7 +5,7 @@
 ## Décision
 
 - Un contrat unique `StorageRetentionConfig` (module `scripts/lib/storage_retention.py`,
-  D2b) centralise les seuils et politiques ; aucun seuil n'est codé en dur dans
+  D2b-1) centralise les seuils et politiques ; aucun seuil n'est codé en dur dans
   la logique métier.
 - Valeurs par défaut : logs ops `8 MiB` par segment et `4` archives conservées ;
   compaction graphe à `64 MiB` ou sur commande explicite, sans suppression des
@@ -14,17 +14,17 @@
 - Champs : `ops_log_segment_bytes` (`8 388 608`), `ops_log_keep_archives` (`4`),
   `graph_compact_threshold_bytes` (`67 108 864`), `auto_purge_audit`,
   `auto_purge_graph_archives`, `auto_purge_evidence` (`false`, seules valeurs
-  acceptées en D2b).
+  acceptées).
 - Priorité de résolution : `CLI > env > config > défaut`. Chaque couche fournie
   est validée indépendamment ; toute valeur invalide, clé inconnue/dupliquée,
   type incorrect, booléen utilisé comme entier, valeur négative/hors borne ou
   flag de purge automatique à `true` échoue fail-closed sans repli silencieux.
-- `pentx storage status` est en lecture seule et affiche les seuils actifs, leur
-  valeur normalisée et leur source (`default`, `config`, `env`, `cli`) en texte
-  et en JSON ; une configuration invalide sort en erreur sans afficher de
-  valeurs par défaut.
+- `pentx storage status` (prévu en D2b-2) est en lecture seule et affiche les
+  seuils actifs, leur valeur normalisée et leur source (`default`, `config`,
+  `env`, `cli`) en texte et en JSON ; une configuration invalide sort en erreur
+  sans afficher de valeurs par défaut.
 - Classification : chaînes d'audit hash-chaînées (jamais éditées, pas de purge
-  automatique en D2b), snapshots dérivés, logs ops bornés par rotation, preuves
+  automatique), snapshots dérivés, logs ops bornés par rotation, preuves
   content-addressed immuables par défaut, propositions éphémères.
 - `mission/retention.jsonl` : nouveau journal d'audit hash-chaîné pour les
   rotations/suppressions ops, compactions/checkpoints, migrations de snapshot
@@ -36,14 +36,34 @@
   avec segments scellés et checkpoints hash-chaînés, ordre crash-safe
   snapshot → archive → checkpoint → tail, archives jamais supprimées par la
   compaction.
-- Preuves : purge uniquement explicite via `pentx storage prune --confirm`,
-  vérification SHA-256, refus par défaut des preuves référencées, downgrade
+- Preuves : purge uniquement explicite via `pentx storage prune --confirm`
+  (D2b-2, non disponible actuellement), vérification SHA-256, refus par défaut
+  des preuves référencées, downgrade
   `Confirmed` → `Suspected` si suppression explicitement demandée, audit
   intent/result.
-- Découpage : **D2a** (cet ADR et la documentation, sans code) est accepté ;
-  **D2b-1** (config, snapshot v2/migration, compaction graphe) et **D2b-2**
-  (rotation ops, preuves, CLI) restent à implémenter. La rotation segmentée
-  générique des autres chaînes d'audit est différée (D2c éventuel).
+- Découpage : **D2a** (cet ADR et la documentation, sans code) est `done` et
+  fusionné via PR #69 (`7746dad`) ; **D2b-1** (config, snapshot v2/migration,
+  compaction graphe) est implémenté et en `review` via PR #70 (`d14a901` +
+  `954eb4c`, CI 7/7 verte) ; **D2b-2** (rotation ops, preuves, CLI `pentx
+  storage`) reste `todo`. La rotation segmentée générique des autres chaînes
+  d'audit est différée (D2c éventuel).
+
+## État d'implémentation
+
+- D2b-1 (`review`, PR #70) : `StorageRetentionConfig` avec précédence
+  `CLI > env > config > défaut`, validation fail-closed, rejet des variables
+  d'environnement inconnues et permissions `0600`/`0700` ; ledger hash-chaîné
+  `mission/retention.jsonl` avec verrou `fcntl` et écriture atomique ; snapshot
+  SQLite v2 avec lecture v1 sans auto-migration, migration explicite et backup
+  `.v1.bak` ; compaction graphe par seuil ou explicite avec archives immuables,
+  checkpoints et reprise fail-closed.
+- Validation D2b-1 : 1263 tests OK, couverture globale 87,8 %, `ruff`/`mypy`/
+  `bandit -lll`/`compileall` et `git diff --check` OK, benchmarks graphe et
+  planner pass, CI PR #70 7/7 verte.
+- D2b-2 (`todo`) : rotation des logs ops, lecteurs agrégés, purge explicite
+  des preuves avec `--confirm` et audit, commandes `pentx storage status`,
+  `compact` et `prune`, tests de conformité. Aucune CLI `pentx storage` n'est
+  disponible tant que D2b-2 n'est pas livré.
 
 ## Pourquoi
 
@@ -54,16 +74,17 @@ précédence et la validation incohérentes.
 
 ## Impact opérateur
 
-- `pentx storage status` rend visibles les seuils actifs et leur provenance ;
-  une configuration invalide bloque l'opération au lieu de retomber sur les
-  défauts.
-- Les logs ops sont bornés par rotation ; la compaction graphe scelle des
-  archives et des checkpoints sans les supprimer.
-- Toute suppression de preuve reste explicite, confirmée et auditée ; les
-  findings confirmés sont dégradés si leur preuve référencée est supprimée.
-- D2a n'introduit aucun changement runtime, CLI ou fichier de configuration ;
-  D2b ajoutera la migration explicite du snapshot v1 et les commandes
-  `pentx storage`.
+- `pentx storage status` (D2b-2) rendra visibles les seuils actifs et leur
+  provenance ; une configuration invalide bloque l'opération au lieu de
+  retomber sur les défauts.
+- Les logs ops seront bornés par rotation en D2b-2 ; la compaction graphe de
+  D2b-1 scelle déjà des archives et des checkpoints sans les supprimer.
+- Toute suppression de preuve (D2b-2) restera explicite, confirmée et auditée ;
+  les findings confirmés seront dégradés si leur preuve référencée est
+  supprimée.
+- D2a n'a introduit aucun changement runtime, CLI ou fichier de configuration ;
+  D2b-1 ajoute la configuration runtime, le ledger d'audit, la migration
+  explicite du snapshot v1 et la compaction graphe, sans CLI `pentx storage`.
 
 ## Points de vigilance
 
@@ -72,6 +93,7 @@ précédence et la validation incohérentes.
 - Ne pas introduire de littéraux `8 MiB`, `4` ou `64 MiB` dans la logique
   métier : seuls les champs résolus de `StorageRetentionConfig` font foi.
 - Vérifier la précédence, les sources affichées et les pannes d'écriture d'audit
-  dans les tests de conformité avant de déclarer D2b terminé.
+  dans les tests de conformité avant de déclarer D2b-2 terminé ; D2b-1 est
+  encore en review (PR #70).
 - Préserver les budgets ADR-0012 et ne jamais migrer un snapshot v1
   silencieusement en lecture.

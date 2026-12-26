@@ -44,10 +44,13 @@ partagés imposent un échec fermé avant tout effet de bord.
 - D4 (PR #64, `1819bca`) et D6 (garde-fou documentaire, PR #65, `c8c7869`)
   sont fusionnés hors de cette décision ; D1 (isolation processus/compensations,
   ADR-0014) est terminé : D1a fusionné via PR #66 (`517f34b`), D1b via
-  PR #67 (`9f55d68`) et clôture via PR #68 (`006f83b`). D2a (ADR-0015) est
-  accepté en docs uniquement (D2b-1/D2b-2 à implémenter). Les propositions
-  D3, D5 et E1–E4 (scope évolutif, proxy obligatoire, sandbox, outils dynamiques, planner
-  persistant/orchestration bornée) restent à valider.
+  PR #67 (`9f55d68`), clôture via PR #68 (`006f83b`) et D2a (ADR-0015,
+  docs-only) via PR #69 (`7746dad`). D2b-1 est en review via PR #70 (`d14a901`
+  + `954eb4c`, config, snapshot v2/migration, compaction graphe) ; D2b-2
+  (rotation ops, preuves, CLI `pentx storage`) reste à implémenter. Les
+  propositions D3, D5 et E1–E4 (scope évolutif, proxy obligatoire, sandbox,
+  outils dynamiques, planner persistant/orchestration bornée) restent à
+  valider.
 
 ## Points de vigilance
 

@@ -229,24 +229,40 @@ All notable changes to the Pentx skill are documented here. The format follows
   the traced `in-process-explicit` compatibility path. Integration tests cover
   configuration, simulation routing, allowlisted real adapter execution,
   runner unavailability, error mapping, and pre-cancellation.
+- D2b-1 storage retention, snapshot v2, and graph compaction (open PR #70,
+  `d14a901` + `954eb4c`, review): `scripts/lib/storage_retention.py` provides
+  the centralized fail-closed `StorageRetentionConfig` with `CLI > env > config
+  > default` precedence, per-field sources, strict byte/boolean parsing,
+  rejection of unknown environment variables/keys and enabled auto-purge flags,
+  and a lock-protected hash-chained `mission/retention.jsonl` audit ledger.
+  `graph_loader.py` writes and reads SQLite snapshot schema v2, keeps v1
+  readable without auto-migration, and migrates explicitly with an atomic
+  `0600` `.v1.bak` backup. `graph_events.py` and `graph_compaction.py` provide
+  threshold or explicit graph compaction with sealed segment archives,
+  hash-chained checkpoints, crash-safe pre-switch recovery, and fail-closed
+  validation; `graph_ingest.py`, `mission.py`, and `pentx.py` pass through the
+  retention options. D2b-2 ops rotation, evidence pruning, and the `pentx
+  storage status|compact|prune` CLI remain pending.
 
 ### Changed
 
-- S5/C4/D4/D6/D1 documentation alignment (documentation-only; no runtime
-  behavior change beyond D1b): status, backlog, acceptance criteria, release
+- S5/C4/D4/D6/D1/D2 documentation alignment (documentation; runtime changes
+  only in D1b and D2b-1): status, backlog, acceptance criteria, release
   gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
-  ADR-0014, testing, risks, READMEs, SKILL, and CHANGELOG now record PR
-  #54–#66, S5 promotion to `main` via PR #62 (`66a2416`, tag
+  ADR-0014, ADR-0015, testing, risks, READMEs, SKILL, and CHANGELOG record PR
+  #54–#70, S5 promotion to `main` via PR #62 (`66a2416`, tag
   `pentx-autonomy-s5`), C4 (`pentx command`) merged via PR #63 (`44c34cb`), D4
   merged via PR #64 (`1819bca`), D6 merged via PR #65 (`c8c7869`), D1a merged
-  via PR #66 (`517f34b`), D1b merged via PR #67 (`9f55d68`), and D1 closeout
-  merged via PR #68 (`006f83b`). The S5 tag does not include `pentx command`.
-  D2a (ADR-0015) is accepted as documentation only (D2b-1/D2b-2 pending);
-  D3–D5 and E1–E4 are recorded only as proposals to validate
-  (no implementation commitment), including the D5 artex-phantom-inspired
-  scope-proposal, mandatory traffic proxy, sandboxed shell/Kali, two-stage
-  dynamic tooling, and persistent event-driven planner/bounded orchestration
-  concepts; no AGPL code is imported.
+  via PR #66 (`517f34b`), D1b merged via PR #67 (`9f55d68`), D1 closeout merged
+  via PR #68 (`006f83b`), D2a (ADR-0015, docs-only) merged via PR #69
+  (`7746dad`), and D2b-1 implemented in open PR #70 (`d14a901` + `954eb4c`,
+  review). The S5 tag does not include `pentx command`. D2b-2 (ops rotation,
+  evidence pruning, `pentx storage` CLI) is pending; D3–D5 and E1–E4 are
+  recorded only as proposals to validate (no implementation commitment),
+  including the D5 artex-phantom-inspired scope-proposal, mandatory traffic
+  proxy, sandboxed shell/Kali, two-stage dynamic tooling, and persistent
+  event-driven planner/bounded orchestration concepts; no AGPL code is
+  imported.
 - S5-5 documentation honesty and release readiness (documentation-only; no
   runtime behavior change): README, SKILL, reporting design, status, and release
   docs now state that `--swarm`/`--obscura` are unavailable and explicitly
@@ -397,14 +413,18 @@ All notable changes to the Pentx skill are documented here. The format follows
   budget and passed on rerun; subsequently addressed by D4, PR #64). Security
   review, controlled gate demo, promotion through `feat/pentx-autonomy` to
   `main`, and tag creation are complete via PR #62.
-- D2a (ADR-0015) is accepted as documentation only (no runtime change):
-  centralized fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops,
-  64 MiB or explicit graph compaction without archive deletion, no automatic
-  audit/graph/evidence purge, active thresholds and sources in `pentx storage
-  status`), SQLite snapshot v2 with explicit migration, and retention audit
-  ledger; D2b-1/D2b-2 remain to be implemented.
+- D2a (ADR-0015) is complete and merged into `main` via PR #69 (`7746dad`,
+  docs-only): centralized fail-closed `StorageRetentionConfig` contract (8 MiB
+  / 4 archives ops, 64 MiB or explicit graph compaction without archive
+  deletion, no automatic audit/graph/evidence purge, planned thresholds and
+  sources in `pentx storage status`), SQLite snapshot v2 with explicit
+  migration, and retention audit ledger. D2b-1 (config runtime, ledger,
+  snapshot v2/migration, graph compaction) is in review via PR #70 (`d14a901` +
+  `954eb4c`, 1263 tests, 87.8% coverage, CI 7/7 green); D2b-2 (ops rotation,
+  evidence pruning, `pentx storage` CLI) remains to be implemented, and no
+  `pentx storage` command is available yet.
 - D3–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
   proposals to validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a
-  PR #66, D1b PR #67, closeout PR #68), and D2a (ADR-0015, docs-only) are
-  tracked separately. No implementation, schedule, or priority is committed
-  for proposals. No AGPL code is imported.
+  PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69), and
+  D2b-1 (PR #70, review) are tracked separately. No implementation, schedule,
+  or priority is committed for proposals. No AGPL code is imported.

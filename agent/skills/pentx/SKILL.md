@@ -30,14 +30,15 @@ metadata:
 > `scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1
 > (bounded compensation runner and controller wiring, ADR-0014) is complete:
 > D1a is merged via PR #66 (`517f34b`), D1b is merged via PR #67
-> (`9f55d68`), and D1 closeout via PR #68 (`006f83b`). D2a (ADR-0015) is
-> accepted as documentation only: one fail-closed `StorageRetentionConfig`
-> (8 MiB / 4 archives ops, 64 MiB or explicit graph compaction without archive
-> deletion, no automatic audit/graph/evidence purge, active thresholds/sources
-> in `pentx storage status`), SQLite snapshot v2 with explicit migration, and
-> retention audit ledger; D2b-1/D2b-2 remain to be implemented. D3–D5 and
-> E1–E4 are proposals only,
-> not committed functionality.
+> (`9f55d68`), D1 closeout via PR #68 (`006f83b`), and D2a (ADR-0015,
+> docs-only) via PR #69 (`7746dad`). D2b-1 (runtime `StorageRetentionConfig`
+> with sources, hash-chained `mission/retention.jsonl` ledger, SQLite snapshot
+> v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with
+> immutable archives) is implemented in open PR #70 (`d14a901` + `954eb4c`,
+> review; 1263 tests, 87.8% coverage, CI 7/7 green). D2b-2 (ops rotation,
+> evidence pruning, `pentx storage status|compact|prune` CLI) remains to be
+> implemented; no `pentx storage` command is available yet. D3–D5 and E1–E4
+> are proposals only, not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified

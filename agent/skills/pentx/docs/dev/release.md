@@ -50,13 +50,18 @@ D1b is merged via PR #67 (`9f55d68`): controller default subprocess runner,
 simulation `noop` through the runner, payload-free execution-mode traces,
 fail-closed error mapping, and integration tests; D1 closeout is merged via PR
 #68 (`006f83b`). D2a (retention/compaction and configuration contract,
-ADR-0015) is accepted as documentation only on `feat/d2-retention-compaction`:
-centralized fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops,
-64 MiB or explicit graph compaction without archive deletion, no automatic
-audit/graph/evidence purge, active thresholds/sources in `pentx storage
+ADR-0015, docs-only) is merged into `main` via PR #69 (`7746dad`): centralized
+fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops, 64 MiB or
+explicit graph compaction without archive deletion, no automatic
+audit/graph/evidence purge, planned thresholds/sources in `pentx storage
 status`), SQLite snapshot v2 with explicit migration, and retention audit
-ledger; D2b-1/D2b-2 remain to be implemented. D3–D5 and E1–E4 remain proposals
-only.
+ledger. D2b-1 is implemented in open PR #70 (`d14a901` + `954eb4c`, review;
+1263 tests, 87.8% coverage, CI 7/7 green): runtime configuration with sources,
+hash-chained `mission/retention.jsonl` ledger, snapshot v2 with explicit
+migration/`.v1.bak`, and checkpointed graph compaction with immutable archives.
+D2b-2 (ops rotation, evidence pruning, `pentx storage status|compact|prune`
+CLI) remains to be implemented; no `pentx storage` command is available yet.
+D3–D5 and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -140,8 +145,9 @@ merged into `main` via PR #63 (`44c34cb`). The `pentx.py` help regression and
 the premature `MissionController` instantiation at `command_cli.py:454` were
 fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
 (`c8c7869`), D1a (compensation runner) via PR #66 (`517f34b`), D1b
-(controller wiring, ADR-0014) via PR #67 (`9f55d68`), and D1 closeout via PR
-#68 (`006f83b`).
+(controller wiring, ADR-0014) via PR #67 (`9f55d68`), D1 closeout via PR #68
+(`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 is in
+review via PR #70 (`d14a901` + `954eb4c`) and D2b-2 remains to be implemented.
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -176,10 +182,12 @@ fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
 - C4 (`pentx command`) is not part of the S5 tag; it was subsequently merged
   into `main` via PR #63 (`44c34cb`). D4 was subsequently merged via PR #64
   (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b
-  (controller wiring, ADR-0014) via PR #67 (`9f55d68`), and D1 closeout via PR
-  #68 (`006f83b`). D2a (ADR-0015) is accepted as documentation only (D2b-1/
-  D2b-2 pending). D3–D5 and E1–E4 remain proposals only, not committed
-  functionality.
+  (controller wiring, ADR-0014) via PR #67 (`9f55d68`), D1 closeout via PR #68
+  (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1
+  (runtime config, ledger, snapshot v2/migration, graph compaction) is in
+  review via PR #70 (`d14a901` + `954eb4c`); D2b-2 (ops rotation, evidence
+  pruning, `pentx storage` CLI) remains pending. D3–D5 and E1–E4 remain
+  proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.

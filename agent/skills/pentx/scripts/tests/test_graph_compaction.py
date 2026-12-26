@@ -650,7 +650,6 @@ class SnapshotMigrationTest(unittest.TestCase):
         source_bytes = self.snapshot_path.read_bytes()
         backup = Path(str(self.snapshot_path) + SNAPSHOT_V1_BACKUP_SUFFIX)
         backup.write_bytes(source_bytes)
-        os.chmod(backup, 0o644)
         target = GraphLoader(
             self.events_path,
             self.snapshot_path,

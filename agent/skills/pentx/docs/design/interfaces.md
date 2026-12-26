@@ -9,9 +9,9 @@ tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
 (`44c34cb`); it adds the operator CLI over the closed command service and
 durable branch leases without dynamic loading or extra authority. D4 is merged
 via PR #64 (`1819bca`) and D6 is merged via PR #65 (`c8c7869`) with the
-documentation drift guardrail. D1 (ADR-0014) is in progress: D1a is merged via
-PR #66 (`517f34b`) and D1b controller wiring is implemented on
-`feat/d1b-compensation-runner-wiring`. The contracts under "Deferred post-D4
+documentation drift guardrail. D1 (ADR-0014) is complete: D1a is merged via
+PR #66 (`517f34b`) and D1b controller wiring is merged via PR #67 (`9f55d68`).
+The contracts under "Deferred post-D4
 contracts" are proposals only and are not implemented.
 
 ## Runtime contracts (C1)

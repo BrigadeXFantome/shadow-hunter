@@ -18,11 +18,10 @@
   `MissionController` dans `command_cli.py:454` sont corrigées.
 - D4 (stabilité benchmark et performance snapshot) est fusionné dans `main` via
   PR #64 (`1819bca`) et D6 (garde-fou documentaire) via PR #65 (`c8c7869`).
-- D1 (isolation processus et compensations, ADR-0014) est en cours : D1a
+- D1 (isolation processus et compensations, ADR-0014) est terminé : D1a
   (runner borné, `compensation_runner.py`) est fusionné dans `main` via PR #66
-  (`517f34b`) ; D1b (câblage `CompensationController`, simulation `noop`
-  subprocess, traces et tests) est implémenté sur
-  `feat/d1b-compensation-runner-wiring`, PR à ouvrir.
+  (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop`
+  subprocess, traces et tests) via PR #67 (`9f55d68`).
 - Les propositions D2–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
@@ -201,8 +200,7 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#66, C4, D4, D6 et D1a ; D1b documenté sur
-  `feat/d1b-compensation-runner-wiring`.
+  PR #54–#67, C4, D4, D6 et D1 (D1a et D1b).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
@@ -218,14 +216,14 @@ Critères complets dans
 - D6 (garde-fou documentaire) : fusionné dans `main` via PR #65 (`c8c7869`) ;
   `scripts/tests/test_docs_consistency.py` vérifie liens, index/résumés ADR,
   documents canoniques, constantes runtime/benchmark et checklist PR.
-- D1 (isolation processus et compensations, ADR-0014) : D1a fusionné via PR #66
-  (`517f34b`) — runner borné, worker subprocess, allowlist, scan de secrets,
-  timeout/annulation/reap, `in-process-explicit` sur opt-in explicite ; D1b sur
-  `feat/d1b-compensation-runner-wiring` — runner subprocess par défaut,
+- D1 (isolation processus et compensations, ADR-0014) : terminé. D1a fusionné
+  via PR #66 (`517f34b`) — runner borné, worker subprocess, allowlist, scan de
+  secrets, timeout/annulation/reap, `in-process-explicit` sur opt-in explicite ;
+  D1b fusionné via PR #67 (`9f55d68`) — runner subprocess par défaut,
   simulation `noop` via runner, traces `execution_mode`/`explicit_opt_in`/
   `fallback_used`, mapping d'erreurs fail-closed et tests d'intégration.
-  Critères de sortie : suite complète verte (1236 tests le 2026-12-26), revue
-  sécurité, PR fusionnée.
+  Critères de sortie satisfaits : suite complète verte (1236 tests, CI PR 7/7),
+  revue effectuée, PR fusionnée.
 - D2–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

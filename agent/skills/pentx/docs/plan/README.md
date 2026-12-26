@@ -21,8 +21,8 @@ ici, en français.
 | C4 — CLI `pentx command` | Fusionné dans `main` via PR #63 (`44c34cb`) ; `list`, `leases`, `lease acquire`, `lease release` et `run branch.resume` sur le service de commandes clos et les leases durables, audit hash-chaîné, construction différée de `MissionController`, sans chargement dynamique ni pouvoir supplémentaire |
 | D4 — stabilité benchmark et perf snapshot | Fusionné dans `main` via PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions JSON CI et chemins rapides de snapshot sans affaiblissement des validations, de l'intégrité ni du scan de secrets |
 | D6 — garde-fou dérive documentaire | Fusionné dans `main` via PR #65 (`c8c7869`) ; `scripts/tests/test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) et alignement documentaire |
-| D1 — isolation processus et compensations | En cours (ADR-0014) : D1a (runner borné, `compensation_runner.py`) fusionné dans `main` via PR #66 (`517f34b`) ; D1b (câblage `CompensationController`, simulation `noop` subprocess, traces, tests) implémenté sur `feat/d1b-compensation-runner-wiring`, PR à ouvrir |
-| `main` | `517f34b` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`) et D1a (PR #66, `517f34b`) fusionnés |
+| D1 — isolation processus et compensations | Terminé (ADR-0014) : D1a (runner borné, `compensation_runner.py`) fusionné dans `main` via PR #66 (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop` subprocess, traces, tests) via PR #67 (`9f55d68`) |
+| `main` | `9f55d68` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`) et D1b (PR #67, `9f55d68`) fusionnés |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -37,27 +37,24 @@ ici, en français.
   `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4 (PR #63,
   `44c34cb`) ajoute la CLI `pentx command` et D4 (PR #64, `1819bca`) stabilise
   le benchmark et les snapshots du graphe, tous deux fusionnés dans `main` ;
-  D6 (PR #65, `c8c7869`) ajoute le garde-fou documentaire automatisé, et D1a
-  (PR #66, `517f34b`) ajoute le runner de compensation borné |
+  D6 (PR #65, `c8c7869`) ajoute le garde-fou documentaire automatisé, D1a
+  (PR #66, `517f34b`) ajoute le runner de compensation borné et D1b (PR #67,
+  `9f55d68`) câble le contrôleur avec traces et simulation `noop` subprocess |
 
 **Important :** la documentation décrit la cible. Phase 0, Sprints 0–5 et
 C1–C4 sont implémentés ; S0, S3 et S5 (incluant C1–C3) sont promus dans `main`
 (`66a2416`, tag `pentx-autonomy-s5`). C4 (`pentx command`) est fusionné dans
 `main` via PR #63 (`44c34cb`) et D4 (benchmark/snapshots) via PR #64
-(`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`) et D1a
-(runner de compensation) via PR #66 (`517f34b`). D1b (câblage contrôleur,
-simulation `noop` subprocess, traces et tests) est implémenté sur
-`feat/d1b-compensation-runner-wiring`, en attente de PR. Le tag S5 n'inclut
-pas `pentx command`. D2–D5 et E1–E4 sont des propositions à valider
-uniquement, sans engagement d'implémentation.
+(`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), D1a (runner
+de compensation) via PR #66 (`517f34b`) et D1b (câblage contrôleur, simulation
+`noop` subprocess, traces et tests) via PR #67 (`9f55d68`) ; D1 est terminé.
+Le tag S5 n'inclut pas `pentx command`. D2–D5 et E1–E4 sont des propositions
+à valider uniquement, sans engagement d'implémentation.
 
 ## Prochaines étapes
 
-1. Finaliser la revue, la PR et la fusion de D1b sur
-   `feat/d1b-compensation-runner-wiring` (ADR-0014 ; validation locale OK :
-   1236 tests), puis clôturer D1.
-2. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
-   engagée.
+1. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
+   engagée. D1 et ADR-0014 sont clôturés.
 
 ## Propositions post-D4 (à valider — sans engagement)
 
@@ -138,7 +135,7 @@ uniquement, sans engagement d'implémentation.
 | C4 | CLI `pentx command` sur service clos et leases durables | Oui, PR #63 (`44c34cb`) |
 | D4 | Stabilité benchmark et perf snapshot graphe | Oui, PR #64 (`1819bca`) |
 | D6 | Garde-fou documentaire (liens, ADR, claims, checklist PR) | Oui, PR #65 (`c8c7869`) |
-| D1 | Isolation processus et compensations (runner borné, câblage contrôleur) | D1a oui, PR #66 (`517f34b`) ; D1b sur `feat/d1b-compensation-runner-wiring` (PR à ouvrir) |
+| D1 | Isolation processus et compensations (runner borné, câblage contrôleur) | Oui, PR #66 (`517f34b`) et PR #67 (`9f55d68`) |
 
 ## Avertissement de sécurité
 
@@ -148,5 +145,5 @@ doctrine est fail-closed. S0 à S5 et C1–C4 sont implémentés ; S0, S3 et S5
 `pentx-autonomy-s3`, `pentx-autonomy-s5`). C4 (`pentx command`) est fusionné
 dans `main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`) ; C4 n'est pas
 inclus dans le tag S5. D6 est fusionné via PR #65 (`c8c7869`), D1a via PR #66
-(`517f34b`) et D1b est implémenté sur `feat/d1b-compensation-runner-wiring` ;
-D2–D5 et E1–E4 restent des propositions.
+(`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est terminé. D2–D5 et E1–E4
+restent des propositions.

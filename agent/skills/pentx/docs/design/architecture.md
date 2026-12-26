@@ -20,11 +20,11 @@ immutable module-to-command bindings. C4 (`pentx command`) is merged into
 `main` via PR #63 (`44c34cb`); it adds the operator CLI over the closed command
 service and durable branch leases without dynamic loading, plugin execution, or
 extra authority. D4 is merged via PR #64 (`1819bca`) and D6 is merged via PR #65
-(`c8c7869`) with the documentation drift guardrail. D1 (ADR-0014) is in
-progress: D1a is merged via PR #66 (`517f34b`) and provides the bounded
-compensation runner; D1b wires it into `CompensationController` on
-`feat/d1b-compensation-runner-wiring` with spawned subprocess execution by
-default, allowlisted adapters, and no silent in-process fallback. The mission
+(`c8c7869`) with the documentation drift guardrail. D1 (ADR-0014) is complete:
+D1a is merged via PR #66 (`517f34b`) and provides the bounded compensation
+runner; D1b is merged via PR #67 (`9f55d68`) and wires it into
+`CompensationController` with spawned subprocess execution by default,
+allowlisted adapters, and no silent in-process fallback. The mission
 runtime remains single-agent and single-mission-branch; compensation operations
 run in a bounded spawned worker by default while the main runtime stays local.
 

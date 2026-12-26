@@ -130,8 +130,8 @@ simulated operations.
 
 D1a (runner module and contract tests) is merged into `main` via PR #66
 (`517f34b`). D1b (controller wiring, trace fields, simulation routing, and
-integration tests) is implemented on `feat/d1b-compensation-runner-wiring` and
-is governed by this ADR.
+integration tests) is merged into `main` via PR #67 (`9f55d68`). D1 is complete
+and governed by this ADR.
 
 ## Consequences
 

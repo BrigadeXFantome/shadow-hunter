@@ -74,7 +74,7 @@ merged via PR #66, `517f34b`) is covered by
 `scripts/tests/test_compensation_runner.py` (protocol bounds, allowlist,
 secret scanning, timeout/cancel/terminate/reap, typed failures, explicit
 in-process opt-in) and `test_compensation_runner_termux_smoke.py` (spawn smoke).
-D1b (controller wiring, ADR-0014, on `feat/d1b-compensation-runner-wiring`) is
+D1b (controller wiring, ADR-0014, merged via PR #67, `9f55d68`) is
 covered in `test_compensation.py` by the seven `CompensationRunnerWiringTest`
 cases: fail-closed configuration, subprocess `noop` simulation and payload-free
 traces, simulation selecting `noop` over a real adapter, allowlisted real

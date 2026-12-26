@@ -239,8 +239,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   #54–#66, S5 promotion to `main` via PR #62 (`66a2416`, tag
   `pentx-autonomy-s5`), C4 (`pentx command`) merged via PR #63 (`44c34cb`), D4
   merged via PR #64 (`1819bca`), D6 merged via PR #65 (`c8c7869`), D1a merged
-  via PR #66 (`517f34b`), and D1b merged via PR #67 (`9f55d68`). The S5 tag does not include
-  `pentx command`. D2–D5 and E1–E4 are recorded only as proposals to validate
+  via PR #66 (`517f34b`), D1b merged via PR #67 (`9f55d68`), and D1 closeout
+  merged via PR #68 (`006f83b`). The S5 tag does not include `pentx command`.
+  D2a (ADR-0015) is accepted as documentation only (D2b-1/D2b-2 pending);
+  D3–D5 and E1–E4 are recorded only as proposals to validate
   (no implementation commitment), including the D5 artex-phantom-inspired
   scope-proposal, mandatory traffic proxy, sandboxed shell/Kali, two-stage
   dynamic tooling, and persistent event-driven planner/bounded orchestration
@@ -378,8 +380,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   and is not part of `pentx-autonomy-s5`. The `pentx.py` help regression and
   the premature `MissionController` instantiation at `command_cli.py:454` were
   fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
-  (`c8c7869`), D1a via PR #66 (`517f34b`), and D1b via PR #67 (`9f55d68`)
-  (ADR-0014).
+  (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), and D1
+  closeout via PR #68 (`006f83b`) (ADR-0014).
 - S5 release notes (`pentx-autonomy-s5`, promoted via PR #62): this release
   delivers business-impact labels/ranges, the A4 executive summary, the
   read-only `pentx observe` CLI/dashboard, canonical Co-Pilot/Auto-Pilot modes
@@ -395,7 +397,14 @@ All notable changes to the Pentx skill are documented here. The format follows
   budget and passed on rerun; subsequently addressed by D4, PR #64). Security
   review, controlled gate demo, promotion through `feat/pentx-autonomy` to
   `main`, and tag creation are complete via PR #62.
-- D2–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
-  proposals to validate only; D4 (PR #64), D6 (PR #65), and D1 (ADR-0014;
-  D1a PR #66, D1b PR #67) are merged. No implementation,
-  schedule, or priority is committed for proposals. No AGPL code is imported.
+- D2a (ADR-0015) is accepted as documentation only (no runtime change):
+  centralized fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops,
+  64 MiB or explicit graph compaction without archive deletion, no automatic
+  audit/graph/evidence purge, active thresholds and sources in `pentx storage
+  status`), SQLite snapshot v2 with explicit migration, and retention audit
+  ledger; D2b-1/D2b-2 remain to be implemented.
+- D3–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
+  proposals to validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a
+  PR #66, D1b PR #67, closeout PR #68), and D2a (ADR-0015, docs-only) are
+  tracked separately. No implementation, schedule, or priority is committed
+  for proposals. No AGPL code is imported.

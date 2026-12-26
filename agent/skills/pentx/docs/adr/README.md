@@ -21,6 +21,7 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0012](0012-performance-and-benchmark-policy.md) | Performance and benchmark policy | Accepted | [Résumé](../plan/adr-0012-summary.md) |
 | [0013](0013-runtime-contracts.md) | Shared runtime contracts for commands and observation | Accepted | [Résumé](../plan/adr-0013-summary.md) |
 | [0014](0014-compensation-runner-isolation.md) | Bounded fail-closed compensation runner and controller wiring | Accepted | [Résumé](../plan/adr-0014-summary.md) |
+| [0015](0015-storage-retention-compaction-and-config.md) | Storage retention, compaction, and configuration contract | Accepted | [Résumé](../plan/adr-0015-summary.md) |
 
 ## Status meanings
 

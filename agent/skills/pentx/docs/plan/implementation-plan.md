@@ -1,6 +1,6 @@
 # Plan d'implémentation — Pentx Autonomy
 
-Dernière mise à jour : 2026-12-25.
+Dernière mise à jour : 2026-12-26.
 
 ## 1. Objectif
 
@@ -32,6 +32,7 @@ Le plan corrige d'abord les fondations de sûreté, puis construit l'autonomie.
 | WAL hash-chain, snapshots, replay, `Integrity-Error` fail-closed | [ADR-0011](../adr/0011-storage-persistence-and-recovery.md) |
 | CI p95 < 750 ms, Termux < 1 000 ms, fallback `degraded` | [ADR-0012](../adr/0012-performance-and-benchmark-policy.md) |
 | Contrats runtime partagés et immuables (identité, leases, déclarations, références de connaissance) | [ADR-0013](../adr/0013-runtime-contracts.md) |
+| Runner de compensation borné et fail-closed, allowlist, opt-in in-process explicite et câblage contrôleur | [ADR-0014](../adr/0014-compensation-runner-isolation.md) |
 
 ## 3. Architecture cible
 
@@ -78,11 +79,13 @@ Principes de dépendance :
 | C1–C3 | Contrats runtime, `CommandService`/leases/audit, `ModuleRegistry` et bindings | — | Terminé — C1 PR #59 (`206ee69`), C2 PR #60 (`ca83cc1`), C3 PR #61 (`63fd5af`) fusionnés dans `feat/s5-business-ux` et inclus dans S5 | Oui — inclus dans S5 ; pas de `pentx command` dans le tag S5 |
 | C4 | `pentx command` | — | Fusionné dans `main` via PR #63 (`44c34cb`) — CLI sur service de commandes clos et leases durables, correctifs d'aide et de construction paresseuse inclus | Oui — hors tag S5 |
 | D4 | Stabilité benchmark et performance snapshot | — | Fusionné dans `main` via PR #64 (`1819bca`) — 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement des validations/secrets | Oui |
-| D6 | Garde-fou de dérive documentaire | — | Implémenté sur `feat/d6-docs-guardrail` — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | En cours |
+| D6 | Garde-fou de dérive documentaire | — | Fusionné dans `main` via PR #65 (`c8c7869`) — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | Oui |
+| D1 | Isolation processus et compensations | — | En cours (ADR-0014) — D1a fusionné via PR #66 (`517f34b`) ; D1b implémenté sur `feat/d1b-compensation-runner-wiring` (runner subprocess par défaut, simulation `noop`, traces, tests) | PR D1b à ouvrir |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
-6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6 et
-les propositions post-D4 ne sont pas inclus dans cette estimation historique.
+6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
+D1 et les propositions post-D4 ne sont pas inclus dans cette estimation
+historique.
 
 ## 5. Dépendances
 
@@ -126,7 +129,8 @@ les propositions post-D4 ne sont pas inclus dans cette estimation historique.
 - C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`) ; la
   régression d'aide dans `pentx.py` et l'instanciation prématurée de
   `MissionController` dans `command_cli.py:454` sont corrigées. D4 est fusionné
-  via PR #64 (`1819bca`) ; D6 est en cours sur `feat/d6-docs-guardrail`.
+  via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`) et D1a via PR #66
+  (`517f34b`) ; D1b est en cours sur `feat/d1b-compensation-runner-wiring`.
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -181,35 +185,36 @@ Une tâche est terminée lorsque :
 ## 11. État et prochaines étapes
 
 Phase 0 et Sprints S0 à S5 terminés ; `feat/pentx-autonomy` (`841527b`)
-contient le socle programme, et `main` (`1819bca`) porte les jalons S0, S3 et
+contient le socle programme, et `main` (`517f34b`) porte les jalons S0, S3 et
 S5 sous les tags `pentx-autonomy-s0`, `pentx-autonomy-s3` et
 `pentx-autonomy-s5` (S1 et S2 inclus dans la promotion S3). Les Sprints 4a et
 4b ne sont pas des portes `main`. Sprint 5 (tâches) et lots C1–C3 : `done`,
 fusionnés via PR #54–#61 et promus dans `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`) ; le tag S5 ne comporte pas `pentx command`. C4 (`pentx
-command`) est fusionné dans `main` via PR #63 (`44c34cb`) et D4 via PR #64
-(`1819bca`) ; D6 est en cours sur `feat/d6-docs-guardrail`.
+command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
+(`1819bca`), D6 via PR #65 (`c8c7869`) et D1a via PR #66 (`517f34b`) ; D1b
+(isolation processus/compensations, ADR-0014) est implémenté sur
+`feat/d1b-compensation-runner-wiring`.
 
-1. Finaliser et fusionner D6 (garde-fou documentaire) sur
-   `feat/d6-docs-guardrail` après validations complètes.
-2. Ouvrir une branche et une PR séparées pour D1 (isolation
-   processus/compensations), puis poursuivre D2–D5 selon validation ; suivre
-   la marge du benchmark graphe CI après D4.
-3. Faire valider les propositions D2–D5 et E1–E4 ci-dessous avant tout
-   engagement ; mettre à jour les ADR si une décision change.
+1. Finaliser la revue, la PR et la fusion de D1b sur
+   `feat/d1b-compensation-runner-wiring` (validation locale OK : 1236 tests),
+   puis clôturer D1.
+2. Faire valider les propositions D2–D5 et E1–E4 ci-dessous avant tout
+   engagement ; mettre à jour les ADR si une décision change. Suivre la marge
+   du benchmark graphe CI après D4.
 
 ## 12. Roadmap post-D4 — propositions à valider (sans engagement)
 
 D4 (stabilité benchmark et performance snapshot) est fusionné via PR #64
-(`1819bca`) et D6 (garde-fou documentaire) est en cours sur
-`feat/d6-docs-guardrail` ; ces deux lots sont suivis hors propositions. Les
-éléments ci-dessous sont des **propositions à valider**, sans engagement
+(`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), et D1 (runner
+et câblage compensation, ADR-0014) est en cours (D1a PR #66 `517f34b`, D1b sur
+`feat/d1b-compensation-runner-wiring`) ; ces lots sont suivis hors propositions.
+Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
 de S5, ni le runtime actuel mono-agent/mono-branche.
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|
-| D1 | Isolation processus et compensations | R-21 ; processus/adaptateur isolé, annulable, fail-closed. |
 | D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; périmètre de tests encadré et validation réelle autorisée. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut le scope évolutif versionné, le proxy trafic, la sandbox, les outils dynamiques et le planner/orchestration ci-dessous ; aucun code AGPL importé. |

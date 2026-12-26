@@ -1,6 +1,6 @@
 # Critères d'acceptation
 
-## État d'avancement (2026-12-25)
+## État d'avancement (2026-12-26)
 
 - Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
   `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
@@ -17,9 +17,13 @@
   régression d'aide dans `pentx.py` et l'instanciation prématurée de
   `MissionController` dans `command_cli.py:454` sont corrigées.
 - D4 (stabilité benchmark et performance snapshot) est fusionné dans `main` via
-  PR #64 (`1819bca`) ; D6 (garde-fou documentaire) est implémenté sur
-  `feat/d6-docs-guardrail`.
-- Les propositions D1–D5 et E1–E4 restent à valider, sans engagement
+  PR #64 (`1819bca`) et D6 (garde-fou documentaire) via PR #65 (`c8c7869`).
+- D1 (isolation processus et compensations, ADR-0014) est en cours : D1a
+  (runner borné, `compensation_runner.py`) est fusionné dans `main` via PR #66
+  (`517f34b`) ; D1b (câblage `CompensationController`, simulation `noop`
+  subprocess, traces et tests) est implémenté sur
+  `feat/d1b-compensation-runner-wiring`, PR à ouvrir.
+- Les propositions D2–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
 ## Definition of Done d'une tâche
@@ -87,7 +91,8 @@
 - CI verte, pas de force-push, squash merge.
 - Revue sécurité explicite pour `mandate`, `scope_resolver`, `risk_gate`,
   `destruction_policy`, `action_journal`, `approval_api`, `runtime_contracts`,
-  `command_service`, `module_registry`, `module_bindings` et `observation_service`.
+  `command_service`, `module_registry`, `module_bindings`, `observation_service`,
+  `compensation` et `compensation_runner`.
 - Tag de jalon : `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`
   (créés et publiés).
 
@@ -196,11 +201,12 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#64, C4, D4 et le garde-fou D6.
+  PR #54–#66, C4, D4, D6 et D1a ; D1b documenté sur
+  `feat/d1b-compensation-runner-wiring`.
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6 et propositions post-S5
+### C4, D4, D6, D1 et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -209,10 +215,18 @@ Critères complets dans
   PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions
   JSON CI et chemins rapides snapshot sans affaiblissement des validations, de
   l'intégrité ni du scan de secrets.
-- D6 (garde-fou documentaire) : implémenté sur `feat/d6-docs-guardrail` ;
+- D6 (garde-fou documentaire) : fusionné dans `main` via PR #65 (`c8c7869`) ;
   `scripts/tests/test_docs_consistency.py` vérifie liens, index/résumés ADR,
   documents canoniques, constantes runtime/benchmark et checklist PR.
-- D1–D5 et E1–E4 : propositions à valider uniquement, sans engagement
+- D1 (isolation processus et compensations, ADR-0014) : D1a fusionné via PR #66
+  (`517f34b`) — runner borné, worker subprocess, allowlist, scan de secrets,
+  timeout/annulation/reap, `in-process-explicit` sur opt-in explicite ; D1b sur
+  `feat/d1b-compensation-runner-wiring` — runner subprocess par défaut,
+  simulation `noop` via runner, traces `execution_mode`/`explicit_opt_in`/
+  `fallback_used`, mapping d'erreurs fail-closed et tests d'intégration.
+  Critères de sortie : suite complète verte (1236 tests le 2026-12-26), revue
+  sécurité, PR fusionnée.
+- D2–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
   évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox

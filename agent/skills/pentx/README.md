@@ -19,7 +19,7 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–5, C1–C4, and D4 complete; S0, S3, S5 promoted to `main`; D6 docs guardrail implemented (2026-12-25).**
+> **Status: alpha / Sprints 0–5, C1–C4, D4, and D6 complete; S0, S3, S5 promoted to `main`; D1 in progress (D1a merged, D1b on branch) (2026-12-26).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
 > shipped in the S3 milestone. S4a/S4b (AssetGraph, confidence/invalidation,
@@ -34,8 +34,12 @@
 > performance) is merged into `main` via PR #64 (`1819bca`): 20 measured
 > samples / 2 warm-ups by default, CI JSON assertions, and
 > validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
-> adds `scripts/tests/test_docs_consistency.py` and PR-template claim checks.
-> D1–D5 and E1–E4 are proposals only, not committed functionality. The runtime
+> is merged via PR #65 (`c8c7869`) and adds
+> `scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1
+> (bounded compensation runner and controller wiring, ADR-0014) is in progress:
+> D1a is merged via PR #66 (`517f34b`) and D1b is implemented on
+> `feat/d1b-compensation-runner-wiring`. D2–D5 and E1–E4 are proposals only,
+> not committed functionality. The runtime
 > enforces fail-closed scope, signed HMAC-SHA256 mandates at every
 > gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
 > attestation, authoritative destruction profiles, signed destruction windows,

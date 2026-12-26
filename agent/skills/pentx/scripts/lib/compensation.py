@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from action_journal import (
     COMPENSATED,
@@ -22,6 +22,17 @@ from action_journal import (
     sanitize_target,
 )
 from circuit_breaker import SuspensionReason
+from compensation_runner import (
+    EXECUTION_MODE_IN_PROCESS,
+    EXECUTION_MODE_SUBPROCESS,
+    CompensationFailed as CompensationRunnerError,
+    CompensationRunner,
+    CompensationRunnerCancelled,
+    CompensationRunnerProtocolError,
+    CompensationRunnerTimeout,
+    CompensationRunnerUnavailable,
+    build_compensation_runner,
+)
 
 SCHEMA_VERSION = 1
 MAX_TIMEOUT_SECONDS = 3600.0
@@ -541,6 +552,9 @@ class CompensationResult:
     reason: str = ""
     plan_hash: str = ""
     occurred_at: str = ""
+    execution_mode: str = ""
+    explicit_opt_in: bool = False
+    fallback_used: bool = False
 
     @property
     def failed(self) -> bool:
@@ -571,6 +585,9 @@ class CompensationResult:
             "reason": self.reason,
             "plan_hash": self.plan_hash,
             "occurred_at": self.occurred_at,
+            "execution_mode": self.execution_mode,
+            "explicit_opt_in": bool(self.explicit_opt_in),
+            "fallback_used": bool(self.fallback_used),
         }
 
 
@@ -840,6 +857,115 @@ def _failure_code(exc: BaseException, default: str = "compensation_failed") -> s
     return default
 
 
+_TRACE_FIELDS = ("execution_mode", "explicit_opt_in", "fallback_used")
+
+
+class _OperationFailed(Exception):
+    def __init__(self, error: CompensationError, trace: Mapping[str, Any]):
+        super().__init__(str(error))
+        self.error = error
+        self.trace = dict(trace)
+
+
+def _trace_values(
+    *,
+    execution_mode: Any = "",
+    explicit_opt_in: Any = False,
+    fallback_used: Any = False,
+) -> Dict[str, Any]:
+    return {
+        "execution_mode": str(execution_mode or ""),
+        "explicit_opt_in": bool(explicit_opt_in),
+        "fallback_used": bool(fallback_used),
+    }
+
+
+def _trace_from_mapping(
+    source: Any,
+    fallback: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    base = fallback if isinstance(fallback, Mapping) else {}
+    data = source if isinstance(source, Mapping) else {}
+    return _trace_values(
+        execution_mode=data.get(
+            "execution_mode", base.get("execution_mode", "")
+        ),
+        explicit_opt_in=data.get(
+            "explicit_opt_in", base.get("explicit_opt_in", False)
+        ),
+        fallback_used=data.get(
+            "fallback_used", base.get("fallback_used", False)
+        ),
+    )
+
+
+def _audit_mapping(owner: Any) -> Dict[str, Any]:
+    audit_fn = getattr(owner, "audit_record", None)
+    if not callable(audit_fn):
+        return {}
+    try:
+        audit = audit_fn()
+    except Exception:
+        return {}
+    return dict(audit) if isinstance(audit, Mapping) else {}
+
+
+def _operation_result_trace(
+    result: Any,
+    fallback: Mapping[str, Any],
+) -> Dict[str, Any]:
+    source = _audit_mapping(result)
+    for name in _TRACE_FIELDS:
+        if name in source:
+            continue
+        try:
+            source[name] = getattr(result, name)
+        except Exception:
+            continue
+    return _trace_from_mapping(source, fallback)
+
+
+def _operation_error_trace(
+    exc: BaseException,
+    fallback: Mapping[str, Any],
+) -> Dict[str, Any]:
+    return _trace_from_mapping(_audit_mapping(exc), fallback)
+
+
+def _map_runner_failure(
+    exc: BaseException,
+    operation: str,
+    timeout_seconds: float,
+) -> CompensationError:
+    if isinstance(exc, CompensationRunnerTimeout):
+        message = str(exc) or f"{operation} timed out after {timeout_seconds:g}s"
+        return CompensationTimeoutError(message)
+    if isinstance(exc, CompensationRunnerCancelled):
+        return CompensationExecutionError(
+            str(exc) or "compensation operation was cancelled",
+            reason_code=exc.reason_code or "cancelled",
+        )
+    if isinstance(exc, CompensationRunnerUnavailable):
+        return CompensationExecutionError(
+            str(exc) or "compensation runner is unavailable",
+            reason_code=exc.reason_code or "runner_unavailable",
+        )
+    if isinstance(exc, CompensationRunnerProtocolError):
+        return CompensationExecutionError(
+            str(exc) or "compensation runner protocol error",
+            reason_code=exc.reason_code or "protocol_error",
+        )
+    if isinstance(exc, CompensationRunnerError):
+        return CompensationExecutionError(
+            str(exc) or "compensation runner failed",
+            reason_code=exc.reason_code or "runner_error",
+        )
+    return CompensationExecutionError(
+        "compensation runner protocol error",
+        reason_code="protocol_error",
+    )
+
+
 class CompensationController:
     """Runs snapshot/restore/verify with timeout, idempotence and fail-closed state."""
 
@@ -847,17 +973,33 @@ class CompensationController:
         self,
         adapter: Optional[Any] = None,
         *,
+        runner: Optional[Any] = None,
+        adapter_name: Optional[str] = None,
+        adapter_allowlist: Optional[Mapping[str, str]] = None,
+        adapter_import_paths: Sequence[Any] = (),
+        runner_mode: str = EXECUTION_MODE_SUBPROCESS,
+        allow_in_process: bool = False,
         journal: Any = None,
         circuit_breaker: Any = None,
         notifier: Any = None,
         monotonic: Optional[Callable[[], float]] = None,
         max_timeout_seconds: float = MAX_TIMEOUT_SECONDS,
     ):
-        self.adapter = adapter
-        self.journal = journal
-        self.circuit_breaker = circuit_breaker
-        self.notifier = notifier
-        self._monotonic = monotonic or time.monotonic
+        if isinstance(adapter, str):
+            if adapter_name is not None:
+                raise CompensationPlanInvalid(
+                    "adapter and adapter_name cannot be combined"
+                )
+            adapter_name = adapter
+            adapter = None
+        if adapter_name is not None and (
+            not isinstance(adapter_name, str) or not adapter_name.strip()
+        ):
+            raise CompensationPlanInvalid("adapter_name must be a non-empty string")
+        if adapter is not None and runner is not None:
+            raise CompensationPlanInvalid(
+                "adapter and runner are mutually exclusive"
+            )
         if isinstance(max_timeout_seconds, bool) or not isinstance(
             max_timeout_seconds, (int, float)
         ):
@@ -867,6 +1009,31 @@ class CompensationController:
             raise CompensationPlanInvalid(
                 "max_timeout_seconds must be a positive finite number"
             )
+        self._custom_runner = runner is not None
+        if runner is None:
+            try:
+                runner = build_compensation_runner(
+                    mode=runner_mode,
+                    allow_in_process=allow_in_process,
+                    adapter_allowlist=adapter_allowlist,
+                    default_adapter=None,
+                    adapter_import_paths=adapter_import_paths,
+                )
+            except CompensationRunnerError as exc:
+                raise CompensationError(
+                    f"invalid compensation runner configuration: {exc}",
+                    reason_code=exc.reason_code or "invalid_config",
+                ) from None
+        self.runner = runner
+        self.adapter = adapter
+        self.adapter_name = adapter_name
+        self._runner_default_allowed = bool(
+            self._custom_runner and adapter is None and adapter_name is None
+        )
+        self.journal = journal
+        self.circuit_breaker = circuit_breaker
+        self.notifier = notifier
+        self._monotonic = monotonic or time.monotonic
         self.max_timeout_seconds = limit
         self.notifications: List[Dict[str, Any]] = []
         self._lock = threading.RLock()
@@ -880,7 +1047,17 @@ class CompensationController:
         return self._blocked_reason
 
     def set_adapter(self, adapter: Optional[Any]) -> None:
-        self.adapter = adapter
+        if isinstance(adapter, str):
+            if not adapter.strip():
+                raise CompensationPlanInvalid(
+                    "adapter_name must be a non-empty string"
+                )
+            self.adapter = None
+            self.adapter_name = adapter
+        else:
+            self.adapter = adapter
+            self.adapter_name = None
+        self._runner_default_allowed = False
 
     def set_journal(self, journal: Any) -> None:
         self.journal = journal
@@ -911,6 +1088,194 @@ class CompensationController:
 
     def _timeout_for(self, plan: CompensationPlan) -> float:
         return min(float(plan.timeout_seconds), self.max_timeout_seconds)
+
+    def _runner_execution_mode(self) -> str:
+        mode = getattr(self.runner, "execution_mode", EXECUTION_MODE_SUBPROCESS)
+        return str(mode or EXECUTION_MODE_SUBPROCESS)
+
+    def _configured_trace(self) -> Dict[str, Any]:
+        mode = self._runner_execution_mode()
+        return _trace_values(
+            execution_mode=mode,
+            explicit_opt_in=mode == EXECUTION_MODE_IN_PROCESS,
+            fallback_used=False,
+        )
+
+    @staticmethod
+    def _explicit_adapter_trace() -> Dict[str, Any]:
+        return _trace_values(
+            execution_mode=EXECUTION_MODE_IN_PROCESS,
+            explicit_opt_in=True,
+            fallback_used=False,
+        )
+
+    def _perform_operation(
+        self,
+        operation: str,
+        plan: CompensationPlan,
+        target: str,
+        *,
+        use_noop: bool,
+        deadline: float,
+        timeout_seconds: float,
+        snapshot: Any = None,
+        expected_state_hash: str = "",
+        cancel_event: Optional[threading.Event] = None,
+    ) -> Tuple[Any, Dict[str, Any]]:
+        adapter = None if use_noop else self.adapter
+        if adapter is not None:
+            trace = self._explicit_adapter_trace()
+            if cancel_event is not None and cancel_event.is_set():
+                raise _OperationFailed(
+                    CompensationExecutionError(
+                        "compensation operation was cancelled",
+                        reason_code="cancelled",
+                    ),
+                    trace,
+                )
+            method = getattr(adapter, operation, None)
+            if not callable(method):
+                raise _OperationFailed(
+                    CompensationExecutionError(
+                        f"compensation adapter is missing {operation}",
+                        reason_code="adapter_missing",
+                    ),
+                    trace,
+                )
+            if operation == "capture":
+                call = lambda: method(plan, target)
+            elif operation == "restore":
+                call = lambda: method(plan, snapshot, target)
+            else:
+                call = lambda: method(plan, target, expected_state_hash)
+            try:
+                payload = _call_with_timeout(
+                    call,
+                    deadline=deadline,
+                    monotonic=self._monotonic,
+                    label=operation,
+                    timeout_seconds=timeout_seconds,
+                )
+            except CompensationError as exc:
+                raise _OperationFailed(exc, trace) from exc
+            except Exception as exc:
+                raise _OperationFailed(
+                    CompensationExecutionError(
+                        f"{operation} failed: {type(exc).__name__}: {exc}",
+                        reason_code="adapter_error",
+                    ),
+                    trace,
+                ) from exc
+            if cancel_event is not None and cancel_event.is_set():
+                raise _OperationFailed(
+                    CompensationExecutionError(
+                        "compensation operation was cancelled",
+                        reason_code="cancelled",
+                    ),
+                    trace,
+                )
+            return payload, trace
+
+        fallback_trace = self._configured_trace()
+        if cancel_event is not None and cancel_event.is_set():
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation operation was cancelled",
+                    reason_code="cancelled",
+                ),
+                fallback_trace,
+            )
+        runner = self.runner
+        if runner is None:
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation runner is unavailable",
+                    reason_code="runner_unavailable",
+                ),
+                fallback_trace,
+            )
+        adapter_arg: Optional[str]
+        if use_noop:
+            adapter_arg = "noop"
+        elif self.adapter_name is not None:
+            adapter_arg = self.adapter_name
+        elif self._runner_default_allowed:
+            adapter_arg = None
+        else:
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation adapter with capture/restore/verify is required",
+                    reason_code="adapter_missing",
+                ),
+                fallback_trace,
+            )
+        remaining = float(deadline) - float(self._monotonic())
+        if remaining <= 0.0:
+            raise _OperationFailed(
+                CompensationTimeoutError(
+                    f"{operation} timed out after {timeout_seconds:g}s"
+                ),
+                fallback_trace,
+            )
+        runner_timeout = min(remaining, MAX_TIMEOUT_SECONDS)
+        try:
+            if operation == "capture":
+                result = runner.capture(
+                    plan,
+                    target,
+                    adapter=adapter_arg,
+                    timeout_seconds=runner_timeout,
+                    cancel_event=cancel_event,
+                )
+            elif operation == "restore":
+                result = runner.restore(
+                    plan,
+                    snapshot,
+                    target,
+                    adapter=adapter_arg,
+                    timeout_seconds=runner_timeout,
+                    cancel_event=cancel_event,
+                )
+            else:
+                result = runner.verify(
+                    plan,
+                    target,
+                    expected_state_hash,
+                    adapter=adapter_arg,
+                    timeout_seconds=runner_timeout,
+                    cancel_event=cancel_event,
+                )
+        except CompensationRunnerError as exc:
+            trace = _operation_error_trace(exc, fallback_trace)
+            error = _map_runner_failure(exc, operation, timeout_seconds)
+            raise _OperationFailed(error, trace) from exc
+        except Exception as exc:
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation runner protocol error",
+                    reason_code="protocol_error",
+                ),
+                fallback_trace,
+            ) from exc
+        trace = _operation_result_trace(result, fallback_trace)
+        payload = getattr(result, "payload", _MISSING)
+        if payload is _MISSING or getattr(result, "operation", operation) != operation:
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation runner returned an invalid result",
+                    reason_code="protocol_error",
+                ),
+                trace,
+            )
+        if cancel_event is not None and cancel_event.is_set():
+            raise _OperationFailed(
+                CompensationExecutionError(
+                    "compensation operation was cancelled",
+                    reason_code="cancelled",
+                ),
+                trace,
+            )
+        return payload, trace
 
     def _journal_event(
         self,
@@ -1054,9 +1419,13 @@ class CompensationController:
                 )
 
     def _finalize_not_restorable(
-        self, session: CompensationSession
+        self,
+        session: CompensationSession,
+        *,
+        trace: Optional[Mapping[str, Any]] = None,
     ) -> CompensationResult:
         plan = session.plan
+        trace_values = _trace_from_mapping(trace)
         status = SIMULATED if session.simulation else NOT_RESTORABLE
         reason_code = (
             "simulation_noop" if session.simulation else "compensation_not_restorable"
@@ -1102,6 +1471,7 @@ class CompensationController:
                     "restored": False,
                     "branch_suspended": False,
                     "notified": bool(notified),
+                    **trace_values,
                 },
             )
             if journal_failure is not None:
@@ -1111,6 +1481,7 @@ class CompensationController:
                     reason=f"compensation journal after failed: {journal_failure}",
                     journal_after=False,
                     journal_error=True,
+                    trace=trace_values,
                 )
         result = CompensationResult(
             status=status,
@@ -1134,6 +1505,7 @@ class CompensationController:
             reason=reason,
             plan_hash=plan.plan_hash,
             occurred_at=_utc_now(),
+            **trace_values,
         )
         self._store_outcome(result)
         return result
@@ -1146,8 +1518,10 @@ class CompensationController:
         reason: str,
         journal_after: bool = True,
         journal_error: bool = False,
+        trace: Optional[Mapping[str, Any]] = None,
     ) -> CompensationResult:
         plan = session.plan
+        trace_values = _trace_from_mapping(trace)
         branch_blocked = False
         branch_suspended = False
         notified = False
@@ -1189,6 +1563,7 @@ class CompensationController:
                     "branch_suspended": bool(branch_suspended),
                     "notified": bool(notified),
                     "notification_error": notification_error,
+                    **trace_values,
                 },
             )
             if journal_failure is not None:
@@ -1215,6 +1590,7 @@ class CompensationController:
             reason=str(reason),
             plan_hash=plan.plan_hash,
             occurred_at=_utc_now(),
+            **trace_values,
         )
         self._store_outcome(result)
         return result
@@ -1225,8 +1601,10 @@ class CompensationController:
         *,
         restored: bool,
         verified: bool,
+        trace: Optional[Mapping[str, Any]] = None,
     ) -> CompensationResult:
         plan = session.plan
+        trace_values = _trace_from_mapping(trace)
         status = SIMULATED if session.simulation else COMPENSATED
         reason_code = (
             "simulation_noop" if session.simulation else "compensation_verified"
@@ -1248,6 +1626,7 @@ class CompensationController:
                     "restored": bool(restored),
                     "branch_suspended": False,
                     "notified": False,
+                    **trace_values,
                 },
             )
             if journal_failure is not None:
@@ -1257,6 +1636,7 @@ class CompensationController:
                     reason=f"compensation journal after failed: {journal_failure}",
                     journal_after=False,
                     journal_error=True,
+                    trace=trace_values,
                 )
         result = CompensationResult(
             status=status,
@@ -1279,6 +1659,7 @@ class CompensationController:
             reason=reason,
             plan_hash=plan.plan_hash,
             occurred_at=_utc_now(),
+            **trace_values,
         )
         self._store_outcome(result)
         return result
@@ -1293,6 +1674,7 @@ class CompensationController:
         profile: Any = None,
         policy: Any = None,
         simulation: bool = False,
+        cancel_event: Optional[threading.Event] = None,
     ) -> CompensationSession:
         if type(simulation) is not bool:
             raise CompensationPlanInvalid("simulation must be a boolean")
@@ -1369,26 +1751,43 @@ class CompensationController:
                         reason=f"compensation journal before failed: {journal_failure}",
                         journal_after=False,
                         journal_error=True,
+                        trace=self._configured_trace(),
                     )
                     raise CompensationRuntimeError(result)
                 return replace(session, journal_before_event_id=before_id)
-            adapter: Any
-            if session.simulation:
-                adapter = NoOpCompensationAdapter()
-            else:
+            adapter: Any = None
+            if not session.simulation:
                 adapter = self.adapter
-                try:
-                    self._require_adapter(
-                        adapter, ("capture", "restore", "verify")
+                if adapter is not None:
+                    try:
+                        self._require_adapter(
+                            adapter, ("capture", "restore", "verify")
+                        )
+                    except CompensationExecutionError as exc:
+                        result = self._finalize_failure(
+                            session,
+                            reason_code=exc.reason_code or "adapter_missing",
+                            reason=str(exc),
+                            journal_after=False,
+                            trace=self._configured_trace(),
+                        )
+                        raise CompensationRuntimeError(result) from exc
+                elif (
+                    self.adapter_name is None
+                    and not self._runner_default_allowed
+                ):
+                    missing_adapter = CompensationExecutionError(
+                        "compensation adapter with capture/restore/verify is required",
+                        reason_code="adapter_missing",
                     )
-                except CompensationExecutionError as exc:
                     result = self._finalize_failure(
                         session,
-                        reason_code=exc.reason_code or "adapter_missing",
-                        reason=str(exc),
+                        reason_code="adapter_missing",
+                        reason=str(missing_adapter),
                         journal_after=False,
+                        trace=self._configured_trace(),
                     )
-                    raise CompensationRuntimeError(result) from exc
+                    raise CompensationRuntimeError(result) from missing_adapter
             before_id, journal_failure = self._journal_event(
                 session,
                 phase="before",
@@ -1402,20 +1801,34 @@ class CompensationController:
                     reason=f"compensation journal before failed: {journal_failure}",
                     journal_after=False,
                     journal_error=True,
+                    trace=self._configured_trace(),
                 )
                 raise CompensationRuntimeError(result)
             session = replace(session, journal_before_event_id=before_id)
             timeout = self._timeout_for(resolved)
             deadline = float(self._monotonic()) + timeout
+            trace = self._configured_trace()
             try:
-                raw_snapshot = _call_with_timeout(
-                    lambda: adapter.capture(resolved, session.target),
+                raw_snapshot, trace = self._perform_operation(
+                    "capture",
+                    resolved,
+                    session.target,
+                    use_noop=session.simulation,
                     deadline=deadline,
-                    monotonic=self._monotonic,
-                    label="capture",
                     timeout_seconds=timeout,
+                    cancel_event=cancel_event,
                 )
                 snapshot = _capture_state(raw_snapshot, resolved)
+            except _OperationFailed as exc:
+                code = _failure_code(exc.error, "capture_failed")
+                result = self._finalize_failure(
+                    session,
+                    reason_code=code,
+                    reason=f"snapshot capture failed: {exc.error}",
+                    journal_after=True,
+                    trace=exc.trace,
+                )
+                raise CompensationRuntimeError(result) from exc
             except Exception as exc:
                 code = _failure_code(exc, "capture_failed")
                 result = self._finalize_failure(
@@ -1423,6 +1836,7 @@ class CompensationController:
                     reason_code=code,
                     reason=f"snapshot capture failed: {exc}",
                     journal_after=True,
+                    trace=trace,
                 )
                 raise CompensationRuntimeError(result) from exc
             return replace(session, snapshot=snapshot)
@@ -1432,7 +1846,12 @@ class CompensationController:
                     self._in_progress.discard(comp_id)
             raise
 
-    def compensate(self, session: CompensationSession) -> CompensationResult:
+    def compensate(
+        self,
+        session: CompensationSession,
+        *,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> CompensationResult:
         plan = session.plan
         target_text = self._session_target(session.target)
         if target_text != session.target:
@@ -1455,39 +1874,58 @@ class CompensationController:
             self._compensating.add(plan.compensation_id)
         try:
             if not plan.possible:
-                return self._finalize_not_restorable(session)
+                return self._finalize_not_restorable(
+                    session, trace=self._configured_trace()
+                )
             if not session.simulation and session.snapshot is None:
                 return self._finalize_failure(
                     session,
                     reason_code="snapshot_missing",
                     reason="compensation session has no captured snapshot",
                     journal_after=True,
+                    trace=self._configured_trace(),
                 )
-            adapter: Any
-            if session.simulation:
-                adapter = NoOpCompensationAdapter()
-            else:
+            adapter: Any = None
+            if not session.simulation:
                 adapter = self.adapter
-                try:
-                    self._require_adapter(adapter, ("restore", "verify"))
-                except CompensationExecutionError as exc:
+                if adapter is not None:
+                    try:
+                        self._require_adapter(adapter, ("restore", "verify"))
+                    except CompensationExecutionError as exc:
+                        return self._finalize_failure(
+                            session,
+                            reason_code=exc.reason_code or "adapter_missing",
+                            reason=str(exc),
+                            journal_after=True,
+                            trace=self._configured_trace(),
+                        )
+                elif (
+                    self.adapter_name is None
+                    and not self._runner_default_allowed
+                ):
                     return self._finalize_failure(
                         session,
-                        reason_code=exc.reason_code or "adapter_missing",
-                        reason=str(exc),
+                        reason_code="adapter_missing",
+                        reason=(
+                            "compensation adapter with capture/restore/verify "
+                            "is required"
+                        ),
                         journal_after=True,
+                        trace=self._configured_trace(),
                     )
             timeout = self._timeout_for(plan)
             deadline = float(self._monotonic()) + timeout
+            trace = self._configured_trace()
             try:
-                raw_restore = _call_with_timeout(
-                    lambda: adapter.restore(
-                        plan, session.snapshot, session.target
-                    ),
+                raw_restore, trace = self._perform_operation(
+                    "restore",
+                    plan,
+                    session.target,
+                    use_noop=session.simulation,
                     deadline=deadline,
-                    monotonic=self._monotonic,
-                    label="restore",
                     timeout_seconds=timeout,
+                    snapshot=session.snapshot,
+                    cancel_event=cancel_event,
                 )
                 restored, _ = _parse_restore(raw_restore, plan)
                 if not restored:
@@ -1496,18 +1934,29 @@ class CompensationController:
                         reason_code="restore_failed",
                         reason="compensation adapter reported restoration failure",
                         journal_after=True,
+                        trace=trace,
                     )
-                raw_verify = _call_with_timeout(
-                    lambda: adapter.verify(
-                        plan, session.target, plan.expected_state_hash
-                    ),
+                raw_verify, trace = self._perform_operation(
+                    "verify",
+                    plan,
+                    session.target,
+                    use_noop=session.simulation,
                     deadline=deadline,
-                    monotonic=self._monotonic,
-                    label="verify",
                     timeout_seconds=timeout,
+                    expected_state_hash=plan.expected_state_hash,
+                    cancel_event=cancel_event,
                 )
                 verification = _parse_verification(
                     raw_verify, plan.expected_state_hash
+                )
+            except _OperationFailed as exc:
+                code = _failure_code(exc.error, "compensation_failed")
+                return self._finalize_failure(
+                    session,
+                    reason_code=code,
+                    reason=f"compensation failed: {exc.error}",
+                    journal_after=True,
+                    trace=exc.trace,
                 )
             except Exception as exc:
                 code = _failure_code(exc, "compensation_failed")
@@ -1516,6 +1965,7 @@ class CompensationController:
                     reason_code=code,
                     reason=f"compensation failed: {type(exc).__name__}: {exc}",
                     journal_after=True,
+                    trace=trace,
                 )
             if not verification.verified:
                 return self._finalize_failure(
@@ -1526,11 +1976,13 @@ class CompensationController:
                         f"{verification.reason or verification.reason_code}"
                     ),
                     journal_after=True,
+                    trace=trace,
                 )
             return self._finalize_success(
                 session,
                 restored=restored,
                 verified=True,
+                trace=trace,
             )
         finally:
             with self._lock:
@@ -1549,6 +2001,7 @@ class CompensationController:
         profile: Any = None,
         policy: Any = None,
         simulation: bool = False,
+        cancel_event: Optional[threading.Event] = None,
     ) -> CompensatedExecution:
         if type(simulation) is not bool:
             raise CompensationPlanInvalid("simulation must be a boolean")
@@ -1589,6 +2042,7 @@ class CompensationController:
                 profile=profile,
                 policy=policy,
                 simulation=simulation,
+                cancel_event=cancel_event,
             )
         except CompensationRuntimeError as exc:
             return CompensatedExecution(
@@ -1599,7 +2053,9 @@ class CompensationController:
         if simulation:
             return CompensatedExecution(
                 action_result=None,
-                compensation=self.compensate(session),
+                compensation=self.compensate(
+                    session, cancel_event=cancel_event
+                ),
             )
         action_result: Any = None
         action_error = ""
@@ -1607,7 +2063,7 @@ class CompensationController:
             action_result = action_fn()
         except Exception as exc:
             action_error = f"{type(exc).__name__}: {exc}"
-        compensation = self.compensate(session)
+        compensation = self.compensate(session, cancel_event=cancel_event)
         return CompensatedExecution(
             action_result=action_result,
             compensation=compensation,

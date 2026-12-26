@@ -204,22 +204,45 @@ All notable changes to the Pentx skill are documented here. The format follows
   `1819bca`): the default benchmark uses 20 measured samples after 2 unmeasured
   warm-ups, CI validates its JSON output, and snapshot fast paths preserve
   validation, integrity, and secret-scanning semantics.
-- D6 documentation drift guardrail (implemented on `feat/d6-docs-guardrail`):
+- D6 documentation drift guardrail (merged via PR #65, `c8c7869`):
   `scripts/tests/test_docs_consistency.py` validates relative links, ADR
   index/summaries, canonical documents, runtime/benchmark constants, and the
   PR-template D6 checklist.
+- D1a bounded fail-closed compensation runner (merged via PR #66, `517f34b`):
+  `scripts/lib/compensation_runner.py` implements the
+  `pentx-compensation-runner/1` protocol with one spawned Python worker per
+  operation, allowlisted `module:Class` adapters (`noop` only by default),
+  bounded request/response/stderr payloads, secret scanning, timeout and
+  cancellation with terminate/kill/reap, typed runner failures, and an
+  explicit-opt-in `in-process-explicit` diagnostic runner that is never used
+  as a fallback. Covered by runner unit tests and a Termux spawn smoke test.
+- D1b compensation controller and runner wiring (ADR-0014; implemented on
+  `feat/d1b-compensation-runner-wiring`): `CompensationController` constructs a
+  `SubprocessSpawnRunner` by default and accepts runner/allowlist/import-path
+  configuration plus an optional explicit runner; simulation always invokes the
+  allowlisted `noop` adapter through the runner even when a real adapter is
+  configured; unavailable runners, unlisted adapters, and runner failures map
+  to fail-closed compensation errors with no silent in-process fallback.
+  `CompensationResult` and journal `after` events expose additive
+  `execution_mode`, `explicit_opt_in`, and `fallback_used` traces without
+  payloads or secrets; explicitly injected adapter objects remain supported via
+  the traced `in-process-explicit` compatibility path. Integration tests cover
+  configuration, simulation routing, allowlisted real adapter execution,
+  runner unavailability, error mapping, and pre-cancellation.
 
 ### Changed
 
-- S5/C4/D4/D6 documentation alignment (documentation-only; no runtime behavior
-  change): status, backlog, acceptance criteria, release gate/checklist,
-  implementation plan, architecture, interfaces, ADR-0013, testing, risks,
-  READMEs, SKILL, and CHANGELOG now record PR #54–#64, S5 promotion to `main`
-  via PR #62 (`66a2416`, tag `pentx-autonomy-s5`), C4 (`pentx command`) merged
-  via PR #63 (`44c34cb`), D4 merged via PR #64 (`1819bca`), and the automated
-  D6 docs guardrail. The S5 tag does not include `pentx command`.
-  D1–D5 and E1–E4 are recorded only as proposals to validate (no
-  implementation commitment), including the D5 artex-phantom-inspired
+- S5/C4/D4/D6/D1 documentation alignment (documentation-only; no runtime
+  behavior change beyond D1b): status, backlog, acceptance criteria, release
+  gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
+  ADR-0014, testing, risks, READMEs, SKILL, and CHANGELOG now record PR
+  #54–#66, S5 promotion to `main` via PR #62 (`66a2416`, tag
+  `pentx-autonomy-s5`), C4 (`pentx command`) merged via PR #63 (`44c34cb`), D4
+  merged via PR #64 (`1819bca`), D6 merged via PR #65 (`c8c7869`), D1a merged
+  via PR #66 (`517f34b`), and D1b implemented on
+  `feat/d1b-compensation-runner-wiring`. The S5 tag does not include
+  `pentx command`. D2–D5 and E1–E4 are recorded only as proposals to validate
+  (no implementation commitment), including the D5 artex-phantom-inspired
   scope-proposal, mandatory traffic proxy, sandboxed shell/Kali, two-stage
   dynamic tooling, and persistent event-driven planner/bounded orchestration
   concepts; no AGPL code is imported.
@@ -355,8 +378,9 @@ All notable changes to the Pentx skill are documented here. The format follows
 - C4 (`pentx command`) was merged into `main` via PR #63 (`44c34cb`) after S5
   and is not part of `pentx-autonomy-s5`. The `pentx.py` help regression and
   the premature `MissionController` instantiation at `command_cli.py:454` were
-  fixed before merge. D4 was merged via PR #64 (`1819bca`) and D6 is in
-  progress on `feat/d6-docs-guardrail`.
+  fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
+  (`c8c7869`), and D1a via PR #66 (`517f34b`); D1b is implemented on
+  `feat/d1b-compensation-runner-wiring` (ADR-0014).
 - S5 release notes (`pentx-autonomy-s5`, promoted via PR #62): this release
   delivers business-impact labels/ranges, the A4 executive summary, the
   read-only `pentx observe` CLI/dashboard, canonical Co-Pilot/Auto-Pilot modes
@@ -372,7 +396,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   budget and passed on rerun; subsequently addressed by D4, PR #64). Security
   review, controlled gate demo, promotion through `feat/pentx-autonomy` to
   `main`, and tag creation are complete via PR #62.
-- D1–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
-  proposals to validate only; D4 is merged (PR #64) and D6 is in progress.
-  No implementation, schedule, or priority is committed for proposals. No AGPL
-  code is imported.
+- D2–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
+  proposals to validate only; D4 (PR #64) and D6 (PR #65) are merged, and D1 is
+  in progress (D1a merged via PR #66, D1b on
+  `feat/d1b-compensation-runner-wiring`, ADR-0014). No implementation,
+  schedule, or priority is committed for proposals. No AGPL code is imported.

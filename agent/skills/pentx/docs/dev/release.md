@@ -9,7 +9,7 @@
 
 ## Gates
 
-| Gate | Required | Status (2026-12-25) |
+| Gate | Required | Status (2026-12-26) |
 |---|---|---|
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
@@ -30,7 +30,7 @@ S5 including C1–C3 is promoted to `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`, synchronization commit `0d5d0f2`). The S5 release and tag
 remain without `pentx command`.
 
-## Post-S5 delivery (2026-12-25)
+## Post-S5 delivery (2026-12-26)
 
 C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`), with the
 `pentx.py` help regression and premature `MissionController` instantiation
@@ -38,8 +38,17 @@ C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`), with the
 performance) is merged into `main` via PR #64 (`1819bca`): 20 measured samples
 after 2 unmeasured warm-ups by default, CI JSON assertions, and
 validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
-is implemented on `feat/d6-docs-guardrail` with
-`scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1–D5
+is merged via PR #65 (`c8c7869`) with
+`scripts/tests/test_docs_consistency.py` and PR-template claim checks.
+
+D1 (compensation runner and controller wiring, ADR-0014) is in progress. D1a
+is merged via PR #66 (`517f34b`): `compensation_runner.py` provides the bounded
+`pentx-compensation-runner/1` protocol, one spawned worker per operation,
+allowlist-only adapters (`noop` by default), secret scanning, timeout/cancel/
+terminate/kill/reap, typed failures, and explicit-opt-in in-process diagnostics.
+D1b is implemented on `feat/d1b-compensation-runner-wiring`: controller default
+subprocess runner, simulation `noop` through the runner, payload-free
+execution-mode traces, fail-closed error mapping, and integration tests. D2–D5
 and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
@@ -122,8 +131,10 @@ CI green on Python 3.11–3.14, quality, CodeQL, and analyze.
 C4 (`pentx command`) is not part of `pentx-autonomy-s5`; it was subsequently
 merged into `main` via PR #63 (`44c34cb`). The `pentx.py` help regression and
 the premature `MissionController` instantiation at `command_cli.py:454` were
-fixed before merge. D4 was merged via PR #64 (`1819bca`) and D6 is in progress
-on `feat/d6-docs-guardrail`.
+fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
+(`c8c7869`), and D1a (compensation runner) via PR #66 (`517f34b`); D1b
+(controller wiring, ADR-0014) is implemented on
+`feat/d1b-compensation-runner-wiring`.
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -157,8 +168,9 @@ on `feat/d6-docs-guardrail`.
 - `--swarm` and `--obscura` are unavailable and rejected with exit code 2.
 - C4 (`pentx command`) is not part of the S5 tag; it was subsequently merged
   into `main` via PR #63 (`44c34cb`). D4 was subsequently merged via PR #64
-  (`1819bca`); D6 is in progress on `feat/d6-docs-guardrail`. D1–D5 and E1–E4
-  remain proposals only, not committed functionality.
+  (`1819bca`), D6 via PR #65 (`c8c7869`), and D1a via PR #66 (`517f34b`); D1b
+  (controller wiring, ADR-0014) is on `feat/d1b-compensation-runner-wiring`.
+  D2–D5 and E1–E4 remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.

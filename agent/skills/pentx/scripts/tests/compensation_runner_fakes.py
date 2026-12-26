@@ -13,6 +13,20 @@ from pathlib import Path
 LEAK_SECRET = "sk-" + "a" * 24
 
 
+class RoundTripAdapter:
+    def capture(self, plan, target):
+        return {
+            "snapshot_ref": plan["snapshot_ref"],
+            "state_hash": plan["expected_state_hash"],
+        }
+
+    def restore(self, plan, snapshot, target):
+        return {"restored": True, "restore_ref": plan["restore_ref"]}
+
+    def verify(self, plan, target, expected_state_hash):
+        return {"verified": True, "state_hash": expected_state_hash}
+
+
 class BlockedAdapter:
     def _block(self, plan):
         marker_dir = Path(plan["notes"])

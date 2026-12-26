@@ -11,9 +11,11 @@ C1 `done` (PR #59, `206ee69`), C2 `done` (PR #60, `ca83cc1`) et C3 `done`
 (PR #61, `63fd5af`) sont fusionnés dans `feat/s5-business-ux`. S5 incluant
 C1–C3 est promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ;
 le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans
-`main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`). D6 (garde-fou
-documentaire) est en cours sur `feat/d6-docs-guardrail` ; D1–D5/E1–E4 sont des
-propositions à valider. Dépend de S3, S4a et S4b.
+`main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 (garde-fou
+documentaire) via PR #65 (`c8c7869`) et D1a (runner de compensation borné,
+ADR-0014) via PR #66 (`517f34b`) ; D1b est implémenté sur
+`feat/d1b-compensation-runner-wiring` ; D2–D5/E1–E4 sont des propositions à
+valider. Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -163,17 +165,21 @@ C4 est fusionné dans `main` via PR #63 (`44c34cb`) ; il n'est pas inclus dans
 `pentx-autonomy-s5`. La régression d'aide `pentx.py` et l'instanciation
 prématurée de `MissionController` (`command_cli.py:454`) sont corrigées.
 
-### Hors périmètre S5 — D4, D6 et propositions post-D4
+### Hors périmètre S5 — D4, D6, D1 et propositions post-D4
 
 D4 (stabilité benchmark et performance snapshot) est fusionné dans `main` via
 PR #64 (`1819bca`) : 20 samples / 2 warm-ups par défaut, assertions JSON CI et
 chemins rapides snapshot sans affaiblissement des validations/secrets. D6
-(garde-fou documentaire) est implémenté sur `feat/d6-docs-guardrail` avec
-`scripts/tests/test_docs_consistency.py` et l'alignement des statuts. D1–D3,
-D5 et E1–E4 (isolation, rétention/compaction, harnais, architecture/ADR ;
-scope évolutif, proxy réseau obligatoire, sandbox shell/Kali, outils dynamiques
-en deux étapes, planner persistant/orchestration bornée) sont des propositions
-à valider, sans engagement. Détails et adaptations D5 inspirées
+(garde-fou documentaire) est fusionné via PR #65 (`c8c7869`) avec
+`scripts/tests/test_docs_consistency.py` et l'alignement des statuts. D1
+(isolation processus/compensations, ADR-0014) est en cours : D1a (runner borné,
+worker subprocess, allowlist, traces) est fusionné via PR #66 (`517f34b`) et
+D1b (câblage `CompensationController`, simulation `noop` subprocess, mapping
+d'erreurs, tests) est implémenté sur `feat/d1b-compensation-runner-wiring`.
+D2–D3, D5 et E1–E4 (rétention/compaction, harnais, architecture/ADR ; scope
+évolutif, proxy réseau obligatoire, sandbox shell/Kali, outils dynamiques en
+deux étapes, planner persistant/orchestration bornée) sont des propositions à
+valider, sans engagement. Détails et adaptations D5 inspirées
 d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
 `implementation-plan.md`.
 
@@ -188,9 +194,10 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   bindings immuables, sans chargement dynamique ni pouvoir supplémentaire ; le
   tag S5 ne comporte pas `pentx command`.
 - S5 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4
-  (`pentx command`) fusionné séparément via PR #63 (`44c34cb`) et D4 via PR #64
-  (`1819bca`) ; D6 en cours sur `feat/d6-docs-guardrail` ; propositions D1–D5 et
-  E1–E4 non implémentées.
+  (`pentx command`) fusionné séparément via PR #63 (`44c34cb`), D4 via PR #64
+  (`1819bca`), D6 via PR #65 (`c8c7869`) et D1a via PR #66 (`517f34b`) ; D1b
+  est sur `feat/d1b-compensation-runner-wiring` ; propositions D2–D5 et E1–E4
+  non implémentées.
 
 ## Démo
 

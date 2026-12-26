@@ -3,14 +3,16 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
-Current status (2026-12-25): C1–C3 were delivered on `feat/s5-business-ux`
+Current status (2026-12-26): C1–C3 were delivered on `feat/s5-business-ux`
 (PR #59–#61) and are included in S5, promoted to `main` via PR #62 (`66a2416`,
 tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
 (`44c34cb`); it adds the operator CLI over the closed command service and
 durable branch leases without dynamic loading or extra authority. D4 is merged
-via PR #64 (`1819bca`) and D6 adds the documentation drift guardrail. The
-contracts under "Deferred post-D4 contracts" are proposals only and are not
-implemented.
+via PR #64 (`1819bca`) and D6 is merged via PR #65 (`c8c7869`) with the
+documentation drift guardrail. D1 (ADR-0014) is in progress: D1a is merged via
+PR #66 (`517f34b`) and D1b controller wiring is implemented on
+`feat/d1b-compensation-runner-wiring`. The contracts under "Deferred post-D4
+contracts" are proposals only and are not implemented.
 
 ## Runtime contracts (C1)
 
@@ -126,6 +128,44 @@ destructive authority.
   `agents` (observation `schema_version` `1.3`) and reports binding errors
   through `integrity.issues` with source `bindings`. A catalog failure marks
   `bindings` as error without duplicating the catalog issue; never falls back.
+
+## Compensation runner and controller (D1)
+
+`scripts/lib/compensation_runner.py` (ADR-0014) provides the bounded,
+fail-closed execution boundary for compensation adapters:
+
+- Protocol identifier `pentx-compensation-runner/1`; execution modes
+  `subprocess-spawn` (default) and `in-process-explicit` (explicit opt-in only).
+- `SubprocessSpawnRunner` runs one spawned Python worker per operation without a
+  shell, uses a sanitized environment, bounds request/response/stderr and JSON
+  structure, scans payloads for secrets, enforces timeout and optional
+  `cancel_event`, and terminates/kills/reaps the worker. Typed errors cover
+  unavailable capabilities, timeout, cancellation, protocol violations, and
+  adapter/worker failures.
+- Adapters are selected by allowlisted name mapping to `module:Class`; the
+  default allowlist is `noop` only. Invalid allowlists and import paths fail
+  during construction.
+- `build_compensation_runner(mode="in-process-explicit",
+  allow_in_process=True)` is the only way to construct the diagnostic in-process
+  runner; it is never an automatic fallback.
+
+`CompensationController` uses the subprocess runner by default and accepts
+`runner`, `adapter_name`, `adapter_allowlist`, `adapter_import_paths`,
+`runner_mode`, and `allow_in_process`. An injected adapter object and an
+injected runner are mutually exclusive; adapter objects remain an explicit
+bounded-thread compatibility path traced as `in-process-explicit` with
+`explicit_opt_in=true` and `fallback_used=false`.
+
+- Simulation always invokes `adapter="noop"` through the runner, even when a
+  real adapter is configured. Simulation failure never falls back to the real
+  adapter and does not suspend the branch.
+- Real execution without an adapter and without a runner default fails closed
+  with `adapter_missing` before action execution. Runner failures map to
+  `CompensationTimeoutError` or `CompensationExecutionError` with the runner
+  reason code preserved.
+- `CompensationResult.to_dict()` and journal `after` details include
+  `execution_mode`, `explicit_opt_in`, and `fallback_used`; payloads, snapshots,
+  targets, and secrets are not included.
 
 ## Deferred post-D4 contracts (proposals only — not implemented)
 

@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–5, C1–C4, and D4 are complete; S0, S3, and S5 are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5` (S1/S2 shipped in S3; S4a/S4b in the programme branch). C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4 (benchmark stability and graph snapshot performance) is merged into `main` via PR #64 (`1819bca`). D6 (documentation drift guardrail) adds automated link/ADR/claim checks and the PR-template checklist. D1–D5 and E1–E4 remain proposals only (updated 2026-12-25).**
+Status: **Sprints 0–5, C1–C4, D4, and D6 are complete; S0, S3, and S5 are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5` (S1/S2 shipped in S3; S4a/S4b in the programme branch). C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4 (benchmark stability and graph snapshot performance) via PR #64 (`1819bca`); D6 (documentation drift guardrail) via PR #65 (`c8c7869`). D1 (compensation runner and controller wiring, ADR-0014) is in progress: D1a is merged via PR #66 (`517f34b`) and D1b is implemented on `feat/d1b-compensation-runner-wiring`. D2–D5 and E1–E4 remain proposals only (updated 2026-12-26).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -9,13 +9,17 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
-> The current implementation delivers the S0–S5 layers, C1–C4, and D4 on `main`
-> (S5 at `66a2416`, tag `pentx-autonomy-s5`; C4 via PR #63 at `44c34cb`; D4 via
-> PR #64 at `1819bca`). C1–C3 add runtime contracts, the closed command
+> The current implementation delivers the S0–S5 layers, C1–C4, D4, D6, and D1a
+> on `main` (S5 at `66a2416`, tag `pentx-autonomy-s5`; C4 via PR #63 at
+> `44c34cb`; D4 via PR #64 at `1819bca`; D6 via PR #65 at `c8c7869`; D1a via PR
+> #66 at `517f34b`). C1–C3 add runtime contracts, the closed command
 > service, the immutable module registry, and immutable bindings without dynamic
 > loading or extra authority; C4 adds the `pentx command` operator CLI over that
-> service and durable leases. D6 adds the documentation drift guardrail. It does
-> not yet satisfy the full target: D1–D5 and E1–E4 remain proposals only. See
+> service and durable leases. D6 adds the documentation drift guardrail. D1
+> (in progress, ADR-0014) adds a bounded compensation runner and controller
+> wiring: D1a is merged via PR #66 and D1b is implemented on
+> `feat/d1b-compensation-runner-wiring`. It does not yet satisfy the full
+> target: D2–D5 and E1–E4 remain proposals only. See
 > [`VISION.md`](VISION.md) and the accepted ADRs.
 
 ## Normative order
@@ -125,9 +129,13 @@ only by a new superseding ADR.
   tag `pentx-autonomy-s5`); the S5 release does not include `pentx command`.
   C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4
   (benchmark stability and graph snapshot performance) is merged via PR #64
-  (`1819bca`). D6 (documentation drift guardrail) adds automated checks in
-  `scripts/tests/test_docs_consistency.py` and the PR template. D1–D5 and
-  E1–E4 are proposals to validate only, not committed work.
+  (`1819bca`). D6 (documentation drift guardrail) is merged via PR #65
+  (`c8c7869`) and adds automated checks in
+  `scripts/tests/test_docs_consistency.py` and the PR template. D1a
+  (compensation runner) is merged via PR #66 (`517f34b`); D1b (controller
+  wiring, simulation `noop` subprocess, traces and tests) is implemented on
+  `feat/d1b-compensation-runner-wiring` (ADR-0014). D2–D5 and E1–E4 are
+  proposals to validate only, not committed work.
 
 ## Who should read what
 

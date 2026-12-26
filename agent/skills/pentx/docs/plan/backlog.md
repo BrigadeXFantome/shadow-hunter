@@ -3,7 +3,7 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
-Dernière mise à jour : 2026-12-25.
+Dernière mise à jour : 2026-12-26.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
@@ -21,9 +21,11 @@ et C3 (PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd
 sont fusionnés dans `feat/s5-business-ux` via PR #59 à #61 et inclus dans S5,
 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; le tag S5
 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans `main` via
-PR #63 (`44c34cb`) et D4 (stabilité benchmark/snapshots) via PR #64 (`1819bca`).
-D6 (garde-fou documentaire) est `in-progress` sur `feat/d6-docs-guardrail` ;
-D1–D5 et E1–E4 restent des propositions.
+PR #63 (`44c34cb`), D4 (stabilité benchmark/snapshots) via PR #64 (`1819bca`)
+et D6 (garde-fou documentaire) via PR #65 (`c8c7869`). D1 (isolation processus
+et compensations, ADR-0014) est `in-progress` : D1a fusionné via PR #66
+(`517f34b`) et D1b implémenté sur `feat/d1b-compensation-runner-wiring` ;
+D2–D5 et E1–E4 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -210,12 +212,22 @@ commande `pentx command` dans le tag S5.
 de chargement de snapshot sans affaiblissement des validations, de l'intégrité
 ni du scan de secrets.
 
-## D6 — garde-fou de dérive documentaire (`in-progress`)
+## D6 — garde-fou de dérive documentaire (`done`)
 
-**Statut : implémenté sur `feat/d6-docs-guardrail`.** Ajoute
+**Statut : fusionné dans `main` via PR #65 (`c8c7869`).** Ajoute
 `scripts/tests/test_docs_consistency.py` (liens relatifs, index/résumés ADR,
 documents canoniques, cohérence des constantes runtime/benchmark et checklist
 PR), la ligne D6 du template de PR, et l'alignement des statuts.
+
+## D1 — isolation processus et compensations (`in-progress`, ADR-0014)
+
+**Statut : D1a fusionné via PR #66 (`517f34b`) ; D1b implémenté sur
+`feat/d1b-compensation-runner-wiring`, PR à ouvrir.**
+
+| ID | Tâche | Statut | Notes |
+|---|---|---|---|
+| D1a | Runner borné `compensation_runner.py` | done | PR #66 (`517f34b`) : protocole JSON `pentx-compensation-runner/1`, worker subprocess par opération, allowlist (`noop` par défaut), limites, scan de secrets, timeout/annulation/reap, `in-process-explicit` sur opt-in, tests runner et smoke Termux |
+| D1b | Câblage `CompensationController` et traces | in-progress | Sur `feat/d1b-compensation-runner-wiring` : runner subprocess par défaut, simulation `noop` via runner sans fallback, traces `execution_mode`/`explicit_opt_in`/`fallback_used`, mapping d'erreurs et tests d'intégration ; validation locale OK (47 tests ciblés, suite complète 1236 tests), revue/PR à finaliser |
 
 ## Propositions post-D4 (à valider — sans engagement)
 
@@ -225,7 +237,6 @@ ne modifient pas le périmètre de S5.
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|
-| D1 | Isolation processus et compensations | R-21 ; processus/adaptateur isolé, annulable et fail-closed. |
 | D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; élargissement encadré du périmètre de tests et soak. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |

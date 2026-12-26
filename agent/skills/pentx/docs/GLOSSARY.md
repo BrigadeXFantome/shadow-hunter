@@ -18,6 +18,7 @@ criteria. Keep definitions short and link to the owning document.
 | **Break-glass** | An exceptional, explicitly signed operator action that temporarily relaxes a limit. It is always logged, time-bounded, and reviewed. |
 | **Co-Pilot** | Default autonomy mode: the agent executes tactically and suspends for operator input on strategic shifts. |
 | **Compensation** | A planned action that restores the target to its pre-action state after a state-changing or destructive action. Required for Tier 2/3 where feasible. |
+| **Compensation runner** | Bounded, fail-closed execution boundary for compensation capture/restore/verify. Spawns one worker per operation by default, allowlists adapters, and meters timeout/cancellation/termination. See ADR-0014. |
 | **Confidence** | A calibrated score in `[0, 1]` combining independent signals, source trust, freshness, and conflicts. It is not a probability of business impact. See ADR-0007. |
 | **Confirmed finding** | A finding with a replayable evidence artifact (raw output, hash, tool/version, timestamp, command, target). Without an artifact it is at most `Suspected` or `Simulated`. |
 | **Contextual root** | A scope root that may be enriched passively but not actively tested without an explicit authorization event. |

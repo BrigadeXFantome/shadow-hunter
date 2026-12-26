@@ -13,7 +13,7 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints 0–5, C1–C4, and D4 are complete: S0 (PR #20) and
+> replayable artifact. Sprints 0–5, C1–C4, D4, and D6 are complete: S0 (PR #20) and
 > S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
 > `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
 > milestone; S4a/S4b were delivered via PR #44–#52. S5 tasks and C1–C3 were
@@ -26,8 +26,12 @@ metadata:
 > snapshot performance) is merged into `main` via PR #64 (`1819bca`): 20
 > measured samples / 2 warm-ups by default, CI JSON assertions, and
 > validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
-> adds `scripts/tests/test_docs_consistency.py` and PR-template claim checks.
-> D1–D5 and E1–E4 are proposals only, not committed functionality.
+> is merged via PR #65 (`c8c7869`) and adds
+> `scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1
+> (bounded compensation runner and controller wiring, ADR-0014) is in progress:
+> D1a is merged via PR #66 (`517f34b`) and D1b is implemented on
+> `feat/d1b-compensation-runner-wiring`. D2–D5 and E1–E4 are proposals only,
+> not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified

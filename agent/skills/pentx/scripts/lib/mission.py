@@ -54,6 +54,11 @@ from run_context import RunContext
 from scope_context import ScopeContext
 from session import SESSION_FILENAME, SessionRecord, SessionStore
 from skill_pack import SkillPackRegistry
+from storage_retention import (
+    StorageRetentionConfig,
+    StorageRetentionConfigError,
+    resolve_storage_retention_config,
+)
 from target_profile import TargetProfile
 
 
@@ -316,8 +321,24 @@ class MissionController:
         compensation_controller: Optional[Any] = None,
         compensation_plans: Optional[Any] = None,
         confidence_policy: Optional[Any] = None,
+        retention_config: Optional[StorageRetentionConfig] = None,
+        config_path: Optional[Any] = None,
     ):
         self.target = str(target)
+        if retention_config is None:
+            self.retention_config = resolve_storage_retention_config(
+                config_path=config_path
+            )
+        elif isinstance(retention_config, StorageRetentionConfig):
+            if config_path is not None:
+                raise StorageRetentionConfigError(
+                    "config_path cannot be combined with retention_config"
+                )
+            self.retention_config = retention_config
+        else:
+            raise StorageRetentionConfigError(
+                "retention_config must be a StorageRetentionConfig"
+            )
         self.confidence_policy = ConfidencePolicy.from_value(confidence_policy)
         self.target_port = int(target_port) if target_port else None
         self.goal = str(goal or "RECON").upper()
@@ -1122,6 +1143,7 @@ class MissionController:
             self.graph_snapshot_path,
             mission_id=state.mission_id,
             actor="mission-graph",
+            retention_config=self.retention_config,
         )
         self.graph_loader = loader
         load_started = time.monotonic()

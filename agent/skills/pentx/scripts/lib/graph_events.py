@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import threading
 import uuid
 from contextlib import contextmanager
@@ -23,11 +24,47 @@ from types import MappingProxyType
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Tuple, Union
 
 from findings_schema import _configured_patterns_present, find_secret_patterns
+from storage_retention import (
+    RETENTION_LEDGER_FILENAME,
+    RetentionAuditError,
+    RetentionAuditLedger,
+)
 
 
 GRAPH_EVENT_SCHEMA_VERSION = "1.0"
 GENESIS_PREV_HASH = "genesis"
 GRAPH_EVENTS_FILENAME = "graph-events.jsonl"
+GRAPH_COMPACTION_ACTION = "graph_compaction"
+GRAPH_CHECKPOINT_GENESIS_ID = "genesis"
+_CHECKPOINT_ID_RE = re.compile(r"^ckpt-[0-9a-f]{32}$")
+_ARCHIVE_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_CHECKPOINT_FIELDS = frozenset(
+    {
+        "checkpoint_id",
+        "sequence",
+        "previous_checkpoint_id",
+        "mission_id",
+        "graph_version",
+        "last_event_hash",
+        "graph_schema_version",
+        "snapshot_schema_version",
+        "snapshot_state_checksum",
+        "snapshot_checksum",
+        "archive",
+    }
+)
+_CHECKPOINT_ARCHIVE_FIELDS = frozenset(
+    {
+        "filename",
+        "sha256",
+        "bytes",
+        "event_count",
+        "first_graph_version",
+        "last_graph_version",
+        "anchor_prev_hash",
+        "last_event_hash",
+    }
+)
 MAX_JSON_DEPTH = 12
 MAX_JSON_ITEMS = 2000
 MAX_JSON_STRING = 32 * 1024
@@ -628,6 +665,186 @@ def _fsync_directory(path: Path) -> None:
         os.close(fd)
 
 
+def ensure_private_directory(path: Path) -> None:
+    missing: List[Path] = []
+    current = Path(path)
+    while not current.exists():
+        missing.append(current)
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    for directory in reversed(missing):
+        try:
+            directory.mkdir(mode=0o700, exist_ok=True)
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+
+
+def default_retention_path(events_path: Path) -> Path:
+    events_path = Path(events_path)
+    parent = events_path.parent
+    mission_dir = parent.parent if parent.name == "graph" else parent
+    return mission_dir / RETENTION_LEDGER_FILENAME
+
+
+def graph_archive_filename(events_path: Any, checkpoint_id: str) -> str:
+    path = Path(events_path)
+    return f"{path.stem}.segment-{checkpoint_id}.jsonl"
+
+
+def compute_checkpoint_id(checkpoint: Mapping[str, Any]) -> str:
+    basis: Dict[str, Any] = {
+        key: value
+        for key, value in checkpoint.items()
+        if key not in ("checkpoint_id", "snapshot_checksum")
+    }
+    archive = basis.get("archive")
+    if type(archive) is dict:
+        basis["archive"] = {
+            key: value
+            for key, value in archive.items()
+            if key != "filename"
+        }
+    digest = hashlib.sha256(canonical_json(basis)).hexdigest()
+    return f"ckpt-{digest[:32]}"
+
+
+def _validate_checkpoint_record(
+    raw: Any,
+    *,
+    events_path: Path,
+    mission_id: str,
+    expected_sequence: int,
+    previous: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    if type(raw) is not dict or set(raw) != _CHECKPOINT_FIELDS:
+        raise GraphIntegrityError("graph checkpoint fields are invalid")
+    for key in (
+        "checkpoint_id",
+        "previous_checkpoint_id",
+        "mission_id",
+        "last_event_hash",
+        "snapshot_state_checksum",
+        "snapshot_checksum",
+    ):
+        if not isinstance(raw.get(key), str) or not raw.get(key):
+            raise GraphIntegrityError(f"graph checkpoint {key} is invalid")
+    for key in (
+        "sequence",
+        "graph_version",
+        "graph_schema_version",
+        "snapshot_schema_version",
+    ):
+        value = raw.get(key)
+        if type(value) is not int or value < 0:
+            raise GraphIntegrityError(f"graph checkpoint {key} is invalid")
+    checkpoint_id = raw["checkpoint_id"]
+    if not _CHECKPOINT_ID_RE.fullmatch(checkpoint_id):
+        raise GraphIntegrityError("graph checkpoint id is invalid")
+    if raw["sequence"] != expected_sequence:
+        raise GraphIntegrityError("graph checkpoint sequence is invalid")
+    if raw["mission_id"] != mission_id:
+        raise GraphIntegrityError("graph checkpoint belongs to another mission")
+    if not _HASH_RE.fullmatch(raw["last_event_hash"]):
+        raise GraphIntegrityError("graph checkpoint last_event_hash is invalid")
+    if not _HASH_RE.fullmatch(raw["snapshot_state_checksum"]):
+        raise GraphIntegrityError(
+            "graph checkpoint snapshot state checksum is invalid"
+        )
+    if not _HASH_RE.fullmatch(raw["snapshot_checksum"]):
+        raise GraphIntegrityError("graph checkpoint snapshot checksum is invalid")
+    if previous is None:
+        if (
+            expected_sequence != 1
+            or checkpoint_id == GRAPH_CHECKPOINT_GENESIS_ID
+            or raw["previous_checkpoint_id"] != GRAPH_CHECKPOINT_GENESIS_ID
+        ):
+            raise GraphIntegrityError("graph checkpoint genesis anchor is invalid")
+    else:
+        if raw["previous_checkpoint_id"] != previous["checkpoint_id"]:
+            raise GraphIntegrityError("graph checkpoint chain is broken")
+        if raw["graph_version"] <= previous["graph_version"]:
+            raise GraphIntegrityError("graph checkpoint versions are not increasing")
+    if raw["graph_version"] <= 0:
+        raise GraphIntegrityError("graph checkpoint graph_version is invalid")
+    archive = raw.get("archive")
+    if type(archive) is not dict or set(archive) != _CHECKPOINT_ARCHIVE_FIELDS:
+        raise GraphIntegrityError("graph checkpoint archive metadata is invalid")
+    for key in ("filename", "sha256", "anchor_prev_hash", "last_event_hash"):
+        if not isinstance(archive.get(key), str) or not archive.get(key):
+            raise GraphIntegrityError(f"graph checkpoint archive {key} is invalid")
+    for key in ("bytes", "event_count", "first_graph_version", "last_graph_version"):
+        value = archive.get(key)
+        if type(value) is not int or value <= 0:
+            raise GraphIntegrityError(f"graph checkpoint archive {key} is invalid")
+    if not _ARCHIVE_HASH_RE.fullmatch(archive["sha256"]):
+        raise GraphIntegrityError("graph checkpoint archive checksum is invalid")
+    if not _HASH_RE.fullmatch(archive["last_event_hash"]):
+        raise GraphIntegrityError("graph checkpoint archive last hash is invalid")
+    if archive["filename"] != basename_checkpoint_archive(events_path, checkpoint_id):
+        raise GraphIntegrityError("graph checkpoint archive filename is invalid")
+    if archive["anchor_prev_hash"] != (
+        GENESIS_PREV_HASH
+        if previous is None
+        else previous["last_event_hash"]
+    ):
+        raise GraphIntegrityError("graph checkpoint archive anchor is invalid")
+    previous_version = 0 if previous is None else previous["graph_version"]
+    if archive["first_graph_version"] != previous_version + 1:
+        raise GraphIntegrityError("graph checkpoint archive range is invalid")
+    if archive["last_graph_version"] != raw["graph_version"]:
+        raise GraphIntegrityError("graph checkpoint archive version is invalid")
+    if archive["last_event_hash"] != raw["last_event_hash"]:
+        raise GraphIntegrityError("graph checkpoint archive hash is invalid")
+    if archive["event_count"] != raw["graph_version"] - previous_version:
+        raise GraphIntegrityError("graph checkpoint archive count is invalid")
+    try:
+        from asset_graph import GRAPH_SCHEMA_VERSION
+
+        from graph_loader import SNAPSHOT_SCHEMA_VERSION
+    except ImportError as exc:
+        raise GraphIntegrityError("graph schema versions are unavailable") from exc
+    if raw["graph_schema_version"] != GRAPH_SCHEMA_VERSION:
+        raise GraphIntegrityError("graph checkpoint graph schema is unsupported")
+    if raw["snapshot_schema_version"] != SNAPSHOT_SCHEMA_VERSION:
+        raise GraphIntegrityError("graph checkpoint snapshot schema is unsupported")
+    if compute_checkpoint_id(raw) != checkpoint_id:
+        raise GraphIntegrityError("graph checkpoint id mismatch")
+    return copy.deepcopy(raw)
+
+
+def basename_checkpoint_archive(events_path: Path, checkpoint_id: str) -> str:
+    return graph_archive_filename(events_path, checkpoint_id)
+
+
+def load_graph_checkpoints(ledger: RetentionAuditLedger, *, events_path: Path, mission_id: str) -> List[Dict[str, Any]]:
+    try:
+        records = ledger.read()
+    except RetentionAuditError as exc:
+        raise GraphIntegrityError("retention audit ledger is invalid") from exc
+    checkpoints: List[Dict[str, Any]] = []
+    for record in records:
+        if record.get("action") != GRAPH_COMPACTION_ACTION:
+            continue
+        details = record.get("details")
+        if type(details) is not dict or type(details.get("checkpoint")) is not dict:
+            raise GraphIntegrityError("graph compaction audit record is invalid")
+        raw_checkpoint = details["checkpoint"]
+        checkpoint = _validate_checkpoint_record(
+            raw_checkpoint,
+            events_path=events_path,
+            mission_id=mission_id,
+            expected_sequence=len(checkpoints) + 1,
+            previous=checkpoints[-1] if checkpoints else None,
+        )
+        if record.get("mission_id") != mission_id:
+            raise GraphIntegrityError("graph compaction audit record belongs to another mission")
+        checkpoints.append(checkpoint)
+    return checkpoints
+
+
 def _integrity_detail(exc: BaseException) -> str:
     text = str(exc)
     prefix = "Integrity-Error: "
@@ -646,6 +863,11 @@ class _LoadedLog:
     needs_newline: bool
     truncated_tail: bool
     bytes_removed: int = 0
+    active_events: List[Dict[str, Any]] = field(default_factory=list)
+    active_tail_events: List[Dict[str, Any]] = field(default_factory=list)
+    active_pre_switch: bool = False
+    checkpoint: Optional[Dict[str, Any]] = None
+    checkpoints: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class GraphEventLog:
@@ -658,6 +880,7 @@ class GraphEventLog:
         mission_id: str,
         actor: str = "graph",
         schema_version: str = GRAPH_EVENT_SCHEMA_VERSION,
+        retention_path: Any = None,
     ):
         self.path = Path(path)
         self.mission_id = require_text(
@@ -668,6 +891,14 @@ class GraphEventLog:
             raise GraphValidationError("unsupported graph event schema version")
         self.schema_version = schema_version
         self.lock_path = self.path.with_name(self.path.name + ".lock")
+        self.retention_path = (
+            Path(retention_path)
+            if retention_path is not None
+            else default_retention_path(self.path)
+        )
+        self.ledger = RetentionAuditLedger(
+            self.retention_path, mission_id=self.mission_id
+        )
         self._thread_lock = _thread_lock(self.path)
         self._events: List[Dict[str, Any]] = []
         self._event_ids: Set[str] = set()
@@ -675,12 +906,17 @@ class GraphEventLog:
         self._last_graph_version = 0
         self._valid_length = 0
         self._needs_newline = False
+        self._checkpoints: List[Dict[str, Any]] = []
+        self._last_checkpoint: Optional[Dict[str, Any]] = None
+        self._active_events: List[Dict[str, Any]] = []
+        self._active_tail_events: List[Dict[str, Any]] = []
+        self._active_pre_switch = False
         self.truncated_tail = False
         self._integrity_error: Optional[GraphIntegrityError] = None
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_directory(self.path.parent)
         with self._thread_lock:
             fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
             try:
@@ -732,47 +968,37 @@ class GraphEventLog:
             )
         return event
 
-    def _load_unlocked(self, *, repair_tail: bool = False) -> _LoadedLog:
-        self._events = []
-        self._event_ids = set()
-        self._last_hash = GENESIS_PREV_HASH
-        self._last_graph_version = 0
-        self._valid_length = 0
-        self._needs_newline = False
-        self.truncated_tail = False
-        if not self.path.exists():
-            return _LoadedLog(
-                events=[],
-                event_ids=set(),
-                last_hash=GENESIS_PREV_HASH,
-                last_graph_version=0,
-                valid_length=0,
-                needs_newline=False,
-                truncated_tail=False,
-            )
-        self._ensure_permissions()
+    def _decode_line(self, raw_line: bytes, index: int) -> Dict[str, Any]:
+        if b"\x00" in raw_line:
+            raise GraphValidationError("event log record contains NUL")
         try:
-            data = self.path.read_bytes()
-        except OSError as exc:
-            raise GraphIntegrityError("event log is unreadable") from exc
+            text = raw_line.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise GraphValidationError(
+                "event log record is not valid UTF-8"
+            ) from exc
+        try:
+            decoded = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise GraphValidationError(
+                "event log record is not valid JSON"
+            ) from exc
+        return validate_event_envelope(
+            decoded,
+            expected_mission_id=self.mission_id,
+            verify_hash=True,
+        )
+
+    def _decode_active_data(
+        self, data: bytes
+    ) -> Tuple[List[Dict[str, Any]], int, bool, bool, int]:
         if not data:
-            return _LoadedLog(
-                events=[],
-                event_ids=set(),
-                last_hash=GENESIS_PREV_HASH,
-                last_graph_version=0,
-                valid_length=0,
-                needs_newline=False,
-                truncated_tail=False,
-            )
+            return [], 0, False, False, 0
         ends_newline = data.endswith(b"\n")
         raw_lines = data.split(b"\n")
         if ends_newline:
             raw_lines.pop()
         events: List[Dict[str, Any]] = []
-        event_ids: Set[str] = set()
-        previous_hash = GENESIS_PREV_HASH
-        previous_version = 0
         offset = 0
         line_start = 0
         truncated_tail = False
@@ -786,67 +1012,290 @@ class GraphEventLog:
                 continue
             line_start = offset
             try:
-                if b"\x00" in raw_line:
-                    raise GraphValidationError("event log record contains NUL")
-                try:
-                    text = raw_line.decode("utf-8")
-                except UnicodeDecodeError as exc:
-                    raise GraphValidationError(
-                        "event log record is not valid UTF-8"
-                    ) from exc
-                try:
-                    decoded = json.loads(text)
-                except json.JSONDecodeError as exc:
-                    raise GraphValidationError(
-                        "event log record is not valid JSON"
-                    ) from exc
-                event = self._validate_record(
-                    decoded,
-                    index,
-                    previous_hash=previous_hash,
-                    previous_version=previous_version,
-                )
-                event_id = str(event["event_id"])
-                if event_id in event_ids:
-                    raise GraphIntegrityError(
-                        f"event log record {index} repeats an event id"
-                    )
+                event = self._decode_line(raw_line, index)
             except (GraphValidationError, GraphIntegrityError) as exc:
                 if is_last and not has_newline:
                     truncated_tail = True
                     break
                 detail = _integrity_detail(exc)
-                if isinstance(exc, GraphValidationError):
-                    raise GraphIntegrityError(
-                        f"event log record {index}: {detail}"
-                    ) from exc
-                raise GraphIntegrityError(str(exc)) from exc
+                raise GraphIntegrityError(
+                    f"event log record {index}: {detail}"
+                ) from exc
             events.append(event)
-            event_ids.add(event_id)
-            previous_hash = str(event["hash"])
-            previous_version = int(event["graph_version"])
             offset += len(raw_line) + (1 if has_newline else 0)
             if not has_newline:
                 needs_newline = True
         valid_length = line_start if truncated_tail else offset
         if len(data) < valid_length:
             valid_length = len(data)
+        bytes_removed = (len(data) - valid_length) if truncated_tail else 0
+        return events, valid_length, needs_newline, truncated_tail, bytes_removed
+
+    def _validate_chain(
+        self,
+        events: List[Dict[str, Any]],
+        *,
+        previous_hash: str,
+        previous_version: int,
+        seen_ids: Optional[Set[str]] = None,
+        start_index: int = 1,
+    ) -> Tuple[str, int]:
+        for offset, event in enumerate(events):
+            index = start_index + offset
+            if event["prev_hash"] != previous_hash:
+                raise GraphIntegrityError(
+                    f"event log record {index} breaks the hash chain"
+                )
+            if int(event["graph_version"]) != previous_version + 1:
+                raise GraphIntegrityError(
+                    f"event log record {index} breaks graph version continuity"
+                )
+            event_id = str(event["event_id"])
+            if seen_ids is not None:
+                if event_id in seen_ids:
+                    raise GraphIntegrityError(
+                        f"event log record {index} repeats an event id"
+                    )
+                seen_ids.add(event_id)
+            previous_hash = str(event["hash"])
+            previous_version = int(event["graph_version"])
+        return previous_hash, previous_version
+
+    def _load_archive_segment(
+        self,
+        checkpoint: Dict[str, Any],
+        archive_ids: Set[str],
+        index_offset: int,
+    ) -> List[Dict[str, Any]]:
+        metadata = checkpoint["archive"]
+        archive_path = self.path.with_name(metadata["filename"])
+        if not archive_path.exists() or not archive_path.is_file():
+            raise GraphIntegrityError("retained graph archive is missing")
+        try:
+            os.chmod(archive_path, 0o600)
+        except OSError:
+            pass
+        try:
+            data = archive_path.read_bytes()
+        except OSError as exc:
+            raise GraphIntegrityError("retained graph archive is unreadable") from exc
+        if len(data) != metadata["bytes"]:
+            raise GraphIntegrityError("retained graph archive size mismatch")
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        if not hmac.compare_digest(digest, metadata["sha256"]):
+            raise GraphIntegrityError("retained graph archive checksum mismatch")
+        if not data.endswith(b"\n"):
+            raise GraphIntegrityError("retained graph archive is truncated")
+        raw_lines = data.split(b"\n")
+        raw_lines.pop()
+        events: List[Dict[str, Any]] = []
+        for index, raw_line in enumerate(raw_lines, start=1):
+            if raw_line == b"":
+                raise GraphIntegrityError(
+                    f"event log archive record {index} is empty"
+                )
+            try:
+                events.append(self._decode_line(raw_line, index))
+            except (GraphValidationError, GraphIntegrityError) as exc:
+                raise GraphIntegrityError(
+                    f"event log archive record {index}: {_integrity_detail(exc)}"
+                ) from exc
+        previous_version = metadata["first_graph_version"] - 1
+        previous_hash = (
+            GENESIS_PREV_HASH
+            if index_offset == 0
+            else metadata["anchor_prev_hash"]
+        )
+        self._validate_chain(
+            events,
+            previous_hash=previous_hash,
+            previous_version=previous_version,
+            seen_ids=archive_ids,
+            start_index=index_offset + 1,
+        )
+        if len(events) != metadata["event_count"]:
+            raise GraphIntegrityError("retained graph archive count mismatch")
+        if int(events[0]["graph_version"]) != metadata["first_graph_version"]:
+            raise GraphIntegrityError("retained graph archive start mismatch")
+        if int(events[-1]["graph_version"]) != metadata["last_graph_version"]:
+            raise GraphIntegrityError("retained graph archive end mismatch")
+        if str(events[-1]["hash"]) != metadata["last_event_hash"]:
+            raise GraphIntegrityError("retained graph archive anchor mismatch")
+        return events
+
+    def _load_archives(
+        self, checkpoints: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], Set[str]]:
+        archive_events: List[Dict[str, Any]] = []
+        archive_ids: Set[str] = set()
+        for checkpoint in checkpoints:
+            archive_events.extend(
+                self._load_archive_segment(
+                    checkpoint, archive_ids, len(archive_events)
+                )
+            )
+        return archive_events, archive_ids
+
+    def _reset_loaded_state_unlocked(self) -> None:
+        self._events = []
+        self._event_ids = set()
+        self._last_hash = GENESIS_PREV_HASH
+        self._last_graph_version = 0
+        self._valid_length = 0
+        self._needs_newline = False
+        self._checkpoints = []
+        self._last_checkpoint = None
+        self._active_events = []
+        self._active_tail_events = []
+        self._active_pre_switch = False
+        self.truncated_tail = False
+
+    def _load_unlocked(self, *, repair_tail: bool = False) -> _LoadedLog:
+        self._reset_loaded_state_unlocked()
+        checkpoints = load_graph_checkpoints(
+            self.ledger, events_path=self.path, mission_id=self.mission_id
+        )
+        latest = checkpoints[-1] if checkpoints else None
+        if not self.path.exists():
+            if latest is not None:
+                raise GraphIntegrityError(
+                    "active graph event log is missing after checkpoint"
+                )
+            data = b""
+        else:
+            self._ensure_permissions()
+            try:
+                data = self.path.read_bytes()
+            except OSError as exc:
+                raise GraphIntegrityError("event log is unreadable") from exc
+        (
+            active_events,
+            valid_length,
+            needs_newline,
+            truncated_tail,
+            bytes_removed,
+        ) = self._decode_active_data(data)
+        if latest is None:
+            event_ids: Set[str] = set()
+            previous_hash, previous_version = self._validate_chain(
+                active_events,
+                previous_hash=GENESIS_PREV_HASH,
+                previous_version=0,
+                seen_ids=event_ids,
+            )
+            full_events = active_events
+            active_tail_events = active_events
+            archive_ids: Set[str] = set(event_ids)
+            active_pre_switch = False
+        else:
+            archive_events, archive_ids = self._load_archives(checkpoints)
+            previous_cp = checkpoints[-2] if len(checkpoints) > 1 else None
+            previous_hash_anchor = (
+                GENESIS_PREV_HASH
+                if previous_cp is None
+                else str(previous_cp["last_event_hash"])
+            )
+            previous_version_anchor = (
+                0 if previous_cp is None else int(previous_cp["graph_version"])
+            )
+            if not active_events:
+                active_tail_events = []
+                active_pre_switch = False
+                full_events = archive_events
+            else:
+                first_hash = str(active_events[0]["prev_hash"])
+                first_version = int(active_events[0]["graph_version"])
+                if (
+                    first_hash == str(latest["last_event_hash"])
+                    and first_version == int(latest["graph_version"]) + 1
+                ):
+                    tail_ids = set(archive_ids)
+                    self._validate_chain(
+                        active_events,
+                        previous_hash=str(latest["last_event_hash"]),
+                        previous_version=int(latest["graph_version"]),
+                        seen_ids=tail_ids,
+                        start_index=len(archive_events) + 1,
+                    )
+                    active_tail_events = active_events
+                    active_pre_switch = False
+                    full_events = archive_events + active_tail_events
+                elif (
+                    first_hash == previous_hash_anchor
+                    and first_version == previous_version_anchor + 1
+                ):
+                    local_ids: Set[str] = set()
+                    self._validate_chain(
+                        active_events,
+                        previous_hash=previous_hash_anchor,
+                        previous_version=previous_version_anchor,
+                        seen_ids=local_ids,
+                    )
+                    expected_count = int(latest["graph_version"]) - previous_version_anchor
+                    expected_prefix = archive_events[
+                        previous_version_anchor:int(latest["graph_version"])
+                    ]
+                    if (
+                        len(active_events) < expected_count
+                        or active_events[:expected_count] != expected_prefix
+                    ):
+                        raise GraphIntegrityError(
+                            "active event log does not match retained graph archive"
+                        )
+                    active_tail_events = active_events[expected_count:]
+                    tail_ids = set(archive_ids)
+                    self._validate_chain(
+                        active_tail_events,
+                        previous_hash=str(latest["last_event_hash"]),
+                        previous_version=int(latest["graph_version"]),
+                        seen_ids=tail_ids,
+                    )
+                    active_pre_switch = True
+                    full_events = archive_events + active_tail_events
+                else:
+                    raise GraphIntegrityError(
+                        "active event log does not anchor to graph checkpoint"
+                    )
+            previous_hash = (
+                str(full_events[-1]["hash"])
+                if full_events
+                else str(latest["last_event_hash"])
+            )
+            previous_version = (
+                int(full_events[-1]["graph_version"])
+                if full_events
+                else int(latest["graph_version"])
+            )
+            event_ids = set(archive_ids)
+            event_ids.update(
+                str(event["event_id"]) for event in active_tail_events
+            )
         loaded = _LoadedLog(
-            events=events,
+            events=full_events,
             event_ids=event_ids,
             last_hash=previous_hash,
             last_graph_version=previous_version,
             valid_length=valid_length,
             needs_newline=needs_newline,
             truncated_tail=truncated_tail,
-            bytes_removed=(len(data) - valid_length) if truncated_tail else 0,
+            bytes_removed=bytes_removed,
+            active_events=active_events if latest is not None else full_events,
+            active_tail_events=active_tail_events,
+            active_pre_switch=active_pre_switch,
+            checkpoint=latest,
+            checkpoints=checkpoints,
         )
-        self._events = events
+        self._events = list(full_events)
         self._event_ids = event_ids
         self._last_hash = previous_hash
         self._last_graph_version = previous_version
         self._valid_length = valid_length
         self._needs_newline = needs_newline
+        self._checkpoints = checkpoints
+        self._last_checkpoint = latest
+        self._active_events = list(loaded.active_events)
+        self._active_tail_events = list(active_tail_events)
+        self._active_pre_switch = active_pre_switch
         self.truncated_tail = truncated_tail
         if truncated_tail and repair_tail:
             self._truncate_unlocked(valid_length)
@@ -866,6 +1315,38 @@ class GraphEventLog:
         except OSError as exc:
             raise GraphWriteError(
                 f"failed to repair graph event log tail: {exc}"
+            ) from exc
+
+    def _write_active_atomic_unlocked(self, data: bytes) -> None:
+        parent = self.path.parent
+        temp_path: Optional[Path] = None
+        try:
+            ensure_private_directory(parent)
+            fd, temp_name = tempfile.mkstemp(
+                prefix=f".{self.path.name}.",
+                suffix=".tmp",
+                dir=str(parent),
+            )
+            temp_path = Path(temp_name)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.chmod(temp_path, 0o600)
+                os.replace(str(temp_path), str(self.path))
+                temp_path = None
+                os.chmod(self.path, 0o600)
+                _fsync_directory(parent)
+            finally:
+                if temp_path is not None:
+                    try:
+                        temp_path.unlink()
+                    except OSError:
+                        pass
+        except OSError as exc:
+            raise GraphWriteError(
+                f"failed to switch graph event active tail: {exc}"
             ) from exc
 
     def _load_locked(self, *, repair_tail: bool = False) -> _LoadedLog:
@@ -890,6 +1371,18 @@ class GraphEventLog:
 
     def verify(self) -> int:
         return len(self.replay())
+
+    def checkpoints(self) -> List[Dict[str, Any]]:
+        with self._locked():
+            self._load_locked()
+        return copy.deepcopy(self._checkpoints)
+
+    def latest_checkpoint(self) -> Optional[Dict[str, Any]]:
+        with self._locked():
+            self._load_locked()
+        if self._last_checkpoint is None:
+            return None
+        return copy.deepcopy(self._last_checkpoint)
 
     @property
     def events(self) -> List[Dict[str, Any]]:
@@ -966,6 +1459,17 @@ class GraphEventLog:
             loaded = self._load_locked()
             if loaded.truncated_tail:
                 raise self._truncated_read_only_error()
+            if loaded.active_pre_switch:
+                tail_bytes = b"".join(
+                    canonical_json(event) + b"\n"
+                    for event in loaded.active_tail_events
+                )
+                self._write_active_atomic_unlocked(tail_bytes)
+                loaded.needs_newline = False
+                self._valid_length = len(tail_bytes)
+                self._needs_newline = False
+                self._active_events = list(loaded.active_tail_events)
+                self._active_pre_switch = False
             try:
                 validated = validate_event_envelope(
                     raw,

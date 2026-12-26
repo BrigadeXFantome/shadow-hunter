@@ -362,7 +362,8 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 fast=False, skip_nmap=False, skip_nuclei=False, no_rea=False,
                 interactive=None, scope=None, excluded=None, ports=None,
                 target_port=None, wait_approval=False, approval_timeout=300,
-                approval_id=None, skill_packs=None):
+                approval_id=None, skill_packs=None, retention_config=None,
+                config_path=None):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
@@ -398,6 +399,8 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         approval_timeout=approval_timeout,
         approval_id=approval_id,
         skill_packs=skill_packs,
+        retention_config=retention_config,
+        config_path=config_path,
     )
     return controller.run()
 

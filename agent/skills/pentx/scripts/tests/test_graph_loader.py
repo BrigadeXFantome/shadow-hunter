@@ -25,8 +25,10 @@ from graph_events import (
 )
 from graph_loader import (
     DEFAULT_SNAPSHOT_FILENAME,
+    SNAPSHOT_V1_SCHEMA_VERSION,
     SNAPSHOT_SCHEMA_VERSION,
     GraphLoader,
+    migrate_snapshot_v1_to_v2,
 )
 
 MISSION = "mission-loader-test"
@@ -277,8 +279,19 @@ class GraphLoaderTest(unittest.TestCase):
         self.assertEqual(result["graph_version"], 5)
         self.assertEqual(result["last_event_hash"], loader.graph.last_event_hash)
         self.assertEqual(result["policy_version"], "2026.12")
+        self.assertEqual(result["checkpoint_id"], "genesis")
+        self.assertEqual(result["graph_schema_version"], 1)
+        expected_payload = loader.graph.to_dict()
+        expected_payload.update(
+            {
+                "snapshot_schema_version": SNAPSHOT_SCHEMA_VERSION,
+                "graph_schema_version": 1,
+                "checkpoint_id": "genesis",
+            }
+        )
+        expected_payload.pop("schema_version", None)
         self.assertEqual(
-            result["checksum_sha256"], compute_checksum(loader.graph.to_dict())
+            result["checksum_sha256"], compute_checksum(expected_payload)
         )
         self.assertEqual(
             [entry.name for entry in self.snapshot_path.parent.iterdir() if entry.name.startswith(".")],
@@ -299,18 +312,22 @@ class GraphLoaderTest(unittest.TestCase):
             self.assertEqual(
                 set(meta),
                 {
-                    "schema_version",
+                    "snapshot_schema_version",
+                    "graph_schema_version",
                     "mission_id",
                     "graph_version",
                     "last_event_hash",
                     "policy_version",
+                    "checkpoint_id",
                     "checksum_sha256",
                 },
             )
-            self.assertEqual(json.loads(meta["schema_version"]), 1)
+            self.assertEqual(json.loads(meta["snapshot_schema_version"]), 2)
+            self.assertEqual(json.loads(meta["graph_schema_version"]), 1)
             self.assertEqual(json.loads(meta["mission_id"]), MISSION)
             self.assertEqual(json.loads(meta["graph_version"]), 5)
             self.assertEqual(json.loads(meta["policy_version"]), "2026.12")
+            self.assertEqual(json.loads(meta["checkpoint_id"]), "genesis")
             node_rows = connection.execute(
                 "SELECT id, type, version, invalidated, payload FROM nodes ORDER BY id"
             ).fetchall()
@@ -460,7 +477,8 @@ class GraphLoaderTest(unittest.TestCase):
                 "metadata is invalid",
             ),
             (
-                "UPDATE meta SET value = '2' WHERE key = 'schema_version'",
+                "UPDATE meta SET value = '3' "
+                "WHERE key = 'snapshot_schema_version'",
                 "schema version",
             ),
             (
@@ -681,7 +699,7 @@ class GraphLoaderTest(unittest.TestCase):
     def _write_raw_snapshot(self, path, state):
         path.parent.mkdir(parents=True, exist_ok=True)
         meta = {
-            "schema_version": SNAPSHOT_SCHEMA_VERSION,
+            "schema_version": SNAPSHOT_V1_SCHEMA_VERSION,
             "mission_id": state["mission_id"],
             "graph_version": state["graph_version"],
             "last_event_hash": state["last_event_hash"],

@@ -22,7 +22,8 @@ ici, en français.
 | D4 — stabilité benchmark et perf snapshot | Fusionné dans `main` via PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions JSON CI et chemins rapides de snapshot sans affaiblissement des validations, de l'intégrité ni du scan de secrets |
 | D6 — garde-fou dérive documentaire | Fusionné dans `main` via PR #65 (`c8c7869`) ; `scripts/tests/test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) et alignement documentaire |
 | D1 — isolation processus et compensations | Terminé (ADR-0014) : D1a (runner borné, `compensation_runner.py`) fusionné dans `main` via PR #66 (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop` subprocess, traces, tests) via PR #67 (`9f55d68`) |
-| `main` | `9f55d68` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`) et D1b (PR #67, `9f55d68`) fusionnés |
+| D2 — rétention, compaction, schéma SQLite et preuves | D2a (cadrage, ADR-0015) accepté en documentation seule ; D2b-1 (config, snapshot v2/migration, compaction graphe) et D2b-2 (rotation ops, preuves, CLI) restent à implémenter |
+| `main` | `006f83b` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`), D1b (PR #67, `9f55d68`) et clôture D1 (PR #68, `006f83b`) fusionnés |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -38,8 +39,10 @@ ici, en français.
   `44c34cb`) ajoute la CLI `pentx command` et D4 (PR #64, `1819bca`) stabilise
   le benchmark et les snapshots du graphe, tous deux fusionnés dans `main` ;
   D6 (PR #65, `c8c7869`) ajoute le garde-fou documentaire automatisé, D1a
-  (PR #66, `517f34b`) ajoute le runner de compensation borné et D1b (PR #67,
-  `9f55d68`) câble le contrôleur avec traces et simulation `noop` subprocess |
+  (PR #66, `517f34b`) ajoute le runner de compensation borné, D1b (PR #67,
+  `9f55d68`) câble le contrôleur avec traces et simulation `noop` subprocess,
+  et D2a (ADR-0015) fixe le contrat de rétention/compaction et la configuration
+  centralisée sans aucun changement runtime |
 
 **Important :** la documentation décrit la cible. Phase 0, Sprints 0–5 et
 C1–C4 sont implémentés ; S0, S3 et S5 (incluant C1–C3) sont promus dans `main`
@@ -47,31 +50,40 @@ C1–C4 sont implémentés ; S0, S3 et S5 (incluant C1–C3) sont promus dans `m
 `main` via PR #63 (`44c34cb`) et D4 (benchmark/snapshots) via PR #64
 (`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), D1a (runner
 de compensation) via PR #66 (`517f34b`) et D1b (câblage contrôleur, simulation
-`noop` subprocess, traces et tests) via PR #67 (`9f55d68`) ; D1 est terminé.
-Le tag S5 n'inclut pas `pentx command`. D2–D5 et E1–E4 sont des propositions
-à valider uniquement, sans engagement d'implémentation.
+`noop` subprocess, traces et tests) via PR #67 (`9f55d68`) ; D1 est terminé
+et clôturé via PR #68 (`006f83b`). Le tag S5 n'inclut pas `pentx command`.
+D2a (ADR-0015) est validé en documentation seule : contrat unique
+`StorageRetentionConfig` (seuils 8 MiB / 4 archives ops, compaction graphe
+64 MiB ou explicite sans suppression d'archives, aucune purge automatique
+audit/graphe/preuves, précédence CLI > env > config > défaut, validation
+fail-closed, seuils actifs et sources dans `pentx storage status`), snapshot
+SQLite v2 et migration explicite. D2b-1 et D2b-2 restent à implémenter ;
+D3–D5 et E1–E4 restent des propositions à valider uniquement, sans engagement
+d'implémentation.
 
 ## Prochaines étapes
 
-1. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
-   engagée. D1 et ADR-0014 sont clôturés.
+1. Implémenter D2b-1 puis D2b-2 conformément à ADR-0015 (config centralisée,
+   snapshot v2/migration, compaction graphe, rotation ops, preuves, CLI), avec
+   les tests de conformité et sans casser les budgets ADR-0012.
+2. Faire valider séparément les propositions D3–D5 et E1–E4 ; aucune n'est
+   engagée. D1 et D2a sont cadrés respectivement par ADR-0014 et ADR-0015.
 
 ## Propositions post-D4 (à valider — sans engagement)
 
-- **D2–D5** : rétention/compaction SQLite et preuves, harnais wrappers legacy +
-  validation réelle/soak, marge perf Termux/Python 3.12, cadre
-  architectural/ADR.
+- **D3–D5** : harnais wrappers legacy + validation réelle/soak, marge perf
+  Termux/Python 3.12, cadre architectural/ADR.
 - **E1–E4** : planificateur événementiel persistant, scope évolutif versionné
   et proxy trafic obligatoire, shell/Kali sandboxé et outils/skills/MCP
   dynamiques en deux étapes, orchestration hiérarchique bornée. E1/E4 à
-  étudier après D1/D2 ; E2/E3 à valider dans D5.
+  étudier après D1/D2b ; E2/E3 à valider dans D5.
 - Adaptations D5 inspirées d'`artex-phantom`, sans import de code AGPL :
   `scope.propose` avec preuve et approbation asynchrone pour tout élargissement
   hors mandat initial, rejet fail-closed des denylists/zones interdites, proxy
   réseau central avec preuves rejouables, shell/Kali en conteneur éphémère isolé
   corrélé à `BranchLease`/`ActorRef`/`request_id`, prototypage `tool.propose`
   en sandbox puis validation/approbation avant `ModuleRegistry`, planner
-  persistant et orchestration bornée après D1/D2. Détails dans
+  persistant et orchestration bornée après D1/D2b. Détails dans
   `status.md`, `backlog.md` et `implementation-plan.md`.
 
 ## Derniers ADR
@@ -92,6 +104,7 @@ Le tag S5 n'inclut pas `pentx command`. D2–D5 et E1–E4 sont des propositions
 | [0012](../adr/0012-performance-and-benchmark-policy.md) | Performance et benchmarks | [Résumé](adr-0012-summary.md) |
 | [0013](../adr/0013-runtime-contracts.md) | Contrats d'exécution partagés | [Résumé](adr-0013-summary.md) |
 | [0014](../adr/0014-compensation-runner-isolation.md) | Runner de compensation borné et fail-closed | [Résumé](adr-0014-summary.md) |
+| [0015](../adr/0015-storage-retention-compaction-and-config.md) | Rétention, compaction et contrat de configuration | [Résumé](adr-0015-summary.md) |
 
 ## Documents de pilotage
 
@@ -135,7 +148,8 @@ Le tag S5 n'inclut pas `pentx command`. D2–D5 et E1–E4 sont des propositions
 | C4 | CLI `pentx command` sur service clos et leases durables | Oui, PR #63 (`44c34cb`) |
 | D4 | Stabilité benchmark et perf snapshot graphe | Oui, PR #64 (`1819bca`) |
 | D6 | Garde-fou documentaire (liens, ADR, claims, checklist PR) | Oui, PR #65 (`c8c7869`) |
-| D1 | Isolation processus et compensations (runner borné, câblage contrôleur) | Oui, PR #66 (`517f34b`) et PR #67 (`9f55d68`) |
+| D1 | Isolation processus et compensations (runner borné, câblage contrôleur) | Oui, PR #66 (`517f34b`), PR #67 (`9f55d68`) et clôture PR #68 (`006f83b`) |
+| D2a | Cadrage documentaire rétention/compaction et ADR-0015 (sans code) | Non (docs uniquement, branche `feat/d2-retention-compaction`) |
 
 ## Avertissement de sécurité
 
@@ -145,5 +159,6 @@ doctrine est fail-closed. S0 à S5 et C1–C4 sont implémentés ; S0, S3 et S5
 `pentx-autonomy-s3`, `pentx-autonomy-s5`). C4 (`pentx command`) est fusionné
 dans `main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`) ; C4 n'est pas
 inclus dans le tag S5. D6 est fusionné via PR #65 (`c8c7869`), D1a via PR #66
-(`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est terminé. D2–D5 et E1–E4
-restent des propositions.
+(`517f34b`), D1b via PR #67 (`9f55d68`) et la clôture D1 via PR #68
+(`006f83b`). D1 est terminé ; D2a (ADR-0015) est accepté en docs uniquement et
+D2b-1/D2b-2 restent à implémenter ; D3–D5 et E1–E4 restent des propositions.

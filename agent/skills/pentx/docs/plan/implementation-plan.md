@@ -80,12 +80,13 @@ Principes de dépendance :
 | C4 | `pentx command` | — | Fusionné dans `main` via PR #63 (`44c34cb`) — CLI sur service de commandes clos et leases durables, correctifs d'aide et de construction paresseuse inclus | Oui — hors tag S5 |
 | D4 | Stabilité benchmark et performance snapshot | — | Fusionné dans `main` via PR #64 (`1819bca`) — 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement des validations/secrets | Oui |
 | D6 | Garde-fou de dérive documentaire | — | Fusionné dans `main` via PR #65 (`c8c7869`) — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | Oui |
-| D1 | Isolation processus et compensations | — | Terminé (ADR-0014) — D1a fusionné via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`) (runner subprocess par défaut, simulation `noop`, traces, tests) | Oui |
+| D1 | Isolation processus et compensations | — | Terminé (ADR-0014) — D1a fusionné via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture PR #68 (`006f83b`) (runner subprocess par défaut, simulation `noop`, traces, tests) | Oui |
+| D2a | Cadrage rétention/compaction et contrat de configuration | — | Accepté en docs uniquement sur `feat/d2-retention-compaction` — ADR-0015 et résumé FR, aucun code runtime | Non (cadrage ; D2b à implémenter) |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
-D1 et les propositions post-D4 ne sont pas inclus dans cette estimation
-historique.
+D1, D2a/D2b et les propositions post-D4 ne sont pas inclus dans cette
+estimation historique.
 
 ## 5. Dépendances
 
@@ -101,7 +102,10 @@ historique.
 - S3 avant S5 (le rapport doit exposer les statuts de destruction).
 - C1–C3 étaient des prérequis runtime de S5 ; C4 n'est pas un prérequis de S5
   et a été livré séparément puis fusionné dans `main` via PR #63 (`44c34cb`).
-- E1 et E4 sont à étudier après D1 (isolation processus/compensations) et D2
+- D2a (ADR-0015) précède D2b-1 (config, snapshot v2/migration, compaction
+  graphe) puis D2b-2 (rotation ops, preuves, CLI `pentx storage`) ; D2b-2
+  s'appuie sur le module de configuration unique de D2b-1.
+- E1 et E4 sont à étudier après D1 (isolation processus/compensations) et D2b
   (rétention/compaction SQLite) ; E2 et E3 nécessitent le cadre D5. Ces
   dépendances sont des propositions à valider, pas un engagement de planning.
 - S0-7 (CI) peut démarrer en parallèle de S0-1.
@@ -130,7 +134,9 @@ historique.
   régression d'aide dans `pentx.py` et l'instanciation prématurée de
   `MissionController` dans `command_cli.py:454` sont corrigées. D4 est fusionné
   via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66
-  (`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est terminé.
+  (`517f34b`), D1b via PR #67 (`9f55d68`) et clôture D1 via PR #68
+  (`006f83b`) ; D1 est terminé. D2a (ADR-0015) est accepté en docs uniquement
+  sur `feat/d2-retention-compaction` ; D2b-1 et D2b-2 restent à implémenter.
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -185,41 +191,49 @@ Une tâche est terminée lorsque :
 ## 11. État et prochaines étapes
 
 Phase 0 et Sprints S0 à S5 terminés ; `feat/pentx-autonomy` (`841527b`)
-contient le socle programme, et `main` (`9f55d68`) porte les jalons S0, S3 et
+contient le socle programme, et `main` (`006f83b`) porte les jalons S0, S3 et
 S5 sous les tags `pentx-autonomy-s0`, `pentx-autonomy-s3` et
 `pentx-autonomy-s5` (S1 et S2 inclus dans la promotion S3). Les Sprints 4a et
 4b ne sont pas des portes `main`. Sprint 5 (tâches) et lots C1–C3 : `done`,
 fusionnés via PR #54–#61 et promus dans `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`) ; le tag S5 ne comporte pas `pentx command`. C4 (`pentx
 command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
-(`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`) et D1b via
-PR #67 (`9f55d68`) ; D1 (isolation processus/compensations, ADR-0014) est
-terminé et clôturé.
+(`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via
+PR #67 (`9f55d68`) et clôture D1 via PR #68 (`006f83b`) ; D1 (isolation
+processus/compensations, ADR-0014) est terminé et clôturé. D2a (ADR-0015) est
+accepté en docs uniquement sur `feat/d2-retention-compaction` ; D2b-1 et
+D2b-2 restent à implémenter.
 
-1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`).
-2. Faire valider les propositions D2–D5 et E1–E4 ci-dessous avant tout
+1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
+   `006f83b`).
+2. Implémenter D2b-1 puis D2b-2 selon ADR-0015 (config centralisée, snapshot v2
+   et migration, compaction graphe sans suppression d'archives, rotation ops,
+   preuves, CLI `pentx storage`), avec tests de conformité et budget ADR-0012
+   inchangé.
+3. Faire valider les propositions D3–D5 et E1–E4 ci-dessous avant tout
    engagement ; mettre à jour les ADR si une décision change. Suivre la marge
    du benchmark graphe CI après D4.
 
 ## 12. Roadmap post-D4 — propositions à valider (sans engagement)
 
 D4 (stabilité benchmark et performance snapshot) est fusionné via PR #64
-(`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), et D1 (runner
+(`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), D1 (runner
 et câblage compensation, ADR-0014) est terminé (D1a PR #66 `517f34b`, D1b
-PR #67 `9f55d68`) ; ces lots sont suivis hors propositions.
+PR #67 `9f55d68`, clôture PR #68 `006f83b`), et D2a (cadrage rétention/
+compaction, ADR-0015) est accepté en docs uniquement (D2b-1/D2b-2 à
+implémenter) ; ces lots sont suivis hors propositions.
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
 de S5, ni le runtime actuel mono-agent/mono-branche.
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|
-| D2 | Rétention, compaction, schéma SQLite et preuves | R-11 ; bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; périmètre de tests encadré et validation réelle autorisée. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut le scope évolutif versionné, le proxy trafic, la sandbox, les outils dynamiques et le planner/orchestration ci-dessous ; aucun code AGPL importé. |
-| E1 | Planificateur événementiel persistant | À étudier après D1 et D2. |
+| E1 | Planificateur événementiel persistant | À étudier après D1 et D2b. |
 | E2 | Scope évolutif versionné + proxy trafic obligatoire | À valider dans D5. |
 | E3 | Exécution shell/Kali sandboxée + outils/skills/MCP dynamiques en deux temps | À valider dans D5 ; traçabilité `BranchLease`, `ActorRef`, `request_id` ; promotion via `ModuleRegistry`. |
-| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2. |
+| E4 | Orchestration hiérarchique bornée | À étudier après D1 et D2b. |
 
 ### D5 — Adaptations inspirées d'artex-phantom (propositions, sans import AGPL)
 
@@ -239,4 +253,4 @@ de S5, ni le runtime actuel mono-agent/mono-branche.
 5. **Planificateur événementiel persistant et orchestration hiérarchique
    bornée.** État de planification durable et reprise, orchestration planner/
    workers bornée et traçable ; à étudier après D1 (isolation
-   processus/compensations) et D2 (rétention/compaction SQLite).
+   processus/compensations) et D2b (rétention/compaction SQLite).

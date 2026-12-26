@@ -14,7 +14,8 @@ le tag S5 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans
 `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 (garde-fou
 documentaire) via PR #65 (`c8c7869`), D1a (runner de compensation borné,
 ADR-0014) via PR #66 (`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est
-terminé ; D2–D5/E1–E4 sont des propositions à valider. Dépend de S3, S4a et
+terminé ; D2a (ADR-0015) est accepté en docs uniquement (D2b-1/D2b-2 à
+implémenter) ; D3–D5/E1–E4 sont des propositions à valider. Dépend de S3, S4a et
 S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
@@ -176,7 +177,7 @@ chemins rapides snapshot sans affaiblissement des validations/secrets. D6
 worker subprocess, allowlist, traces) est fusionné via PR #66 (`517f34b`) et
 D1b (câblage `CompensationController`, simulation `noop` subprocess, mapping
 d'erreurs, tests) via PR #67 (`9f55d68`).
-D2–D3, D5 et E1–E4 (rétention/compaction, harnais, architecture/ADR ; scope
+D3, D5 et E1–E4 (harnais, architecture/ADR ; scope
 évolutif, proxy réseau obligatoire, sandbox shell/Kali, outils dynamiques en
 deux étapes, planner persistant/orchestration bornée) sont des propositions à
 valider, sans engagement. Détails et adaptations D5 inspirées
@@ -196,7 +197,9 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
 - S5 promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; C4
   (`pentx command`) fusionné séparément via PR #63 (`44c34cb`), D4 via PR #64
   (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`) et D1b
-  via PR #67 (`9f55d68`) ; D1 est terminé ; propositions D2–D5 et E1–E4
+  via PR #67 (`9f55d68`) et clôture via PR #68 (`006f83b`) ; D1 est terminé ;
+  D2a (ADR-0015) est accepté en docs uniquement (D2b-1/D2b-2 à implémenter) ;
+  propositions D3–D5 et E1–E4
   non implémentées.
 
 ## Démo

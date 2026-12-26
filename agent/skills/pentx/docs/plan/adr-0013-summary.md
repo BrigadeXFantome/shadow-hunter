@@ -43,9 +43,10 @@ partagés imposent un échec fermé avant tout effet de bord.
   persistée ni exécutée.
 - D4 (PR #64, `1819bca`) et D6 (garde-fou documentaire, PR #65, `c8c7869`)
   sont fusionnés hors de cette décision ; D1 (isolation processus/compensations,
-  ADR-0014) est terminé : D1a fusionné via PR #66 (`517f34b`) et D1b via
-  PR #67 (`9f55d68`). Les propositions D2–D3, D5 et E1–E4
-  (scope évolutif, proxy obligatoire, sandbox, outils dynamiques, planner
+  ADR-0014) est terminé : D1a fusionné via PR #66 (`517f34b`), D1b via
+  PR #67 (`9f55d68`) et clôture via PR #68 (`006f83b`). D2a (ADR-0015) est
+  accepté en docs uniquement (D2b-1/D2b-2 à implémenter). Les propositions
+  D3, D5 et E1–E4 (scope évolutif, proxy obligatoire, sandbox, outils dynamiques, planner
   persistant/orchestration bornée) restent à valider.
 
 ## Points de vigilance

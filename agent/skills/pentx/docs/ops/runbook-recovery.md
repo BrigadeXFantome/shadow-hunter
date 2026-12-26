@@ -67,18 +67,59 @@
 - After migration, verify the chain and keep the backup read-only for audit; do
   not resume until the operator validates the recovered approvals.
 
+## Storage retention configuration and audit
+
+- `pentx storage status` is read-only and must show every active threshold and
+  policy flag with its source (`default`, `config`, `env`, or `cli`). An invalid
+  configuration fails closed with a typed error; fix the offending layer or
+  unset it. Do not add fallback defaults or edit retention logic to bypass
+  validation.
+- Thresholds come only from `StorageRetentionConfig` defaults or explicit
+  operator overrides (ADR-0015). Defaults are 8 MiB / 4 archives for ops logs,
+  64 MiB for graph compaction (or explicit), and no automatic purge for audit
+  chains, graph archives, or evidence.
+- Retention mutations are recorded in the hash-chained
+  `mission/retention.jsonl`. Never delete or edit that ledger to hide a
+  failure. If the audit ledger cannot be written, rotation, compaction,
+  migration, and prune must not proceed.
+
+## Operational log rotation
+
+- Inspect `mission/trace.jsonl`, `output/gate-audit.jsonl`, their sealed
+  archives, and `mission/retention.jsonl` entries together. Readers must
+  aggregate retained archives and the active segment in order.
+- If rotation or archive checksums mismatch, stop mutation and preserve all
+  segments. Do not split a JSONL record or remove an archive outside the
+  configured ops cap.
+- Automatic archive removal applies only to ops logs under
+  `ops_log_keep_archives`; it never applies to audit chains, graph archives, or
+  evidence.
+
 ## Graph snapshot
 
-- Validate checksum and `graph_version`.
-- If invalid, fall back to full replay.
-- If replay fails, read-only graph export; no planning.
+- Validate checksum, `snapshot_schema_version`, `graph_version`, and
+  `last_event_hash`/checkpoint anchor.
+- A v1 snapshot is read without auto-migration. Migrate explicitly offline with
+  `migrate_snapshot_v1_to_v2`; verify the v1 source, keep
+  `graph-snapshot.sqlite3.v1.bak`, and never continue if migration validation
+  fails.
+- A corrupt or invalid snapshot falls back to full replay only when event
+  integrity can be proven from retained segments; otherwise fail closed and
+  preserve the graph/read-only export. No planning on unproven state.
+- For compaction incidents, verify snapshot, sealed archive segments, and
+  checkpoints together. Compaction never deletes archives; missing retained
+  archives or checkpoint mismatches fail closed. Do not synthesize a missing
+  segment or rewrite the active tail by hand.
 
 ## Evidence
 
 - Verify content hashes.
 - A missing/tampered artifact invalidates the associated finding; downgrade to
   `Suspected` or remove the confirmation.
-- Keep raw artifacts restricted.
+- Keep raw artifacts restricted. Default retention is keep all; only explicit
+  `pentx storage prune --confirm`, with SHA-256 verification, referenced-finding
+  downgrade, and retention audit intent/result, may remove artifacts. Never
+  manually delete evidence or rewrite finding references to hide a proof loss.
 
 ## After recovery
 

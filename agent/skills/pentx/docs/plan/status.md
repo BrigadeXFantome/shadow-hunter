@@ -105,7 +105,21 @@ tests d'intégration couvrent configuration, allowlist, indisponibilité,
 mapping d'erreurs et pré-annulation. Validation locale complète : 47 tests
 ciblés (compensation + cohérence documentaire), suite complète 1236 tests OK,
 `ruff`/`mypy` (69 fichiers)/`bandit -lll`/`compileall` et `git diff --check`
-OK, et CI PR 7/7 verte. D1 est clôturé.
+OK, et CI PR 7/7 verte. D1 est clôturé (clôture documentaire PR
+[#68](https://github.com/BrigadeXFantome/shadow-hunter/pull/68), `006f83b`).
+
+**D2 — rétention, compaction, schéma SQLite et preuves : D2a `done` (docs uniquement, ADR-0015), D2b à implémenter.** D2a est préparé sur la branche
+`feat/d2-retention-compaction` (non commité, diff en attente de validation) sans aucun changement runtime : ADR-0015 et son
+résumé FR fixent le contrat unique `StorageRetentionConfig` (seuils par défaut
+`8 MiB` par segment ops, `4` archives ops, compaction graphe à `64 MiB` ou
+explicite sans suppression d'archives, aucune purge automatique
+audit/graphe/preuves), la précédence `CLI > env > config > défaut`, la
+validation fail-closed, les sources affichées par `pentx storage status`, le
+snapshot SQLite v2 avec migration explicite et le ledger
+`mission/retention.jsonl`. D2b-1 (module de configuration, snapshot v2/migration,
+compaction graphe) et D2b-2 (rotation ops, preuves, CLI `pentx storage`) restent
+à implémenter avec leurs tests de conformité ; D2c (autres chaînes d'audit) est
+différé.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`), S4a-5 via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` fusionnée via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -116,7 +130,7 @@ OK, et CI PR 7/7 verte. D1 est clôturé.
 - Branche S5-5 : `feat/s5-5-docs-release` depuis `feat/s5-business-ux` (`cc37f04`), fusionnée dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`, S5-5 `done`, aucun changement runtime).
 - Lots C1–C3 : branches `feat/c1-runtime-contracts` (C1, PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`), `feat/c2-module-registry` (C2, PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`) et `feat/c3-module-bindings` (C3, PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`), fusionnées dans `feat/s5-business-ux` et incluses dans S5, promu dans `main` via PR #62.
 - Branche C4 : `feat/c4-command-cli`, fusionnée dans `main` via PR #63 (`44c34cb`) ; correctifs d'aide et de construction paresseuse `MissionController` inclus.
-- Branches D4/D6/D1 : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`).
+- Branches D4/D6/D1/D2a : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`) ; clôture D1 et D2a docs-only sur `feat/d2-retention-compaction` (ADR-0015, aucun changement runtime, non fusionnée).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
@@ -318,7 +332,7 @@ OK, et CI PR 7/7 verte. D1 est clôturé.
   multi-agent/multi-branche. `--swarm` et `--obscura` sont indisponibles et
   rejetés explicitement (code 2). Les heuristiques Phase 4 restent `Suspected`
   et tout `Confirmed` sans preuve rejouable valide est rétrogradé.
-- `main` : `9f55d68`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), `66a2416`, tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est terminé.
+- `main` : `006f83b`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), `66a2416`, tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`) et clôture D1 via PR #68 (`006f83b`) ; D1 est terminé. D2a (ADR-0015) est accepté en docs uniquement sur `feat/d2-retention-compaction` ; D2b-1 et D2b-2 restent à implémenter.
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -349,6 +363,7 @@ OK, et CI PR 7/7 verte. D1 est clôturé.
 | 2026-12-15 | ADR/design EN, plan/résumés FR, méta-docs racine EN | Plan |
 | 2026-12-25 | Contrats runtime partagés, service de commandes, registre modules et bindings inclus dans la porte S5 | ADR-0013 |
 | 2026-12-26 | Runner de compensation borné, allowlist, opt-in in-process explicite, simulation `noop` subprocess et câblage contrôleur fail-closed | ADR-0014 |
+| 2026-12-26 | Contrat unique de configuration rétention/compaction, valeurs par défaut sans purge automatique, snapshot SQLite v2, migration explicite et audit de rétention | ADR-0015 |
 
 ## Blocages
 
@@ -363,18 +378,18 @@ OK, et CI PR 7/7 verte. D1 est clôturé.
 Ces éléments sont inscrits comme **propositions à valider** ; ils ne sont ni
 planifiés, ni engagés, ni inclus dans le périmètre S5. Aucun code ne doit être
 écrit sur cette base avant validation explicite. D4 (`done`, PR #64), D6
-(`done`, PR #65) et D1 (`done`, ADR-0014 : D1a PR #66, D1b PR #67) sont suivis
-séparément ci-dessus.
+(`done`, PR #65), D1 (`done`, ADR-0014 : D1a PR #66, D1b PR #67) et D2a
+(`done` docs-only, ADR-0015 ; D2b à implémenter) sont suivis séparément
+ci-dessus.
 
 | ID | Proposition | Notes |
 |---|---|---|
-| D2 | Rétention, compaction, schéma SQLite et preuves | Adresser R-11 : bornes de croissance, compaction, rétention, migrations et intégrité. |
 | D3 | Harnais d'intégration wrappers legacy et validation réelle/soak | Adresser R-12 : périmètre de couverture, tests d'intégration et soak encadrés. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Étudier les adaptations inspirées d'artex-phantom (sans importer de code AGPL) avant tout contrat ou code. |
-| E1 | Planificateur événementiel persistant | État de planification structuré/durable et reprise ; à étudier après D1 et D2. |
+| E1 | Planificateur événementiel persistant | État de planification structuré/durable et reprise ; à étudier après D1 et D2b. |
 | E2 | Scope évolutif versionné et proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central de filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
 | E3 | Exécution sandboxée et outils dynamiques en deux temps | Shell/Kali en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; prototypage `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
-| E4 | Orchestration hiérarchique bornée | Orchestration planner/workers bornée et traçable ; à étudier après D1 et D2. |
+| E4 | Orchestration hiérarchique bornée | Orchestration planner/workers bornée et traçable ; à étudier après D1 et D2b. |
 
 Adaptations D5 inspirées d'artex-phantom (propositions, aucune n'est implémentée
 dans S5) :
@@ -394,12 +409,17 @@ dans S5) :
   avant promotion dans `ModuleRegistry`.
 - **Planificateur événementiel persistant et orchestration hiérarchique
   bornée** : à étudier uniquement après D1 (isolation processus/compensations)
-  et D2 (rétention/compaction SQLite).
+  et D2b (rétention/compaction SQLite).
 
 ## Prochaines actions
 
-1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, ADR-0014).
-2. Faire valider séparément les propositions D2–D5 et E1–E4 ; aucune n'est
+1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
+   `006f83b`, ADR-0014).
+2. Implémenter D2b-1 puis D2b-2 selon ADR-0015 (config centralisée, snapshot v2
+   et migration, compaction graphe sans suppression d'archives, rotation ops,
+   preuves, CLI `pentx storage`), avec tests de conformité et budget ADR-0012
+   inchangé.
+3. Faire valider séparément les propositions D3–D5 et E1–E4 ; aucune n'est
    engagée. Suivre la marge du benchmark graphe CI après D4.
 
 ## Journal
@@ -512,3 +532,5 @@ dans S5) :
 | 2026-12-26 | PR [#66](https://github.com/BrigadeXFantome/shadow-hunter/pull/66) fusionnée dans `main` (`517f34b`) ; D1a `done` (`compensation_runner.py` : protocole borné, worker subprocess, allowlist, opt-in in-process explicite, timeout/annulation/reap, tests runner et smoke Termux) |
 | 2026-12-26 | D1b implémenté sur `feat/d1b-compensation-runner-wiring` : runner subprocess par défaut, simulation `noop` via runner sans fallback, traces `execution_mode`/`explicit_opt_in`/`fallback_used`, mapping d'erreurs, ADR-0014 et alignement documentaire D1 ; validation locale : 47 tests ciblés (compensation + cohérence documentaire) OK, suite complète 1236 tests OK, `ruff`/`mypy` (69 fichiers)/`bandit -lll`/`compileall` et `git diff --check` OK ; PR #67 ouverte |
 | 2026-12-26 | PR [#67](https://github.com/BrigadeXFantome/shadow-hunter/pull/67) fusionnée dans `main` (`9f55d68`, squash) après CI 7/7 verte ; D1b `done` et D1 `done` (D1a PR #66 `517f34b`, ADR-0014) ; clôture documentaire de D1 |
+| 2026-12-26 | PR [#68](https://github.com/BrigadeXFantome/shadow-hunter/pull/68) fusionnée dans `main` (`006f83b`) ; clôture D1 et enregistrement des propositions D1–D6/E1–E4 |
+| 2026-12-26 | D2a préparé sur `feat/d2-retention-compaction` (docs uniquement, aucun changement runtime, non commité) : ADR-0015 et résumé FR, contrat `StorageRetentionConfig`, rétention/compaction graphe sans suppression d'archives, snapshot v2 et migration explicite, preuves ; alignement design/runbook/testing/plan/statuts effectué ; `test_docs_consistency` (7 tests) et `git diff --check` OK ; diff à valider avant commit |

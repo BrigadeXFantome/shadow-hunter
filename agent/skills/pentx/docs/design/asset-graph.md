@@ -63,6 +63,25 @@ Invalidation removes cached costs and gate allows; it does not delete history.
 - Performance budget exceedance sets `degraded` mode with metadata, a notice,
   and dashboard rows; it may skip non-essential annotations, never safety checks.
 
+## Retention, snapshot schema, and compaction
+
+- `SNAPSHOT_SCHEMA_VERSION = 2` is independent of `GRAPH_SCHEMA_VERSION = 1`
+  (ADR-0015). A v2 snapshot stores both versions, mission, graph version,
+  `last_event_hash`, checksum/anchor, and checkpoint identity.
+- `migrate_snapshot_v1_to_v2` is explicit/offline, validates v1, writes v2
+  atomically with backup `graph-snapshot.sqlite3.v1.bak`, and leaves the source
+  intact on failure. Loading v1 never auto-migrates.
+- `graph-events.jsonl` remains authoritative. Compaction seals immutable event
+  segments plus snapshot/checkpoint and anchors an active tail; snapshot plus
+  checkpoint/tail equals full replay. Compaction never deletes archives.
+- Automatic compaction uses `graph_compact_threshold_bytes` from
+  `StorageRetentionConfig` (default 64 MiB; `0` disables automatic triggering
+  only) or explicit `pentx storage compact --confirm`. No threshold literal is
+  embedded in graph logic.
+- Any archive purge is explicit, confirmed, verified, and recorded in
+  `mission/retention.jsonl`; missing retained archives/checkpoints fail closed.
+  Ordering is crash-safe: snapshot → archive → checkpoint → active tail.
+
 ## Privacy
 
 - No secrets, credentials, tokens, or raw personal data.
@@ -80,3 +99,7 @@ Invalidation removes cached costs and gate allows; it does not delete history.
 - Invalidation of costs/gate cache.
 - 10k/50k benchmark.
 - Secret scan on events/snapshots/exports.
+- Snapshot v1 read without auto-migration, explicit v1→v2 migration with backup,
+  threshold/explicit compaction preserving archives, checkpoint/tail replay
+  equality, crash injection, and missing/corrupt checkpoint fail-closed behavior
+  (ADR-0015; D2b).

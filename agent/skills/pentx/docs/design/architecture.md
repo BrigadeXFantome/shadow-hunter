@@ -24,9 +24,14 @@ extra authority. D4 is merged via PR #64 (`1819bca`) and D6 is merged via PR #65
 D1a is merged via PR #66 (`517f34b`) and provides the bounded compensation
 runner; D1b is merged via PR #67 (`9f55d68`) and wires it into
 `CompensationController` with spawned subprocess execution by default,
-allowlisted adapters, and no silent in-process fallback. The mission
-runtime remains single-agent and single-mission-branch; compensation operations
-run in a bounded spawned worker by default while the main runtime stays local.
+allowlisted adapters, and no silent in-process fallback; D1 closeout is PR #68
+(`006f83b`). D2a (ADR-0015) is
+accepted as documentation only: it defines storage classes, centralized
+`StorageRetentionConfig` defaults/precedence/status, snapshot schema v2, and
+graph compaction without archive deletion. D2b implementation remains pending.
+The mission runtime remains single-agent and single-mission-branch;
+compensation operations run in a bounded spawned worker by default while the
+main runtime stays local.
 
 ## Components
 
@@ -64,6 +69,7 @@ flowchart TD
 | Action Executor | Tool adapters, timeouts, compensation | No `shell=True`; bounded blast radius |
 | Compensation Runner | Isolated capture/restore/verify worker and allowlist (ADR-0014) | Subprocess by default; bounded JSON; no shell; fail closed; no silent fallback |
 | Action Journal | Hash-chained WAL, replay | Integrity error stops execution |
+| Storage Retention | Centralized config resolution, rotation/compaction, audited retention (ADR-0015) | No hard-coded thresholds; fail closed on invalid config; no automatic audit/graph/evidence purge |
 | Asset Graph | Nodes/edges, confidence, event sourcing | No secrets; deterministic replay |
 | Dynamic Cost Engine | Lazy, versioned action cost | Invalidate on policy/graph change |
 | Planner | Goal selectors, search, alternatives | Deterministic; respects budget/confidence |
@@ -88,7 +94,8 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 
 - **Operator ↔ agent**: signed mandate, authenticated approval API, dashboard.
 - **Agent ↔ target**: untrusted input, network responses, tool output.
-- **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key.
+- **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key, and
+  operator-owned storage retention configuration/audit ledger (ADR-0015).
 - **Agent ↔ external tools**: subprocess boundaries, argument validation.
 - **Agent ↔ compensation adapters**: allowlisted adapters in a spawned worker
   by default, bounded JSON protocol, timeout/cancel/reap, and explicit opt-in
@@ -108,11 +115,19 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 | Performance limit | `degraded` mode; no safety bypass |
 | Compensation failure | Notify operator; keep mission state; block/suspend branch |
 | Compensation runner unavailable or rejects adapter | Fail closed before action/capture; no in-process fallback |
+| Invalid storage retention config | Typed error; abort before mutation; `pentx storage status` exits non-zero |
+| Retention audit write or compacted checkpoint fails | Fail closed; no rotation/compaction/migration/deletion |
 
 ## Deployment and performance
 
 - Single local process; no required network service.
-- SQLite snapshots and JSONL logs under the session directory.
+- SQLite snapshots and JSONL logs under the session directory. Default
+  retention (ADR-0015) rotates ops logs at 8 MiB with 4 archives, compacts the
+  graph at 64 MiB or explicitly without deleting archives, and never purges
+  audit, graph archives, or evidence automatically; all thresholds come from
+  `StorageRetentionConfig`.
+- `pentx storage status` is read-only and shows effective thresholds plus
+  `default`/`config`/`env`/`cli` sources.
 - Optional local Web dashboard binds loopback with token auth.
 - Performance targets are defined in ADR-0012 and measured by
   `benchmark_graph.py` and `benchmark_planner.py`.
@@ -131,6 +146,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
 - `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
 - `lib/compensation_runner.py` owns bounded worker spawning, allowlist validation, protocol framing, timeout/cancel/reap, and secret scanning; it must never use `shell=True` or fall back to in-process execution. `lib/compensation.py` must route capture/restore/verify and simulation through the configured runner by default and must not spawn processes directly.
+- `lib/storage_retention.py` (D2b) owns centralized retention defaults, strict config resolution/validation/source tracking, and policy types; storage, compaction, rotation, evidence, and CLI code must consume its resolved configuration and must not embed retention threshold literals.
 - New runtime dependencies require an ADR.
 
 ## Deferred architecture proposals (D5 / E1–E4 — not implemented)
@@ -156,11 +172,11 @@ tests before implementation.
   before promotion into `ModuleRegistry`; no direct runtime loading.
 - **Persistent event-driven planner and bounded hierarchical orchestration**:
   durable planning state/events and bounded planner/worker hierarchy, to be
-  studied only after D1 (process isolation/compensation) and D2 (retention and
-  SQLite compaction). No open-ended swarm is proposed.
+  studied only after D1 (process isolation/compensation) and D2b (retention and
+  SQLite compaction implementation). No open-ended swarm is proposed.
 
 ## Open questions
 
-- Final SQLite schema and migration strategy.
+- Remaining D2b implementation details (exact SQLite DDL and archive file
+  naming) within the invariants of ADR-0015.
 - Dashboard transport (local HTTP vs terminal UI).
-- Evidence artifact retention defaults.

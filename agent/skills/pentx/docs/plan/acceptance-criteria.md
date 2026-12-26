@@ -20,9 +20,13 @@
   PR #64 (`1819bca`) et D6 (garde-fou documentaire) via PR #65 (`c8c7869`).
 - D1 (isolation processus et compensations, ADR-0014) est terminé : D1a
   (runner borné, `compensation_runner.py`) est fusionné dans `main` via PR #66
-  (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop`
-  subprocess, traces et tests) via PR #67 (`9f55d68`).
-- Les propositions D2–D5 et E1–E4 restent à valider, sans engagement
+  (`517f34b`), D1b (câblage `CompensationController`, simulation `noop`
+  subprocess, traces et tests) via PR #67 (`9f55d68`) et la clôture D1 via
+  PR #68 (`006f83b`).
+- D2a (rétention, compaction et contrat de configuration, ADR-0015) est
+  accepté en documentation seule sur `feat/d2-retention-compaction` ; D2b-1 et
+  D2b-2 restent à implémenter.
+- Les propositions D3–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
 ## Definition of Done d'une tâche
@@ -200,11 +204,11 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#67, C4, D4, D6 et D1 (D1a et D1b).
+  PR #54–#68, C4, D4, D6, D1 (D1a et D1b) et D2a (ADR-0015, docs-only).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1 et propositions post-S5
+### C4, D4, D6, D1, D2a et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -224,10 +228,21 @@ Critères complets dans
   `fallback_used`, mapping d'erreurs fail-closed et tests d'intégration.
   Critères de sortie satisfaits : suite complète verte (1236 tests, CI PR 7/7),
   revue effectuée, PR fusionnée.
-- D2–D5 et E1–E4 : propositions à valider uniquement, sans engagement
+- D2a (rétention, compaction et configuration, ADR-0015) : accepté en
+  documentation seule, sans changement runtime. Critères satisfaits :
+  ADR-0015 et résumé FR rédigés et indexés ; contrat unique
+  `StorageRetentionConfig` défini (8 MiB / 4 archives ops, compaction graphe
+  64 MiB ou explicite sans suppression d'archives, aucune purge automatique
+  audit/graphe/preuves, précédence CLI > env > config > défaut, validation
+  fail-closed, seuils actifs et sources dans `pentx storage status`) ;
+  snapshot SQLite v2 et migration explicite décrits ; design, runbook, testing,
+  plan et statuts alignés ; `test_docs_consistency` (7 tests) et
+  `git diff --check` OK ; diff à valider avant commit. D2b-1 et D2b-2 à
+  implémenter avec les tests de conformité correspondants.
+- D3–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
   évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox
   shell/Kali, outils/skills/MCP dynamiques en deux temps via `tool.propose`,
   planificateur événementiel persistant et orchestration hiérarchique bornée
-  après D1/D2) restent des propositions et n'importent aucun code AGPL.
+  après D1/D2b) restent des propositions et n'importent aucun code AGPL.

@@ -114,8 +114,15 @@ assertions, and validation-preserving snapshot fast paths. D6 (documentation
 drift guardrail) is merged via PR #65 (`c8c7869`) and adds automated
 link/ADR/claim checks and the PR-template checklist. D1 (compensation runner
 and controller wiring, ADR-0014) is complete: D1a is merged via PR #66
-(`517f34b`) and D1b is merged via PR #67 (`9f55d68`).
-D2–D5 and E1–E4 remain proposals only. See
+(`517f34b`), D1b is merged via PR #67 (`9f55d68`), and D1 closeout via PR #68
+(`006f83b`). D2a (retention/compaction and configuration contract, ADR-0015) is
+accepted as documentation only on `feat/d2-retention-compaction`: centralized
+fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops, 64 MiB or
+explicit graph compaction without archive deletion, no automatic
+audit/graph/evidence purge, active thresholds and sources in `pentx storage
+status`), SQLite snapshot v2 with explicit migration, and retention audit
+ledger; D2b-1/D2b-2 remain to be implemented. D3–D5 and E1–E4 remain proposals
+only. See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

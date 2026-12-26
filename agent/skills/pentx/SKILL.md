@@ -28,9 +28,9 @@ metadata:
 > validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
 > is merged via PR #65 (`c8c7869`) and adds
 > `scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1
-> (bounded compensation runner and controller wiring, ADR-0014) is in progress:
-> D1a is merged via PR #66 (`517f34b`) and D1b is implemented on
-> `feat/d1b-compensation-runner-wiring`. D2–D5 and E1–E4 are proposals only,
+> (bounded compensation runner and controller wiring, ADR-0014) is complete:
+> D1a is merged via PR #66 (`517f34b`) and D1b is merged via PR #67
+> (`9f55d68`). D2–D5 and E1–E4 are proposals only,
 > not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.

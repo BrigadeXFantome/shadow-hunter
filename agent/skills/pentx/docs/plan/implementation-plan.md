@@ -80,7 +80,7 @@ Principes de dépendance :
 | C4 | `pentx command` | — | Fusionné dans `main` via PR #63 (`44c34cb`) — CLI sur service de commandes clos et leases durables, correctifs d'aide et de construction paresseuse inclus | Oui — hors tag S5 |
 | D4 | Stabilité benchmark et performance snapshot | — | Fusionné dans `main` via PR #64 (`1819bca`) — 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement des validations/secrets | Oui |
 | D6 | Garde-fou de dérive documentaire | — | Fusionné dans `main` via PR #65 (`c8c7869`) — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | Oui |
-| D1 | Isolation processus et compensations | — | En cours (ADR-0014) — D1a fusionné via PR #66 (`517f34b`) ; D1b implémenté sur `feat/d1b-compensation-runner-wiring` (runner subprocess par défaut, simulation `noop`, traces, tests) | PR D1b à ouvrir |
+| D1 | Isolation processus et compensations | — | Terminé (ADR-0014) — D1a fusionné via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`) (runner subprocess par défaut, simulation `noop`, traces, tests) | Oui |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
@@ -117,7 +117,7 @@ historique.
 - Hotfix : `fix/pentx-{description}` depuis la branche programme.
 - PR de tâche → branche du sprint → branche programme. La PR de sprint peut être
   unique si le diff reste relisible ; sinon, découper par module.
-- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-25 :
+- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-26 :
   S0 (PR #20, tag `pentx-autonomy-s0`) et S3 (PR #40, tag
   `pentx-autonomy-s3`) sont promus ; S1 (PR #26) et S2 (PR #27–#32) sont inclus
   dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
@@ -129,8 +129,8 @@ historique.
 - C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`) ; la
   régression d'aide dans `pentx.py` et l'instanciation prématurée de
   `MissionController` dans `command_cli.py:454` sont corrigées. D4 est fusionné
-  via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`) et D1a via PR #66
-  (`517f34b`) ; D1b est en cours sur `feat/d1b-compensation-runner-wiring`.
+  via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66
+  (`517f34b`) et D1b via PR #67 (`9f55d68`) ; D1 est terminé.
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -185,20 +185,18 @@ Une tâche est terminée lorsque :
 ## 11. État et prochaines étapes
 
 Phase 0 et Sprints S0 à S5 terminés ; `feat/pentx-autonomy` (`841527b`)
-contient le socle programme, et `main` (`517f34b`) porte les jalons S0, S3 et
+contient le socle programme, et `main` (`9f55d68`) porte les jalons S0, S3 et
 S5 sous les tags `pentx-autonomy-s0`, `pentx-autonomy-s3` et
 `pentx-autonomy-s5` (S1 et S2 inclus dans la promotion S3). Les Sprints 4a et
 4b ne sont pas des portes `main`. Sprint 5 (tâches) et lots C1–C3 : `done`,
 fusionnés via PR #54–#61 et promus dans `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`) ; le tag S5 ne comporte pas `pentx command`. C4 (`pentx
 command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
-(`1819bca`), D6 via PR #65 (`c8c7869`) et D1a via PR #66 (`517f34b`) ; D1b
-(isolation processus/compensations, ADR-0014) est implémenté sur
-`feat/d1b-compensation-runner-wiring`.
+(`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`) et D1b via
+PR #67 (`9f55d68`) ; D1 (isolation processus/compensations, ADR-0014) est
+terminé et clôturé.
 
-1. Finaliser la revue, la PR et la fusion de D1b sur
-   `feat/d1b-compensation-runner-wiring` (validation locale OK : 1236 tests),
-   puis clôturer D1.
+1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`).
 2. Faire valider les propositions D2–D5 et E1–E4 ci-dessous avant tout
    engagement ; mettre à jour les ADR si une décision change. Suivre la marge
    du benchmark graphe CI après D4.
@@ -207,8 +205,8 @@ command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
 
 D4 (stabilité benchmark et performance snapshot) est fusionné via PR #64
 (`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), et D1 (runner
-et câblage compensation, ADR-0014) est en cours (D1a PR #66 `517f34b`, D1b sur
-`feat/d1b-compensation-runner-wiring`) ; ces lots sont suivis hors propositions.
+et câblage compensation, ADR-0014) est terminé (D1a PR #66 `517f34b`, D1b
+PR #67 `9f55d68`) ; ces lots sont suivis hors propositions.
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
 de S5, ni le runtime actuel mono-agent/mono-branche.

@@ -23,9 +23,8 @@ promu dans `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`) ; le tag S5
 n'inclut pas `pentx command`. C4 (`pentx command`) est fusionné dans `main` via
 PR #63 (`44c34cb`), D4 (stabilité benchmark/snapshots) via PR #64 (`1819bca`)
 et D6 (garde-fou documentaire) via PR #65 (`c8c7869`). D1 (isolation processus
-et compensations, ADR-0014) est `in-progress` : D1a fusionné via PR #66
-(`517f34b`) et D1b implémenté sur `feat/d1b-compensation-runner-wiring` ;
-D2–D5 et E1–E4 restent des propositions.
+et compensations, ADR-0014) est `done` : D1a fusionné via PR #66 (`517f34b`)
+et D1b via PR #67 (`9f55d68`) ; D2–D5 et E1–E4 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -219,15 +218,15 @@ ni du scan de secrets.
 documents canoniques, cohérence des constantes runtime/benchmark et checklist
 PR), la ligne D6 du template de PR, et l'alignement des statuts.
 
-## D1 — isolation processus et compensations (`in-progress`, ADR-0014)
+## D1 — isolation processus et compensations (`done`, ADR-0014)
 
-**Statut : D1a fusionné via PR #66 (`517f34b`) ; D1b implémenté sur
-`feat/d1b-compensation-runner-wiring`, PR à ouvrir.**
+**Statut : D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67
+(`9f55d68`) ; D1 clôturé.**
 
 | ID | Tâche | Statut | Notes |
 |---|---|---|---|
 | D1a | Runner borné `compensation_runner.py` | done | PR #66 (`517f34b`) : protocole JSON `pentx-compensation-runner/1`, worker subprocess par opération, allowlist (`noop` par défaut), limites, scan de secrets, timeout/annulation/reap, `in-process-explicit` sur opt-in, tests runner et smoke Termux |
-| D1b | Câblage `CompensationController` et traces | in-progress | Sur `feat/d1b-compensation-runner-wiring` : runner subprocess par défaut, simulation `noop` via runner sans fallback, traces `execution_mode`/`explicit_opt_in`/`fallback_used`, mapping d'erreurs et tests d'intégration ; validation locale OK (47 tests ciblés, suite complète 1236 tests), revue/PR à finaliser |
+| D1b | Câblage `CompensationController` et traces | done | PR #67 (`9f55d68`) : runner subprocess par défaut, simulation `noop` via runner sans fallback, traces `execution_mode`/`explicit_opt_in`/`fallback_used`, mapping d'erreurs et tests d'intégration ; validation locale OK (47 tests ciblés, suite complète 1236 tests), CI PR 7/7 verte |
 
 ## Propositions post-D4 (à valider — sans engagement)
 

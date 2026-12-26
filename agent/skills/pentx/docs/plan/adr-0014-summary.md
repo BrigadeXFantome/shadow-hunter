@@ -50,9 +50,8 @@ tout en rendant le mode d'exécution et l'absence de fallback observables.
 - Les champs de trace sont additifs ; les adaptateurs importables utilisent
   `adapter_name` + `adapter_allowlist` + `adapter_import_paths`. Aucun fichier
   de configuration sur disque n'est introduit dans cet incrément.
-- D1a (runner) est fusionné via PR #66 (`517f34b`) ; D1b (câblage contrôleur,
-  traces, simulation, tests) est implémenté sur
-  `feat/d1b-compensation-runner-wiring`.
+- D1a (runner) est fusionné via PR #66 (`517f34b`) et D1b (câblage contrôleur,
+  traces, simulation, tests) via PR #67 (`9f55d68`) ; D1 est clôturé.
 
 ## Points de vigilance
 

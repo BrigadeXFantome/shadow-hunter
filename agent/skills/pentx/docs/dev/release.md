@@ -41,15 +41,15 @@ validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
 is merged via PR #65 (`c8c7869`) with
 `scripts/tests/test_docs_consistency.py` and PR-template claim checks.
 
-D1 (compensation runner and controller wiring, ADR-0014) is in progress. D1a
+D1 (compensation runner and controller wiring, ADR-0014) is complete. D1a
 is merged via PR #66 (`517f34b`): `compensation_runner.py` provides the bounded
 `pentx-compensation-runner/1` protocol, one spawned worker per operation,
 allowlist-only adapters (`noop` by default), secret scanning, timeout/cancel/
 terminate/kill/reap, typed failures, and explicit-opt-in in-process diagnostics.
-D1b is implemented on `feat/d1b-compensation-runner-wiring`: controller default
-subprocess runner, simulation `noop` through the runner, payload-free
-execution-mode traces, fail-closed error mapping, and integration tests. D2–D5
-and E1–E4 remain proposals only.
+D1b is merged via PR #67 (`9f55d68`): controller default subprocess runner,
+simulation `noop` through the runner, payload-free execution-mode traces,
+fail-closed error mapping, and integration tests. D2–D5 and E1–E4 remain
+proposals only.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -132,9 +132,8 @@ C4 (`pentx command`) is not part of `pentx-autonomy-s5`; it was subsequently
 merged into `main` via PR #63 (`44c34cb`). The `pentx.py` help regression and
 the premature `MissionController` instantiation at `command_cli.py:454` were
 fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
-(`c8c7869`), and D1a (compensation runner) via PR #66 (`517f34b`); D1b
-(controller wiring, ADR-0014) is implemented on
-`feat/d1b-compensation-runner-wiring`.
+(`c8c7869`), D1a (compensation runner) via PR #66 (`517f34b`), and D1b
+(controller wiring, ADR-0014) via PR #67 (`9f55d68`).
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -168,8 +167,8 @@ fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
 - `--swarm` and `--obscura` are unavailable and rejected with exit code 2.
 - C4 (`pentx command`) is not part of the S5 tag; it was subsequently merged
   into `main` via PR #63 (`44c34cb`). D4 was subsequently merged via PR #64
-  (`1819bca`), D6 via PR #65 (`c8c7869`), and D1a via PR #66 (`517f34b`); D1b
-  (controller wiring, ADR-0014) is on `feat/d1b-compensation-runner-wiring`.
+  (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), and D1b
+  (controller wiring, ADR-0014) via PR #67 (`9f55d68`).
   D2–D5 and E1–E4 remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid

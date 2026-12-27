@@ -65,6 +65,7 @@ sys.path.insert(0, str(LIB_DIR))
 
 from run_context import RunContext
 from session import SessionStore, format_sessions
+import network_policy
 
 def parse_target(target):
     """Parse target URL, extract host, port, scheme."""
@@ -1500,7 +1501,7 @@ def run_storage_cli(argv):
     return storage_main(argv)
 
 
-def main():
+def _main_impl():
     if len(sys.argv) > 1 and sys.argv[1] == "observe":
         status = run_observe_cli(sys.argv[2:])
         if status:
@@ -1656,6 +1657,17 @@ def main():
     parser.add_argument("--autonomous", action="store_true",
                         help="Allow future profile step-up after stable feedback (reductions are always applied)")
     # ── Safety / utility ──
+    network_group = parser.add_mutually_exclusive_group()
+    network_group.add_argument(
+        "--offline",
+        action="store_true",
+        help="Block all network access and subprocess execution (opt-in)",
+    )
+    network_group.add_argument(
+        "--loopback-only",
+        action="store_true",
+        help="Allow only loopback Python networking; block external access and subprocesses (opt-in)",
+    )
     parser.add_argument("--safe-mode", action="store_true", help="Disable all active validation/exploitation")
     parser.add_argument("--check", action="store_true", help="Check tool availability")
     parser.add_argument("--report", help="Regenerate report from output dir")
@@ -1808,6 +1820,27 @@ def main():
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))
+
+
+def _network_mode_from_argv(argv):
+    mode = network_policy.NORMAL
+    for token in argv:
+        if token == "--":
+            break
+        if not token.startswith("--") or "=" in token:
+            continue
+        if "--offline".startswith(token):
+            return network_policy.OFFLINE
+        if "--loopback-only".startswith(token):
+            mode = network_policy.LOOPBACK_ONLY
+    return mode
+
+
+def main():
+    mode = _network_mode_from_argv(sys.argv[1:])
+    with network_policy.network_policy(mode):
+        return _main_impl()
+
 
 if __name__=="__main__":
     main()

@@ -24,6 +24,7 @@ from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import findings_schema
+import network_policy
 
 try:
     import requests
@@ -1505,6 +1506,17 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
     raw_req, _parsed, hdrs = _build_raw_http_request(
         method, url, headers, data
     )
+    try:
+        network_policy.check_url(url)
+    except network_policy.NetworkPolicyError as exc:
+        _record_http_observation(
+            method=method,
+            url=url,
+            status=0,
+            latency_ms=0.0,
+            error=str(exc),
+        )
+        return raw_req, f"ERROR: {exc}", 0
 
     effective_timeout = timeout
     if _HTTP_PROFILE:
@@ -1543,6 +1555,10 @@ def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str
               timeout: int) -> Tuple[str, str, int]:
     """Minimal raw socket HTTP for when requests is unavailable."""
     raw_req, parsed, hdrs = _build_raw_http_request(method, url, headers, data)
+    try:
+        network_policy.check_url(url)
+    except network_policy.NetworkPolicyError as exc:
+        return raw_req, f"ERROR: {exc}", 0
     host = parsed.hostname
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
 
@@ -1672,6 +1688,13 @@ def run_cmd(
     timeout: int = 120,
     cwd: Optional[Union[str, Path]] = None,
 ) -> Tuple[str, str, int]:
+    if network_policy.subprocess_blocked():
+        return (
+            "",
+            f"BLOCKED: network policy '{network_policy.current_mode()}' "
+            "forbids subprocess execution",
+            126,
+        )
     if isinstance(cmd, str):
         try:
             args = shlex.split(cmd)

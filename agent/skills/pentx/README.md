@@ -345,6 +345,23 @@ python3 pentx.py https://target.com --fast       # Skip nmap + nuclei
 python3 pentx.py https://target.com --no-exploit # Read-only
 ```
 
+### 7. Network Isolation Modes (Opt-In)
+
+```bash
+python3 pentx.py https://target.com --offline
+python3 pentx.py http://127.0.0.1:8080 --loopback-only
+```
+
+- `--offline` blocks all network access, including loopback, and all subprocess
+  execution.
+- `--loopback-only` allows Python networking only to literal loopback hosts
+  (`localhost`, `127.0.0.0/8`, `::1`), blocks external DNS/connections, and
+  blocks all subprocess execution. External redirects are blocked by the same
+  socket guards.
+- The flags are mutually exclusive and opt-in: without either flag, behavior is
+  unchanged. Restrictions apply process-wide for the CLI run and are restored
+  when the run exits.
+
 ---
 
 ## 🔧 Tool Stack
@@ -577,6 +594,8 @@ Options:
   --override-expires T Override expiry, e.g. 30m
   --no-exploit        Skip exploitation
   --safe-mode         Route active actions to a human decision
+  --offline           Block all network access and subprocess execution (opt-in)
+  --loopback-only     Allow only loopback Python networking; block external access and subprocesses (opt-in)
   --fast              Skip nmap + nuclei, fast scan
   --skip-nmap         Skip nmap scan
   --skip-nuclei       Skip nuclei scan

@@ -351,7 +351,18 @@ python3 pentx.py https://target.com:4280/
 python3 pentx.py https://target.com --fast
 ```
 
-### 7. Run the planner benchmark
+### 7. Network isolation modes (opt-in)
+```bash
+python3 pentx.py https://target.com --offline
+python3 pentx.py http://127.0.0.1:8080 --loopback-only
+```
+
+`--offline` blocks all network access including loopback and all subprocesses.
+`--loopback-only` permits Python networking only to literal loopback hosts
+(`localhost`, `127.0.0.0/8`, `::1`), blocks external DNS/connections/redirects,
+and blocks all subprocesses. The flags are mutually exclusive and opt-in.
+
+### 8. Run the planner benchmark
 ```bash
 cd scripts
 python3 benchmark_planner.py

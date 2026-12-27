@@ -270,7 +270,18 @@ All notable changes to the Pentx skill are documented here. The format follows
   and manually authorized live runbook), explicit dedicated floors (`>= 70%`
   aggregate and `>= 60%` per legacy wrapper module, `>= 75%` separately for
   `pentx_common.py`), deterministic test seams, isolated security fixes, and
-  acceptance criteria. D3b–D3d are not started.
+  acceptance criteria. Merged into `main` via PR #73 (`ad35433`).
+- D3b hermetic harness and coverage baseline (`scripts/tests/_hermetic_harness.py`,
+  `test_hermetic_phases.py`, `test_hermetic_wrappers.py`,
+  `test_hermetic_common.py`, `docs/dev/d3b-coverage-baseline.md`): temporary
+  fake binaries, loopback-only HTTP fixtures, real `RunContext`/gate/scope
+  decisions, parser/error/timeout/injection fixtures, direct `pentx_common.py`
+  contracts, and an informational seven-module baseline. Local validation: 23
+  hermetic tests OK, full suite 1303 tests OK; six legacy wrappers 84.1%
+  (minimum 76.3%), `pentx_common.py` 80.3%, seven-module total 82.7%;
+  `pyproject.toml` and core/safety thresholds unchanged. Delivered on
+  `feat/d3b-hermetic-harness` pending review/merge. Pre-existing production
+  defects found during D3b are documented for a separate fix PR.
 
 ### Changed
 
@@ -287,8 +298,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   (`4136d0a`, squash of `0e72d13` + `1b400a3`), completing D2 (D2c deferred).
   The S5 tag
   does not include `pentx command`. D3 is validated and split into D3a–D3d:
-  D3a is the docs-only audit/contract above (under review), and D3b–D3d are not
-  started. D4–D5 and E1–E4 are recorded only as proposals to validate (no
+  D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
+  (hermetic harness and baseline) is delivered on `feat/d3b-hermetic-harness`
+  pending review/merge, and D3c–D3d are not started. D4–D5 and E1–E4 are recorded
+  only as proposals to validate (no
   implementation commitment), including the D5 artex-phantom-inspired
   scope-proposal, mandatory traffic
   proxy, sandboxed shell/Kali, two-stage dynamic tooling, and persistent
@@ -455,9 +468,12 @@ All notable changes to the Pentx skill are documented here. The format follows
   #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage,
   CI 7/7 green), completing D2 (D2c deferred); planner benchmark OK, graph
   benchmark pending clean-device confirmation under thermal throttling.
-- D3 is validated and split into D3a–D3d: D3a is the docs-only audit/contract
-  in `docs/dev/legacy-wrapper-harness.md` (under review; no runtime, test, CI,
-  or coverage-setting changes), while D3b–D3d are not started. D4–D5 and E1–E4
+- D3 is validated and split into D3a–D3d: D3a is merged via PR #73 (`ad35433`,
+  docs-only audit/contract in `docs/dev/legacy-wrapper-harness.md`; no runtime,
+  test, CI, or coverage-setting changes), D3b (hermetic harness and baseline in
+  `docs/dev/d3b-coverage-baseline.md`) is delivered on
+  `feat/d3b-hermetic-harness` pending review, and D3c–D3d are not started.
+  D4–D5 and E1–E4
   (including D5 adaptations inspired by `artex-phantom`) are proposals to
   validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a PR #66, D1b
   PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69), D2b-1 (PR #70,

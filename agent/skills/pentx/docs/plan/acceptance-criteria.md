@@ -30,10 +30,12 @@
   dans `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`) ; D2 est
   terminé et D2c est différé.
 - D3 est validé et scindé en D3a–D3d : D3a est l'audit/contrat docs-only
-  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md), en
-  revue sur `feat/d3-legacy-wrapper-integration` ; D3b–D3d ne sont pas
-  commencés. Les propositions D4–D5 et E1–E4 restent à valider, sans engagement
-  d'implémentation.
+  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md),
+  fusionné via PR #73 (`ad35433`) ; D3b (harnais hermétique et baseline
+  [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est
+  livré sur `feat/d3b-hermetic-harness` en attente de revue/merge ; D3c–D3d ne
+  sont pas commencés. Les propositions D4–D5 et E1–E4 restent à valider, sans
+  engagement d'implémentation.
 
 ## Definition of Done d'une tâche
 
@@ -211,12 +213,13 @@ Critères complets dans
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
   PR #54–#71, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée) et D3a (contrat docs-only
-  en revue, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)).
+  D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
+  fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md))
+  et D3b (harnais hermétique et baseline livrés, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a et propositions post-S5
+### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a, D3b et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -280,21 +283,31 @@ Critères complets dans
   en erreur d'environnement lors de la validation locale, mais la CI
   quality/mypy a validé les correctifs `1b400a3`. D2 est terminé ; D2c
   (généralisation aux autres chaînes d'audit) est différé.
-- D3a (audit/contrat docs-only du harnais wrappers legacy) : livrable sur
-  `feat/d3-legacy-wrapper-integration` (en revue, non fusionné), sans changement
-  runtime/test/CI/couverture. Critères de sortie satisfaits par ce contrat :
-  inventaire des 7 modules exclus (4 853 lignes) avec `pentx_common.py` traité
-  séparément ; tests existants et limites de sûreté/contexte documentés ;
-  décisions D3 actées (job/rapport de couverture dédié avec planchers explicites
-  `>= 70 %` agrégé et `>= 60 %` par wrapper legacy, `>= 75 %` séparé pour
+- D3a (audit/contrat docs-only du harnais wrappers legacy) : `done`, fusionné
+  dans `main` via PR #73 (`ad35433`), sans changement runtime/test/CI/
+  couverture. Critères de sortie satisfaits par ce contrat : inventaire des 7
+  modules exclus (4 853 lignes) avec `pentx_common.py` traité séparément ;
+  tests existants et limites de sûreté/contexte documentés ; décisions D3
+  actées (job/rapport de couverture dédié avec planchers explicites `>= 70 %`
+  agrégé et `>= 60 %` par wrapper legacy, `>= 75 %` séparé pour
   `pentx_common.py`, réintégration progressive sans abaisser cœur `>= 85 %` ni
   sûreté `>= 90 %` ; lab loopback automatisé et cible réelle manuelle avec
   autorisation explicite ; seams de test acceptés et correctifs sécurité isolés ;
   smoke court opt-in et soak 4 h manuel/nightly) ; modes, scénarios D3b–D3d et
   critères d'acceptation définis dans
   [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
-- D3b–D3d restent à implémenter après revue de D3a ; aucun runtime, test, job CI
-  ou seuil de couverture n'est modifié par D3a.
+- D3b (harnais hermétique et baseline de couverture) : livré sur
+  `feat/d3b-hermetic-harness` (en attente de revue/merge). 23 tests hermétiques
+  couvrent les phases 1–4, les vrais contextes de scope/gate/budget/tier/safe
+  mode, `owscan_wrapper.py`, `tool_manager.py` et les contrats directs de
+  `pentx_common.py` ; les artefacts/findings/rédaction sont vérifiés sans
+  réseau externe ni binaire hôte. Baseline informative dans
+  [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) :
+  1303 tests OK, six wrappers legacy 84,1 % (minimum 76,3 %), `pentx_common.py`
+  80,3 %, total 82,7 % ; `pyproject.toml` et seuils inchangés. Les défauts
+  préexistants découverts sont documentés pour un correctif isolé.
+- D3c–D3d restent à implémenter après fusion de D3b ; aucun job CI ni seuil de
+  couverture n'est modifié par D3b.
 - D4–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

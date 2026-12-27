@@ -40,10 +40,13 @@ metadata:
 > 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic
 > rotation of other audit chains) is deferred. Planner benchmark passes; graph
 > benchmark remains pending clean-device confirmation under thermal throttling.
-> D3 is validated and split into D3a–D3d: D3a is the docs-only audit/contract
-> in [`docs/dev/legacy-wrapper-harness.md`](docs/dev/legacy-wrapper-harness.md)
-> (under review), and D3b–D3d are not started. D4–D5 and E1–E4 remain proposals
-> only, not committed functionality.
+> D3 is validated and split into D3a–D3d: D3a (docs-only audit/contract in
+> [`docs/dev/legacy-wrapper-harness.md`](docs/dev/legacy-wrapper-harness.md))
+> is merged via PR #73 (`ad35433`); D3b (hermetic harness and baseline in
+> [`docs/dev/d3b-coverage-baseline.md`](docs/dev/d3b-coverage-baseline.md)) is
+> delivered on `feat/d3b-hermetic-harness` pending review/merge; D3c–D3d are
+> not started. D4–D5 and E1–E4 remain proposals only, not committed
+> functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified

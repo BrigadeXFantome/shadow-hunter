@@ -1,8 +1,9 @@
 # Legacy Wrapper Harness Audit and Contract (D3a)
 
-Status: docs-only D3a contract. This document defines the audit, scope, and
-acceptance contract for D3. It does not change runtime behavior, tests, or the
-coverage configuration.
+Status: D3a contract merged via PR #73 (`ad35433`); D3b hermetic harness and
+coverage baseline are delivered on `feat/d3b-hermetic-harness` (pending review
+and merge). This document defines the audit, scope, and acceptance contract for
+D3. It does not change runtime behavior, tests, or the coverage configuration.
 
 Date: 2026-12-27.
 
@@ -16,8 +17,8 @@ real/soak validation cannot be conflated:
 
 | Lot | Deliverable | State |
 |---|---|---|
-| D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | This document (docs-only, in review) |
-| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Not started |
+| D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
+| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Delivered on `feat/d3b-hermetic-harness` (in review); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) |
 | D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Not started |
 | D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Not started |
 
@@ -93,10 +94,13 @@ real `RunContext`, gate, and scope decision path.
 
 ### Coverage baseline rule
 
-D3a does not claim baseline percentages. D3b must produce a dedicated baseline
-report for all seven modules before D3c sets any integration decision. The
-baseline is informational and must not alter the existing core or safety
-thresholds.
+D3a does not claim baseline percentages. D3b produces the dedicated baseline
+report for all seven modules in
+[`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) before D3c sets any
+integration decision. The baseline is informational and does not alter the
+existing core or safety thresholds: 1303 tests pass locally; the six legacy
+wrappers aggregate 84.1% (minimum per-module 76.3%), `pentx_common.py` is
+80.3%, and the seven-module total is 82.7%. `pyproject.toml` remains unchanged.
 
 ## Harness contract (D3b)
 
@@ -192,11 +196,11 @@ not D3a.
 
 ## Acceptance checklist
 
-- [ ] D3a: this audit/contract exists and is linked from testing, release, plan,
+- [x] D3a: this audit/contract exists and is linked from testing, release, plan,
       and changelog documents; no runtime, test, CI, or coverage-setting change.
-- [ ] D3a: the seven modules, line baseline, existing tests, safety boundaries,
+- [x] D3a: the seven modules, line baseline, existing tests, safety boundaries,
       and gaps are documented.
-- [ ] D3b: hermetic harness exists with fake binaries, loopback fixtures, real
+- [x] D3b: hermetic harness exists with fake binaries, loopback fixtures, real
       gate/scope/run contexts, parser/error/timeout tests, and a baseline
       report; no threshold change.
 - [ ] D3c: dedicated job/report enforces the explicit floors; each module is

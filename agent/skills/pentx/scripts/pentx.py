@@ -248,6 +248,7 @@ def run_pentx(target, out_dir="output", no_exploit=False, only_phase=None, fast=
             r1 = phase_recon.run(
                 target, out_dir=out, base_url=base_url,
                 no_rea=no_rea, context=phase_context,
+                skip_nuclei=skip_nuclei,
             )
 
     if phase(2, "scan") and not skip_nmap:

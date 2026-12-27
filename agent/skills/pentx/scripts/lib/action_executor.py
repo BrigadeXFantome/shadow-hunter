@@ -239,6 +239,7 @@ class ActionExecutor:
                 context=self.context.for_phase(1),
                 skip_cloud_metadata="cloud.metadata" in self.technique_actions,
                 skip_api_discovery="api.schema" in self.technique_actions,
+                skip_nuclei=self.skip_nuclei,
             )
         if spec.action_id == "scan.discovery":
             import phase_scan

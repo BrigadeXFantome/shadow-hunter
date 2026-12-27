@@ -207,6 +207,29 @@ class TechniqueActionTests(unittest.TestCase):
         )
         self.assertIn("nmap", executor._skip_reason(spec))
 
+    def test_recon_surface_propagates_skip_nuclei(self):
+        import phase_recon
+
+        with tempfile.TemporaryDirectory() as tmp:
+            context = mock.Mock()
+            context.for_phase.return_value = object()
+            executor = ActionExecutor(
+                "https://example.com",
+                tmp,
+                "https://example.com",
+                context,
+                skip_nuclei=True,
+            )
+            spec = ActionSpec("recon.surface", 1, "SCAN", "Initial reconnaissance")
+            with mock.patch.object(
+                phase_recon, "run", return_value="recon-result"
+            ) as run:
+                result = executor._run_phase(spec)
+
+        self.assertEqual(result, "recon-result")
+        self.assertTrue(run.call_args.kwargs["skip_nuclei"])
+        context.for_phase.assert_called_once_with(1)
+
 
 if __name__ == "__main__":
     unittest.main()

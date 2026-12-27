@@ -190,6 +190,15 @@ class MissionTests(unittest.TestCase):
             controller.executor.out_dir = controller.out_dir
         return controller
 
+    def test_skip_nuclei_is_forwarded_to_action_executor(self):
+        controller = self.controller(
+            planner=None,
+            executor=None,
+            skip_nuclei=True,
+        )
+
+        self.assertTrue(controller.executor.skip_nuclei)
+
     def test_plan_approval_required_by_default(self):
         controller = self.controller(goal="FOOTHOLD", approve_plan=None)
         state = controller.run()

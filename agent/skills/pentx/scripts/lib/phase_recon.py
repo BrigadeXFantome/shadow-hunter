@@ -77,7 +77,8 @@ def whois_lookup(host):
 
 # ── Main phase runner ──
 def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
-        context=None, skip_cloud_metadata=False, skip_api_discovery=False):
+        context=None, skip_cloud_metadata=False, skip_api_discovery=False,
+        skip_nuclei=False):
     context = ensure_context(
         context, target=target, out_dir=out_dir, base_url=base_url, phase=1
     )
@@ -138,28 +139,31 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     takeover_path = d/"takeover.txt"
     # Use nuclei takeover template or manual check
     nuc_takeover = d/"nuclei-takeover"
-    nuc_takeover.mkdir(exist_ok=True)
-    if have("nuclei"):
-        run_cmd(
-            ["nuclei", "-l", str(d / "assets.txt"), "-silent", "-tags", "takeover",
-             "-o", str(takeover_path), "-rate-limit", "10"],
-            timeout=300,
-        )
-    # Parse nuclei takeover results into findings
-    if Path(takeover_path).exists():
-        for line in Path(takeover_path).read_text().splitlines():
-            line = line.strip()
-            if not line: continue
-            # Format: host nuclei result JSON line or template output
-            store.add("unknown", 80, "web", "subdomain-takeover", "High", "Potential",
-                      {"subdomain": line},
-                      f"Potential subdomain takeover: {line}",
-                      references=["https://github.com/projectdiscovery/nuclei-templates/blob/master/templates/http/takeover/"])
+    if skip_nuclei:
+        print("      -> skipped (--skip-nuclei)")
+    else:
+        nuc_takeover.mkdir(exist_ok=True)
+        if have("nuclei"):
+            run_cmd(
+                ["nuclei", "-l", str(d / "assets.txt"), "-silent", "-tags", "takeover",
+                 "-o", str(takeover_path), "-rate-limit", "10"],
+                timeout=300,
+            )
+        # Parse nuclei takeover results into findings
+        if Path(takeover_path).exists():
+            for line in Path(takeover_path).read_text().splitlines():
+                line = line.strip()
+                if not line: continue
+                # Format: host nuclei result JSON line or template output
+                store.add("unknown", 80, "web", "subdomain-takeover", "High", "Potential",
+                          {"subdomain": line},
+                          f"Potential subdomain takeover: {line}",
+                          references=["https://github.com/projectdiscovery/nuclei-templates/blob/master/templates/http/takeover/"])
 
     # ── Offensive reconnaissance: tech stack deep fingerprinting ──
     print("  1b. Offensive tech stack fingerprinting...")
     # Enumerate with enhanced httpx probes
-    enhanced_httpx_probes(d, assets, base_url)
+    enhanced_httpx_probes(d, assets, base_url, skip_nuclei=skip_nuclei)
 
     # ── Cloud service enumeration & metadata ──
     if not skip_cloud_metadata:
@@ -231,23 +235,26 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     # ── 1j. Nuclei initial scan ──
     print("  1j. Nuclei initial scan...")
     nuc_dir = d/"nuclei"
-    nuc_dir.mkdir(exist_ok=True)
     nuc_out = nuc_dir/"initial.txt"
-    nuc_args = ["nuclei", "-l", str(d / "live.txt"), "-silent",
-                "-severity", "low,medium,high,critical", "-o", str(nuc_out),
-                "-rate-limit", "20", "-headless-timeout", "10"]
-    if templates_dir and Path(templates_dir).exists():
-        nuc_args += ["-templates", str(templates_dir)]
+    if skip_nuclei:
+        print("      -> skipped (--skip-nuclei)")
     else:
-        nuc_args += ["-tags", "misconfig,vuln,tech,default-login"]
-    if have("nuclei"):
-        run_cmd(nuc_args, timeout=300)
-    else:
-        print("      -> nuclei not installed, skipping")
-        nuc_out.write_text("")
+        nuc_dir.mkdir(exist_ok=True)
+        nuc_args = ["nuclei", "-l", str(d / "live.txt"), "-silent",
+                    "-severity", "low,medium,high,critical", "-o", str(nuc_out),
+                    "-rate-limit", "20", "-headless-timeout", "10"]
+        if templates_dir and Path(templates_dir).exists():
+            nuc_args += ["-templates", str(templates_dir)]
+        else:
+            nuc_args += ["-tags", "misconfig,vuln,tech,default-login"]
+        if have("nuclei"):
+            run_cmd(nuc_args, timeout=300)
+        else:
+            print("      -> nuclei not installed, skipping")
+            nuc_out.write_text("")
 
-    # Parse nuclei (JSON lines) into findings
-    _parse_nuclei(nuc_out, store)
+        # Parse nuclei (JSON lines) into findings
+        _parse_nuclei(nuc_out, store)
 
     # ── 1k. Tech stack summary from httpx ──
     print("  1k. Tech-stack summary...")
@@ -307,7 +314,7 @@ def _cvss_for_severity(sev):
     return {"critical":9.0,"high":7.5,"medium":5.0,"low":3.0,"info":0.0}.get(sev.lower(),3.0)
 
 # ── Enhanced httpx probes with offensive fingerprinting ──
-def enhanced_httpx_probes(d, assets, base_url):
+def enhanced_httpx_probes(d, assets, base_url, skip_nuclei=False):
     """Deep technology fingerprinting with attacker perspective."""
     if not have("httpx"): 
         return
@@ -343,7 +350,7 @@ def enhanced_httpx_probes(d, assets, base_url):
         for a in list(assets)[:20]:
             out, _, _ = run_cmd(["wafw00f", str(a)], timeout=30)
             _append_output(waf_path, out)
-    elif have("nuclei"):
+    elif not skip_nuclei and have("nuclei"):
         run_cmd(
             ["nuclei", "-l", str(d / "assets.txt"), "-silent", "-tags", "waf",
              "-o", str(waf_path), "-rate-limit", "10"],

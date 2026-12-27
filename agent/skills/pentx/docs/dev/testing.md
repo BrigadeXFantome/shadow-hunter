@@ -94,21 +94,23 @@ v2/migration/backup, and graph compaction/checkpoint crash safety. Validation at
 merge: 1263 tests OK, 87.8% coverage, `ruff`/`mypy`/`bandit -lll`/`compileall`,
 benchmarks, and CI green.
 
-D2b-2 is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending
-review): ops rotation tests in `test_storage_retention.py` (boundary rotation,
-partial tail, cap removal, failed audit, aggregate readers, tampered/missing
-archives, read-only ledger), evidence/prune and proposal tests in
-`test_evidence_integrity.py`, and CLI tests in `test_storage_cli.py`. Local
-validation: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
-`pyflakes`, `test_docs_consistency`, and `git diff --check` pass;
+D2b-2 is merged via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`): ops
+rotation tests in `test_storage_retention.py` (boundary rotation, partial tail,
+cap removal, failed audit, aggregate readers, tampered/missing archives,
+read-only ledger), evidence/prune and proposal tests in
+`test_evidence_integrity.py`, and CLI tests in `test_storage_cli.py`. Validation
+at merge: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
+targeted `pyflakes`, `test_docs_consistency`, and `git diff --check` pass; CI
+PR #71 was 7/7 green (quality/mypy, CodeQL, analyze, Python 3.11–3.14);
 `benchmark_planner.py` passes, while `benchmark_graph.py` needs a clean-device
 rerun (thermal-throttling load+plan p95 failure reproduces on baseline
 `3e5eba3`; active ops append was optimized to avoid per-record fsync while
-rotation archives and the retention ledger remain fsynced).
-`ruff` is unavailable in the environment and `mypy` aborts with an internal
-environment error; no D2b-2 PR/CI run exists yet. D3–D5 and E1–E4 remain
-proposals to validate. Before any implementation, each accepted proposal must
-add fail-closed tests. Required D2 coverage:
+rotation archives and the retention ledger remain fsynced). Local `ruff` was
+unavailable and local `mypy` aborted with an internal environment error; CI
+quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
+deferred. D3–D5 and E1–E4 remain proposals to validate. Before any
+implementation, each accepted proposal must add fail-closed tests. Required D2
+coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
   defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge

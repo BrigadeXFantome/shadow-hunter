@@ -71,9 +71,9 @@
 
 - D2b-1 is merged into `main` via PR #70 (`3e5eba3`): runtime
   `StorageRetentionConfig` resolution and the hash-chained
-  `mission/retention.jsonl` ledger. D2b-2 (local branch
-  `feat/d2b-2-ops-rotation-evidence-cli`, pending review) adds the
-  `pentx storage status|compact|prune` CLI and ops rotation/evidence prune.
+  `mission/retention.jsonl` ledger. D2b-2 is merged into `main` via PR #71
+  (`4136d0a`) and adds the `pentx storage status|compact|prune` CLI and ops
+  rotation/evidence prune; D2 is complete (D2c deferred).
 - `pentx storage status` is read-only and shows every active threshold and
   policy flag with its source (`default`, `config`, `env`, or `cli`); use
   `--json` for machine-readable output. An invalid configuration fails closed

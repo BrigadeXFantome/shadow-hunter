@@ -45,9 +45,9 @@
   fusionné via PR #69 (`7746dad`) ; **D2b-1** (config, snapshot v2/migration,
   compaction graphe) est `done` et fusionné via PR #70 (`3e5eba3`, squash de
   `d14a901` + `954eb4c`) ; **D2b-2** (rotation ops, preuves, CLI `pentx
-  storage`) est implémenté localement sur
-  `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue). La rotation
-  segmentée générique des autres chaînes d'audit est différée (D2c éventuel).
+  storage`) est `done` et fusionné via PR #71 (`4136d0a`, squash de `0e72d13` +
+  `1b400a3`). D2 est terminé ; la rotation segmentée générique des autres
+  chaînes d'audit est différée (D2c éventuel).
 
 ## État d'implémentation
 
@@ -61,19 +61,21 @@
 - Validation D2b-1 : 1263 tests OK, couverture globale 87,8 %, `ruff`/`mypy`/
   `bandit -lll`/`compileall` et `git diff --check` OK, benchmarks graphe et
   planner pass, CI PR #70 7/7 verte.
-- D2b-2 (implémenté localement, en attente de revue) : rotation des logs ops
+- D2b-2 (`done`, PR #71 `4136d0a`) : rotation des logs ops
   `mission/trace.jsonl` et `output/gate-audit.jsonl` aux frontières
   d'enregistrement complet en archives `<stem>.segment-<seq:06d>.jsonl`
   vérifiées SHA-256 et auditées (`ops_rotation`), lecteurs agrégés avec échec
   fermé, purge explicite des preuves avec `--confirm` et audit, nettoyage des
   propositions expirées non consommées, commandes `pentx storage status`,
-  `compact` et `prune`, tests de conformité. Validation locale : 1280 tests OK,
-  couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes`/
-  `test_docs_consistency`/`git diff --check` OK ; benchmark planner OK,
+  `compact` et `prune`, tests de conformité. Validation à la fusion : 1280 tests
+  OK, couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes` ciblé/
+  `test_docs_consistency`/`git diff --check` OK, CI PR #71 7/7 verte
+  (quality/mypy, CodeQL, analyze, Python 3.11–3.14) ; benchmark planner OK,
   benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan
   sous throttling, reproduit sur `3e5eba3`) ; append actif sans fsync par
   enregistrement, archives/ledger fsyncés ; `ruff` indisponible et `mypy` en
-  erreur d'environnement.
+  erreur d'environnement lors de la validation locale, mais la CI quality/mypy
+  a validé les correctifs `1b400a3`.
 
 ## Pourquoi
 
@@ -103,7 +105,6 @@ précédence et la validation incohérentes.
 - Ne pas introduire de littéraux `8 MiB`, `4` ou `64 MiB` dans la logique
   métier : seuls les champs résolus de `StorageRetentionConfig` font foi.
 - Vérifier la précédence, les sources affichées et les pannes d'écriture d'audit
-  dans les tests de conformité ; D2b-2 est implémenté localement et en attente
-  de revue.
+  dans les tests de conformité ; D2b-2 est fusionné via PR #71 (`4136d0a`).
 - Préserver les budgets ADR-0012 et ne jamais migrer un snapshot v1
   silencieusement en lecture.

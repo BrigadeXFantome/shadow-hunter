@@ -1,6 +1,6 @@
 # Plan d'implémentation — Pentx Autonomy
 
-Dernière mise à jour : 2026-12-26.
+Dernière mise à jour : 2026-12-27.
 
 ## 1. Objectif
 
@@ -33,6 +33,7 @@ Le plan corrige d'abord les fondations de sûreté, puis construit l'autonomie.
 | CI p95 < 750 ms, Termux < 1 000 ms, fallback `degraded` | [ADR-0012](../adr/0012-performance-and-benchmark-policy.md) |
 | Contrats runtime partagés et immuables (identité, leases, déclarations, références de connaissance) | [ADR-0013](../adr/0013-runtime-contracts.md) |
 | Runner de compensation borné et fail-closed, allowlist, opt-in in-process explicite et câblage contrôleur | [ADR-0014](../adr/0014-compensation-runner-isolation.md) |
+| Rétention, compaction, snapshot SQLite v2 et contrat de configuration | [ADR-0015](../adr/0015-storage-retention-compaction-and-config.md) |
 
 ## 3. Architecture cible
 
@@ -81,9 +82,9 @@ Principes de dépendance :
 | D4 | Stabilité benchmark et performance snapshot | — | Fusionné dans `main` via PR #64 (`1819bca`) — 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement des validations/secrets | Oui |
 | D6 | Garde-fou de dérive documentaire | — | Fusionné dans `main` via PR #65 (`c8c7869`) — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | Oui |
 | D1 | Isolation processus et compensations | — | Terminé (ADR-0014) — D1a fusionné via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture PR #68 (`006f83b`) (runner subprocess par défaut, simulation `noop`, traces, tests) | Oui |
-| D2a | Cadrage rétention/compaction et contrat de configuration | — | Fusionné dans `main` via PR #69 (`7746dad`) — ADR-0015 et résumé FR, aucun code runtime | Oui (cadrage ; D2b-1 fusionné PR #70, D2b-2 en revue locale) |
+| D2a | Cadrage rétention/compaction et contrat de configuration | — | Fusionné dans `main` via PR #69 (`7746dad`) — ADR-0015 et résumé FR, aucun code runtime | Oui (cadrage ; D2b-1 PR #70 et D2b-2 PR #71 fusionnés) |
 | D2b-1 | Configuration centralisée, snapshot SQLite v2/migration, compaction graphe | — | Fusionné dans `main` via PR #70 (`3e5eba3`, squash de `d14a901` + `954eb4c`) — 1263 tests OK à la fusion, couverture 87,8 %, CI 7/7 verte | Oui |
-| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | — | Implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) — 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) | Non (aucun commit/PR D2b-2) |
+| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | — | Fusionné dans `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`) — 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), CI 7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) ; D2 terminé, D2c différé | Oui |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
@@ -123,7 +124,7 @@ estimation historique.
 - Hotfix : `fix/pentx-{description}` depuis la branche programme.
 - PR de tâche → branche du sprint → branche programme. La PR de sprint peut être
   unique si le diff reste relisible ; sinon, découper par module.
-- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-26 :
+- PR programme → `main` uniquement aux portes S0, S3, S5. État au 2026-12-27 :
   S0 (PR #20, tag `pentx-autonomy-s0`) et S3 (PR #40, tag
   `pentx-autonomy-s3`) sont promus ; S1 (PR #26) et S2 (PR #27–#32) sont inclus
   dans S3. S4a (PR #44–#47) et S4b (PR #48–#52) sont terminés et fusionnés dans
@@ -137,9 +138,8 @@ estimation historique.
   `MissionController` dans `command_cli.py:454` sont corrigées. D4 est fusionné
   via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66
   (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via PR #68
-  (`006f83b`), D2a via PR #69 (`7746dad`) et D2b-1 via PR #70 (`3e5eba3`) ;
-  D1, D2a et D2b-1 sont terminés. D2b-2 est implémenté localement sur
-  `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue).
+  (`006f83b`), D2a via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et
+  D2b-2 via PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -194,7 +194,7 @@ Une tâche est terminée lorsque :
 ## 11. État et prochaines étapes
 
 Phase 0 et Sprints S0 à S5 terminés ; `feat/pentx-autonomy` (`841527b`)
-contient le socle programme, et `main` (`7746dad`) porte les jalons S0, S3 et
+contient le socle programme, et `main` (`4136d0a`) porte les jalons S0, S3 et
 S5 sous les tags `pentx-autonomy-s0`, `pentx-autonomy-s3` et
 `pentx-autonomy-s5` (S1 et S2 inclus dans la promotion S3). Les Sprints 4a et
 4b ne sont pas des portes `main`. Sprint 5 (tâches) et lots C1–C3 : `done`,
@@ -202,19 +202,15 @@ fusionnés via PR #54–#61 et promus dans `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`) ; le tag S5 ne comporte pas `pentx command`. C4 (`pentx
 command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via
-PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`) et D2a via PR #69
-(`7746dad`) ; D1 (isolation processus/compensations, ADR-0014), D2a
-(ADR-0015, docs-only) et D2b-1 (PR #70 `3e5eba3`) sont terminés et fusionnés.
-D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en
-attente de revue).
+PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a via PR #69
+(`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ;
+D1 (isolation processus/compensations, ADR-0014) et D2 (rétention/compaction,
+ADR-0015) sont terminés et fusionnés (D2c différé).
 
 1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
-   `006f83b`), D2a est fusionné (PR #69 `7746dad`) et D2b-1 est fusionné (PR #70
-   `3e5eba3`).
-2. Finaliser la revue de D2b-2 sur `feat/d2b-2-ops-rotation-evidence-cli` selon
-   ADR-0015 (rotation ops, preuves, CLI `pentx storage`), avec tests de
-   conformité et budget ADR-0012 inchangé, puis fusionner.
-3. Faire valider les propositions D3–D5 et E1–E4 ci-dessous avant tout
+   `006f83b`) et D2 est terminé : D2a PR #69 (`7746dad`), D2b-1 PR #70
+   (`3e5eba3`), D2b-2 PR #71 (`4136d0a`) ; D2c est différé.
+2. Faire valider les propositions D3–D5 et E1–E4 ci-dessous avant tout
    engagement ; mettre à jour les ADR si une décision change. Suivre la marge
    du benchmark graphe CI après D4.
 
@@ -225,9 +221,8 @@ D4 (stabilité benchmark et performance snapshot) est fusionné via PR #64
 et câblage compensation, ADR-0014) est terminé (D1a PR #66 `517f34b`, D1b
 PR #67 `9f55d68`, clôture PR #68 `006f83b`), D2a (cadrage rétention/
 compaction, ADR-0015) est fusionné via PR #69 (`7746dad`), D2b-1 via PR #70
-(`3e5eba3`) et D2b-2 est implémenté localement sur
-`feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) ; ces lots sont
-suivis hors propositions.
+(`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ; D2 est terminé (D2c différé) et
+ces lots sont suivis hors propositions.
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
 de S5, ni le runtime actuel mono-agent/mono-branche.
@@ -259,4 +254,5 @@ de S5, ni le runtime actuel mono-agent/mono-branche.
 5. **Planificateur événementiel persistant et orchestration hiérarchique
    bornée.** État de planification durable et reprise, orchestration planner/
    workers bornée et traçable ; à étudier après D1 (isolation
-   processus/compensations) et D2b-2 (rotation ops, preuves et CLI `pentx storage`).
+   processus/compensations) et D2b-2 (rotation ops, preuves et CLI `pentx storage`,
+   terminé).

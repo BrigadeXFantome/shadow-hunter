@@ -1,6 +1,6 @@
 # Critères d'acceptation
 
-## État d'avancement (2026-12-26)
+## État d'avancement (2026-12-27)
 
 - Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
   `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
@@ -26,9 +26,9 @@
 - D2a (rétention, compaction et contrat de configuration, ADR-0015, docs-only)
   est fusionné dans `main` via PR #69 (`7746dad`) ; D2b-1 (config runtime,
   ledger, snapshot v2/migration, compaction graphe) est fusionné via PR #70
-  (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI `pentx storage`) est
-  implémenté sur `feat/d2b-2-ops-rotation-evidence-cli` (local, en attente de
-  revue).
+  (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI `pentx storage`) est fusionné
+  dans `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`) ; D2 est
+  terminé et D2c est différé.
 - Les propositions D3–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
@@ -207,8 +207,8 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#70, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70 fusionnée) et D2b-2 (branche locale, en attente de revue).
+  PR #54–#71, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
+  D2b-1 (PR #70 fusionnée) et D2b-2 (PR #71 fusionnée).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
@@ -252,9 +252,9 @@ Critères complets dans
   validation à la fusion : 1263 tests OK, couverture 87,8 %, `ruff`/`mypy`/
   `bandit -lll`/`compileall`/`git diff --check` OK, benchmarks pass, CI PR #70
   7/7 verte.
-- D2b-2 (rotation ops, preuves, CLI `pentx storage`) : implémenté sur
-  `feat/d2b-2-ops-rotation-evidence-cli` (local, en attente de revue).
-  Critères satisfaits localement : rotation aux frontières d'enregistrement
+- D2b-2 (rotation ops, preuves, CLI `pentx storage`) : `done`, fusionné dans
+  `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`).
+  Critères satisfaits : rotation aux frontières d'enregistrement
   avec archives scellées checksummées et audit `ops_rotation`, suppression
   plafonnée de la plus ancienne archive ops avec échec si l'audit échoue,
   lecteurs agrégés trace/gate-audit/rapport/observation, conservation de
@@ -265,15 +265,17 @@ Critères complets dans
   propositions expirées non consommées ; CLI `pentx storage
   status|compact|prune` en lecture seule pour `status`, sources par champ,
   erreur non nulle sur configuration invalide, JSON déterministe, aucun secret,
-  aucune mutation en échec ; validation locale : 1280 tests OK, couverture
-  globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes`/
-  `test_docs_consistency`/`git diff --check` OK, benchmark planner OK,
+  aucune mutation en échec ; validation à la fusion : 1280 tests OK, couverture
+  globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes` ciblé/
+  `test_docs_consistency`/`git diff --check` OK, CI PR #71 7/7 verte
+  (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK,
   benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan
   sous throttling, reproduit sur la base `3e5eba3`) ; append actif sans fsync
   par enregistrement pour préserver le budget gate ADR-0012, archives/ledger
   toujours fsyncés. `ruff` indisponible et `mypy`
-  en erreur d'environnement lors de la validation locale ; aucun commit/PR
-  D2b-2 à ce stade.
+  en erreur d'environnement lors de la validation locale, mais la CI
+  quality/mypy a validé les correctifs `1b400a3`. D2 est terminé ; D2c
+  (généralisation aux autres chaînes d'audit) est différé.
 - D3–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

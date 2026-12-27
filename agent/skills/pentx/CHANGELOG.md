@@ -242,8 +242,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   hash-chained checkpoints, crash-safe pre-switch recovery, and fail-closed
   validation; `graph_ingest.py`, `mission.py`, and `pentx.py` pass through the
   retention options.
-- D2b-2 ops rotation, evidence pruning, and storage CLI (implemented on
-  `feat/d2b-2-ops-rotation-evidence-cli`, local, pending review):
+- D2b-2 ops rotation, evidence pruning, and storage CLI (merged via PR #71,
+  `4136d0a`, squash of `0e72d13` + `1b400a3`):
   `storage_retention.py` rotates `mission/trace.jsonl` and
   `output/gate-audit.jsonl` at complete record boundaries into immutable
   checksummed `<stem>.segment-<seq:06d>.jsonl` archives, audits `ops_rotation`
@@ -254,7 +254,12 @@ All notable changes to the Pentx skill are documented here. The format follows
   `Confirmed`→`Suspected` downgrade and expired unconsumed proposal cleanup.
   `storage_cli.py` and `pentx.py` add `pentx storage status|compact|prune` with
   read-only status, per-field sources, `--confirm` on mutations, deterministic
-  JSON, and typed non-zero failures.
+  JSON, and typed non-zero failures. Validation at merge: 1280 tests OK, 87.6%
+  global coverage (93.4% safety), `compileall`, targeted `pyflakes`,
+  `test_docs_consistency`, and `git diff --check` pass; CI PR #71 was 7/7 green
+  (quality/mypy, CodeQL, analyze, Python 3.11–3.14); `benchmark_planner.py`
+  passes, while `benchmark_graph.py` awaits a clean-device run (thermal-throttling
+  load+plan p95 failure reproduces on baseline `3e5eba3`).
 
 ### Changed
 
@@ -267,8 +272,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   merged via PR #64 (`1819bca`), D6 merged via PR #65 (`c8c7869`), D1a merged
   via PR #66 (`517f34b`), D1b merged via PR #67 (`9f55d68`), D1 closeout merged
   via PR #68 (`006f83b`), D2a (ADR-0015, docs-only) merged via PR #69
-  (`7746dad`), D2b-1 merged via PR #70 (`3e5eba3`), and D2b-2 implemented on
-  `feat/d2b-2-ops-rotation-evidence-cli` (local, pending review). The S5 tag
+  (`7746dad`), D2b-1 merged via PR #70 (`3e5eba3`), and D2b-2 merged via PR #71
+  (`4136d0a`, squash of `0e72d13` + `1b400a3`), completing D2 (D2c deferred).
+  The S5 tag
   does not include `pentx command`. D3–D5 and E1–E4 are recorded only as
   proposals to validate (no implementation commitment),
   including the D5 artex-phantom-inspired scope-proposal, mandatory traffic
@@ -432,13 +438,13 @@ All notable changes to the Pentx skill are documented here. The format follows
   sources in `pentx storage status`), SQLite snapshot v2 with explicit
   migration, and retention audit ledger. D2b-1 (config runtime, ledger,
   snapshot v2/migration, graph compaction) is merged via PR #70 (`3e5eba3`).
-  D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is implemented on
-  `feat/d2b-2-ops-rotation-evidence-cli` (local, pending review; 1280 tests,
-  87.6% coverage; planner benchmark OK, graph benchmark pending clean-device
-  confirmation under thermal throttling).
+  D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is merged via PR
+  #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage,
+  CI 7/7 green), completing D2 (D2c deferred); planner benchmark OK, graph
+  benchmark pending clean-device confirmation under thermal throttling.
 - D3–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
   proposals to validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a
   PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70, merged), and D2b-2 (local branch) are tracked separately. No
+  D2b-1 (PR #70, merged), and D2b-2 (PR #71, merged) are tracked separately. No
   implementation, schedule, or priority is committed for proposals. No AGPL
   code is imported.

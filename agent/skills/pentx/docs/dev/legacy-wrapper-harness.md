@@ -2,10 +2,13 @@
 
 Status: D3a contract merged via PR #73 (`ad35433`); D3b hermetic harness and
 coverage baseline merged via PR #74 (`239320e`); D3c dedicated coverage
-job/report is implemented on `feat/d3c-coverage-reintegration` (pending review
-and merge), with progressive reintegration remaining separate reviewable
-changes. This document defines the audit, scope, and acceptance contract for
-D3. It does not change runtime behavior, tests, or the coverage configuration.
+job/report is merged via PR #75 (`ba699e2`), with progressive reintegration
+remaining separate reviewable changes; D3d opt-in loopback lab, smoke, 4-hour
+soak, and manual authorized-target runbook is implemented on
+`feat/d3d-soak-validation` (pending review and merge; runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md)). This document
+defines the audit, scope, and acceptance contract for D3. It does not change
+runtime behavior, tests, or the coverage configuration.
 
 Date: 2026-12-27.
 
@@ -21,8 +24,8 @@ real/soak validation cannot be conflated:
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
 | D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report implemented on `feat/d3c-coverage-reintegration` (in review; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration pending separate changes |
-| D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Not started |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration pending separate changes |
+| D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Implemented on `feat/d3d-soak-validation` (in review; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) |
 
 D3a is complete when this contract is reviewed and linked from the testing,
 release, plan, and changelog documents. No runtime code, test code, CI workflow,
@@ -222,12 +225,14 @@ not D3a.
       `pyproject.toml` exclusions in a separate reviewable change only with
       core `>= 85%` and safety `>= 90%` preserved (`pentx_common.py` separately
       after its direct contract tests).
-- [ ] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
+- [x] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
-      automated; no external target in CI.
+      automated; no external target in CI. Implemented on
+      `feat/d3d-soak-validation` pending review/merge; see
+      [`d3d-validation-runbook.md`](d3d-validation-runbook.md).
 - [ ] Security fixes discovered during D3 are isolated in their own commit/PR
       with regression tests.
-- [ ] Documentation consistency and link checks pass.
+- [x] Documentation consistency and link checks pass.
 
 ## Related documents
 

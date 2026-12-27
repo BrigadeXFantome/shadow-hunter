@@ -1,0 +1,43 @@
+name: d3d-soak
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d3d-soak-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 290
+    defaults:
+      run:
+        working-directory: agent/skills/pentx/scripts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run opt-in D3d 4-hour loopback soak
+        run: |
+          python d3d_validation.py \
+            --opt-in \
+            --profile soak \
+            --report output/d3d-validation/d3d-soak-report.json
+      - name: Upload soak report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d3d-soak-report
+          path: agent/skills/pentx/scripts/output/d3d-validation/d3d-soak-report.json
+          if-no-files-found: error
+          retention-days: 14

@@ -21,8 +21,11 @@ scindé en D3a–D3d : D3a est le contrat/audit docs-only
 [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)
 (fusionné PR #73), D3b (harnais hermétique et baseline) est fusionné (PR #74),
 D3c (job/rapport de couverture dédié
-[`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est en revue
-(réintégration progressive en changements séparés), D3d n'est pas commencé ;
+[`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
+(PR #75 `ba699e2`, réintégration progressive en changements séparés), D3d (lab
+loopback/smoke/soak/runbook cible réelle
+[`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
+implémenté sur `feat/d3d-soak-validation` en attente de revue/merge ;
 D4–D5/E1–E4 restent des propositions.
 Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
@@ -209,8 +212,8 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via
   PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
   scindé en D3a–D3d (D3a fusionné PR #73, D3b fusionné PR #74, D3c job/rapport
-  dédié en revue, D3d non commencé) ; propositions D4–D5 et E1–E4 non
-  implémentées.
+  dédié fusionné PR #75 `ba699e2`, D3d implémenté sur `feat/d3d-soak-validation`
+  en attente de revue/merge) ; propositions D4–D5 et E1–E4 non implémentées.
 
 ## Démo
 

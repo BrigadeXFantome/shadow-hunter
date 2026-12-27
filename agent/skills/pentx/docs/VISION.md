@@ -130,9 +130,11 @@ under thermal throttling. D3 is validated and split into D3a–D3d: D3a
 is merged via PR #73 (`ad35433`); D3b (hermetic harness and baseline in
 [`dev/d3b-coverage-baseline.md`](dev/d3b-coverage-baseline.md)) is merged via
 PR #74 (`239320e`); D3c (dedicated coverage job/report in
-[`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is implemented on
-`feat/d3c-coverage-reintegration` pending review, with progressive reintegration
-pending separate changes; D3d is not started.
+[`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is merged via PR #75
+(`ba699e2`), with progressive reintegration pending separate changes; D3d
+(opt-in loopback lab/smoke/soak and manual authorized-target runbook in
+[`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is
+implemented on `feat/d3d-soak-validation` pending review/merge.
 D4–D5 and E1–E4 remain proposals only. See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.

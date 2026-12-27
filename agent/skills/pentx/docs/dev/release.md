@@ -68,9 +68,11 @@ and split into D3a–D3d; D3a is merged via PR #73 (`ad35433`, docs-only
 audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
 D3b (hermetic harness and informational baseline) is merged via PR #74
 (`239320e`), D3c (dedicated coverage job/report in
-[`d3c-coverage-report.md`](d3c-coverage-report.md)) is implemented on
-`feat/d3c-coverage-reintegration` pending review with progressive reintegration
-pending separate changes, and D3d is not started.
+[`d3c-coverage-report.md`](d3c-coverage-report.md)) is merged via PR #75
+(`ba699e2`) with progressive reintegration pending separate changes, and D3d
+(opt-in loopback lab/smoke/4-hour soak and manual authorized-target runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is implemented on
+`feat/d3d-soak-validation` pending review/merge.
 D4–D5 and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
@@ -202,9 +204,11 @@ completing D2 (D2c deferred).
   docs-only audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
   D3b (hermetic harness and baseline report) is merged via PR #74 (`239320e`),
   D3c (dedicated coverage job/report in
-  [`d3c-coverage-report.md`](d3c-coverage-report.md)) is implemented on
-  `feat/d3c-coverage-reintegration` pending review with progressive reintegration
-  pending separate changes, and D3d is not started. D4–D5 and E1–E4 remain
+  [`d3c-coverage-report.md`](d3c-coverage-report.md)) is merged via PR #75
+  (`ba699e2`) with progressive reintegration pending separate changes, and D3d
+  (opt-in loopback lab/smoke/4-hour soak and manual authorized-target runbook in
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is implemented on
+  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 remain
   proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
@@ -215,9 +219,12 @@ completing D2 (D2c deferred).
   4-hour manual/nightly soak. D3a defines the contract in
   [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md); D3b merged the
   hermetic harness and baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md)
-  via PR #74 (`239320e`); D3c adds the dedicated `coverage-legacy` job/report
+  via PR #74 (`239320e`); D3c merged the dedicated `coverage-legacy` job/report
   and explicit legacy floors in [`d3c-coverage-report.md`](d3c-coverage-report.md)
-  without changing the main denominator.
+  via PR #75 (`ba699e2`) without changing the main denominator; D3d adds the
+  opt-in loopback lab/smoke/soak runner and manual authorized-target runbook in
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md) on
+  `feat/d3d-soak-validation` pending review/merge.
 - The CI graph-benchmark margin on Python 3.12 is a watchpoint: the first S5-5
   run measured p95 cold load+plan 896.457 ms against the 750 ms CI budget and
   passed on rerun; D4 addressed benchmark stability and snapshot performance

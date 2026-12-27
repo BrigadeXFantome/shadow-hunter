@@ -41,12 +41,16 @@ hard-deny override). Do not delete them blindly.
   the hermetic harness and informational baseline in
   [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) (merged via PR #74
   `239320e`; 1303 tests; six legacy wrappers 84.1%, `pentx_common.py` 80.3%,
-  seven-module total 82.7%; `pyproject.toml` unchanged). D3c implements the
+  seven-module total 82.7%; `pyproject.toml` unchanged). D3c merged the
   dedicated `coverage-legacy` job and report in
-  [`d3c-coverage-report.md`](d3c-coverage-report.md) on Python 3.11–3.14
-  (`>= 70%` aggregate, `>= 60%` per legacy wrapper, `>= 75%` separately for
-  `pentx_common.py`; `pyproject.toml` unchanged pending separate progressive
-  reintegration); D3d real/soak validation is not implemented yet.
+  [`d3c-coverage-report.md`](d3c-coverage-report.md) via PR #75 (`ba699e2`) on
+  Python 3.11–3.14 (`>= 70%` aggregate, `>= 60%` per legacy wrapper, `>= 75%`
+  separately for `pentx_common.py`; `pyproject.toml` unchanged pending separate
+  progressive reintegration). D3d implements the opt-in loopback lab, short
+  smoke profile, simulated 4-hour soak profile, and manual authorized-target
+  runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md) on
+  `feat/d3d-soak-validation` pending review/merge; automated validation stays
+  loopback-only and the soak is never a PR gate.
 - Safety modules (`approvals`, `execution_policy`, `risk_policy`,
   `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
   `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
@@ -123,8 +127,10 @@ quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
 deferred. D3 is validated and split into D3a–D3d: D3a (docs-only
 audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
 baseline) is merged via PR #74 (`239320e`), D3c (dedicated coverage job/report)
-is implemented on `feat/d3c-coverage-reintegration` pending review, and D3d is
-not started. D4–D5 and E1–E4 remain proposals to validate. Before any implementation, each accepted proposal must add
+is merged via PR #75 (`ba699e2`), and D3d (opt-in loopback lab, short smoke,
+4-hour soak, and manual authorized-target runbook) is implemented on
+`feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 remain
+proposals to validate. Before any implementation, each accepted proposal must add
 fail-closed tests. Required D2 coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
@@ -161,7 +167,7 @@ fail-closed tests. Required D2 coverage:
   source labels, non-zero invalid-config exit, `--confirm` required for mutation,
   deterministic JSON, no secrets, and no mutation on failure.
 
-## D3 legacy wrapper harness (D3a/D3b merged, D3c in review, D3d pending)
+## D3 legacy wrapper harness (D3a/D3b/D3c merged, D3d in review)
 
 The full audit, accepted direction, and coverage floors are in
 [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md). D3a is merged via
@@ -182,18 +188,29 @@ sequence is:
   parser/error/timeout coverage, and a separate `pentx_common.py` measurement;
   records the per-module coverage baseline without changing the main
   denominator. Automated live validation is loopback lab only.
-- **D3c (dedicated job/report in review; progressive reintegration pending):**
-  add a dedicated coverage job/report first, enforce explicit floors
-  (`>= 70%` aggregate and `>= 60%` per module for the six legacy wrappers;
-  `>= 75%` separately for `pentx_common.py`) on Python 3.11–3.14, then
+- **D3c (dedicated job/report done, PR #75 `ba699e2`; progressive reintegration
+  pending):** add a dedicated coverage job/report first, enforce explicit
+  floors (`>= 70%` aggregate and `>= 60%` per module for the six legacy
+  wrappers; `>= 75%` separately for `pentx_common.py`) on Python 3.11–3.14, then
   progressively reintegrate modules into the main denominator as separate
   reviewable changes. Core coverage `>= 85%` and safety coverage `>= 90%` must
   never be lowered. See [`d3c-coverage-report.md`](d3c-coverage-report.md).
-- **D3d (not started):** add opt-in short smoke, manual/nightly 4-hour soak with
-  simulated resistance, loopback lab validation, and a manual runbook requiring
-  explicit written authorization and a signed mandate for live targets. Real
-  targets must never run in CI. Security fixes found during D3 are separate
-  commits/PRs with regression tests.
+- **D3d (implemented on `feat/d3d-soak-validation`, pending review/merge):**
+  `scripts/d3d_validation.py` adds the disabled-by-default opt-in loopback lab
+  runner with a 2-second smoke profile and a 4-hour soak profile (manual or
+  nightly only, never a PR gate), a loopback-only HTTP fixture server and
+  network guard, real signed-mandate/safe-mode gate and scope contexts,
+  cyclic `403`/`429`/`503`/rate-limit/reset resistance with bounded retries and
+  `Retry-After` capping, resource-timeout/workspace/memory bounds, periodic
+  atomic checkpoint reports, redaction, cleanup/leak checks, and explicit
+  artifact retention. `scripts/tests/test_d3d_validation.py` covers all
+  automated paths, including a fake-clock full 4-hour soak, and
+  `.github/workflows/d3d-soak.yml` is schedule/`workflow_dispatch` only.
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md) documents smoke,
+  soak, cleanup, reports, and the manual live-target procedure requiring
+  explicit written authorization and a signed mandate. Real targets never run in
+  CI. Security fixes found during D3 are separate commits/PRs with regression
+  tests.
 
 **Existing deferred proposals (D4–D5, E1–E4):**
 

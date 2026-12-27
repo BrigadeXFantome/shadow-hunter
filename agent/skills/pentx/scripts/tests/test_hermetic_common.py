@@ -122,7 +122,7 @@ class PentxCommonHermeticTests(unittest.TestCase):
         self.addCleanup(pentx_common.clear_http_profile)
         with HermeticHarness():
             with patch.object(pentx_common, "REQUESTS_AVAILABLE", True), patch.object(
-                pentx_common, "requests", fake_requests
+                pentx_common, "requests", fake_requests, create=True
             ):
                 pentx_common.set_http_profile(
                     SimpleNamespace(rate_limit=0.0, timeout=2)

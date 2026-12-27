@@ -29,7 +29,8 @@ et D1b via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`). D2a
 `7746dad`) ; D2b-1 est fusionné via PR #70 (`3e5eba3`) et D2b-2 via PR #71
 (`4136d0a`) ; D2 est terminé et D2c est différé. D3 est validé et scindé en
 D3a–D3d : D3a (audit/contrat docs-only) est `done` (PR #73), D3b (harnais
-hermétique et baseline) est en revue, D3c–D3d sont `todo` ; D4–D5 et E1–E4
+hermétique et baseline) est `done` (PR #74), D3c job/rapport dédié est en revue
+(réintégration progressive `todo`) et D3d est `todo` ; D4–D5 et E1–E4
 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
@@ -265,8 +266,8 @@ manuel/nightly, jamais dans la CI PR par défaut.
 | ID | Tâche | Statut | Notes |
 |---|---|---|---|
 | D3a | Audit/contrat docs-only du harnais wrappers legacy | done | Fusionné dans `main` via PR [#73](https://github.com/BrigadeXFantome/shadow-hunter/pull/73) (`ad35433`) : inventaire des 7 modules exclus (4 853 lignes), tests existants, limites de sûreté/contexte, décisions D3, modes de validation, planchers de couverture dédiés (`>= 70 %` agrégé et `>= 60 %` par wrapper legacy ; `>= 75 %` séparé pour `pentx_common.py`), seams et critères d'acceptation ; aucun changement runtime/test/CI/couverture |
-| D3b | Harnais hermétique wrappers + baseline de couverture | review | Livré sur `feat/d3b-hermetic-harness` (en attente de revue/merge) : faux binaires temporaires, fixtures HTTP loopback, vrais `RunContext`/gate/scope, 23 tests hermétiques phases/wrappers/`pentx_common`, parsing/erreurs/timeouts, baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) (1303 tests OK ; six wrappers legacy 84,1 %, `pentx_common.py` 80,3 %, total 82,7 %) sans modifier `pyproject.toml` ni les seuils ; correctifs sécurité préexistants séparés |
-| D3c | Job/rapport de couverture dédié puis réintégration progressive | todo | Appliquer les planchers explicites dans un job dédié d'abord ; réintégrer les modules un par un dans le dénominateur principal en conservant cœur `>= 85 %` et sûreté `>= 90 %` ; `pentx_common.py` réintégré séparément après ses tests directs |
+| D3b | Harnais hermétique wrappers + baseline de couverture | done | Fusionné dans `main` via PR [#74](https://github.com/BrigadeXFantome/shadow-hunter/pull/74) (`239320e`) : faux binaires temporaires, fixtures HTTP loopback, vrais `RunContext`/gate/scope, 23 tests hermétiques phases/wrappers/`pentx_common`, parsing/erreurs/timeouts, baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) (1303 tests OK ; six wrappers legacy 84,1 %, `pentx_common.py` 80,3 %, total 82,7 %) sans modifier `pyproject.toml` ni les seuils ; correctifs sécurité préexistants séparés |
+| D3c | Job/rapport de couverture dédié puis réintégration progressive | review | Job/rapport dédié implémenté sur `feat/d3c-coverage-reintegration` (en attente de revue/merge) : `coverage-legacy` Python 3.11–3.14, planchers `>= 70 %` agrégé / `>= 60 %` par wrapper / `>= 75 %` séparé `pentx_common.py`, échec fermé, rapport [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md) ; validation locale 1313 tests OK, six wrappers 84,0 %, `pentx_common.py` 80,3 %, cœur 87,6 %, sûreté 93,4 %, `pyproject.toml` inchangé. Réintégration progressive des modules dans `omit` restant `todo` en changements séparés avec cœur `>= 85 %` et sûreté `>= 90 %` ; `pentx_common.py` après ses tests directs |
 | D3d | Lab loopback, smoke, soak 4 h et runbook cible réelle | todo | Validation réelle automatisée limitée au lab loopback ; smoke court opt-in ; soak 4 h manuel/nightly avec résistance simulée ; cible réelle uniquement manuelle avec autorisation écrite explicite, mandat signé, scope actif et chemin Tier 3 normal ; aucun réseau externe en CI |
 
 ## Propositions post-D4 (à valider — sans engagement)
@@ -275,7 +276,8 @@ Ces éléments sont des **propositions à valider** et non des tâches planifié
 aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
 ne modifient pas le périmètre de S5. D2a (ADR-0015), D2b-1 (PR #70) et D2b-2
 (PR #71) sont fusionnés ; D2 est terminé et D2c est différé. D3 est validé et
-suivi séparément ci-dessus (D3a `done`, D3b en revue, D3c–D3d `todo`).
+suivi séparément ci-dessus (D3a/D3b `done`, D3c job/rapport dédié en revue,
+réintégration progressive et D3d `todo`).
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|

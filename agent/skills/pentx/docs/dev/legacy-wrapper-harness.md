@@ -1,8 +1,10 @@
 # Legacy Wrapper Harness Audit and Contract (D3a)
 
 Status: D3a contract merged via PR #73 (`ad35433`); D3b hermetic harness and
-coverage baseline are delivered on `feat/d3b-hermetic-harness` (pending review
-and merge). This document defines the audit, scope, and acceptance contract for
+coverage baseline merged via PR #74 (`239320e`); D3c dedicated coverage
+job/report is implemented on `feat/d3c-coverage-reintegration` (pending review
+and merge), with progressive reintegration remaining separate reviewable
+changes. This document defines the audit, scope, and acceptance contract for
 D3. It does not change runtime behavior, tests, or the coverage configuration.
 
 Date: 2026-12-27.
@@ -18,8 +20,8 @@ real/soak validation cannot be conflated:
 | Lot | Deliverable | State |
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
-| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Delivered on `feat/d3b-hermetic-harness` (in review); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Not started |
+| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report implemented on `feat/d3c-coverage-reintegration` (in review; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration pending separate changes |
 | D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Not started |
 
 D3a is complete when this contract is reviewed and linked from the testing,
@@ -175,6 +177,15 @@ coverage, and security-fix changes are not mixed in one commit/PR.
 5. Coverage is a floor, not a replacement for invariant tests: command
    construction alone cannot satisfy a full-phase acceptance criterion.
 
+D3c implements the first stage as the `coverage-legacy` job in
+`.github/workflows/tests.yml`, running on Python 3.11–3.14 with
+`scripts/coverage-legacy.toml` and `scripts/check_legacy_coverage.py`. It
+measures the seven excluded modules without changing `pyproject.toml`: the six
+legacy wrappers are reported individually and in aggregate, and
+`pentx_common.py` is gated separately. The existing core `>= 85%` and safety
+`>= 90%` checks remain unchanged, and the full suite continues to include the
+production `shell=True` guard. See [`d3c-coverage-report.md`](d3c-coverage-report.md).
+
 Exact job names and coverage command flags are implementation details of D3c,
 not D3a.
 
@@ -203,9 +214,14 @@ not D3a.
 - [x] D3b: hermetic harness exists with fake binaries, loopback fixtures, real
       gate/scope/run contexts, parser/error/timeout tests, and a baseline
       report; no threshold change.
-- [ ] D3c: dedicated job/report enforces the explicit floors; each module is
-      progressively reintegrated only with core `>= 85%` and safety `>= 90%`
-      preserved; no threshold lowering.
+- [x] D3c (dedicated job/report): the `coverage-legacy` job enforces the
+      explicit `>= 70%` aggregate and `>= 60%` per-module legacy floors plus the
+      separate `>= 75%` `pentx_common.py` floor on Python 3.11–3.14, with core
+      `>= 85%` and safety `>= 90%` unchanged and no threshold lowering.
+- [ ] D3c (progressive reintegration): each module is removed from the main
+      `pyproject.toml` exclusions in a separate reviewable change only with
+      core `>= 85%` and safety `>= 90%` preserved (`pentx_common.py` separately
+      after its direct contract tests).
 - [ ] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
       automated; no external target in CI.

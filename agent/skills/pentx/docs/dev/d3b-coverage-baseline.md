@@ -1,9 +1,10 @@
 # D3b Hermetic Harness Coverage Baseline
 
-Status: D3b implementation baseline (informational). This report does not change
-the core coverage denominator, `pyproject.toml`, CI thresholds, or safety floors.
-It is linked from the D3 contract in
-[`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
+Status: D3b implementation baseline (informational), merged via PR #74
+(`239320e`). This report does not change the core coverage denominator,
+`pyproject.toml`, CI thresholds, or safety floors. D3c enforces the dedicated
+floors in [`d3c-coverage-report.md`](d3c-coverage-report.md). It is linked from
+the D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 
 Date: 2026-12-27.
 
@@ -38,8 +39,8 @@ coverage report --rcfile=/tmp/d3b-coverage.rc \
 
 Local run: **1303 tests OK**, coverage 7.18.0, Python from `.venv` on Termux.
 The committed `pyproject.toml` still excludes these seven modules from the core
-denominator; D3c remains responsible for a dedicated CI report/job and
-progressive reintegration.
+denominator; D3c implements the dedicated CI job/report while keeping
+`pyproject.toml` unchanged until separate progressive reintegration changes.
 
 ## Per-module baseline
 
@@ -55,11 +56,11 @@ progressive reintegration.
 | `pentx_common.py` (separate report) | 986 | 194 | 80.3% | >= 75% separate |
 | **Seven-module total** | **2641** | **457** | **82.7%** | informational only |
 
-These numbers are a D3b baseline only. They show that the current default suite
-exceeds the D3c floor values, but D3b does not enforce them: enforcement must be
-added in a dedicated D3c CI job/report, and modules must still be reintroduced
-into the main denominator progressively with core `>= 85%` and safety `>= 90%`
-preserved.
+These numbers are the historical D3b baseline. They show that the current
+default suite exceeds the D3c floor values, but D3b does not enforce them. D3c
+adds the dedicated CI job/report in [`d3c-coverage-report.md`](d3c-coverage-report.md);
+modules must still be reintroduced into the main denominator progressively with
+core `>= 85%` and safety `>= 90%` preserved.
 
 ## Observations from D3b testing
 

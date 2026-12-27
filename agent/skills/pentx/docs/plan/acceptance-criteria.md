@@ -33,8 +33,11 @@
   [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md),
   fusionné via PR #73 (`ad35433`) ; D3b (harnais hermétique et baseline
   [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est
-  livré sur `feat/d3b-hermetic-harness` en attente de revue/merge ; D3c–D3d ne
-  sont pas commencés. Les propositions D4–D5 et E1–E4 restent à valider, sans
+  fusionné via PR #74 (`239320e`) ; D3c (job/rapport de couverture dédié,
+  [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est
+  implémenté sur `feat/d3c-coverage-reintegration` en attente de revue/merge
+  avec réintégration progressive en changements séparés ; D3d n'est pas
+  commencé. Les propositions D4–D5 et E1–E4 restent à valider, sans
   engagement d'implémentation.
 
 ## Definition of Done d'une tâche
@@ -214,12 +217,13 @@ Critères complets dans
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
   PR #54–#71, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
-  fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md))
-  et D3b (harnais hermétique et baseline livrés, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)).
+  fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)),
+  D3b (harnais hermétique et baseline fusionnés via PR #74, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md))
+  et D3c (job/rapport dédié en revue, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a, D3b et propositions post-S5
+### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a, D3b, D3c et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -296,8 +300,8 @@ Critères complets dans
   smoke court opt-in et soak 4 h manuel/nightly) ; modes, scénarios D3b–D3d et
   critères d'acceptation définis dans
   [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
-- D3b (harnais hermétique et baseline de couverture) : livré sur
-  `feat/d3b-hermetic-harness` (en attente de revue/merge). 23 tests hermétiques
+- D3b (harnais hermétique et baseline de couverture) : `done`, fusionné dans
+  `main` via PR #74 (`239320e`). 23 tests hermétiques
   couvrent les phases 1–4, les vrais contextes de scope/gate/budget/tier/safe
   mode, `owscan_wrapper.py`, `tool_manager.py` et les contrats directs de
   `pentx_common.py` ; les artefacts/findings/rédaction sont vérifiés sans
@@ -306,8 +310,19 @@ Critères complets dans
   1303 tests OK, six wrappers legacy 84,1 % (minimum 76,3 %), `pentx_common.py`
   80,3 %, total 82,7 % ; `pyproject.toml` et seuils inchangés. Les défauts
   préexistants découverts sont documentés pour un correctif isolé.
-- D3c–D3d restent à implémenter après fusion de D3b ; aucun job CI ni seuil de
-  couverture n'est modifié par D3b.
+- D3c (job/rapport de couverture dédié puis réintégration progressive) : le
+  job/rapport dédié est implémenté sur `feat/d3c-coverage-reintegration` (en
+  attente de revue/merge) : `coverage-legacy` sur Python 3.11–3.14, planchers
+  `>= 70 %` agrégé et `>= 60 %` par wrapper legacy, `>= 75 %` séparé pour
+  `pentx_common.py`, échec fermé, rapport
+  [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md). Validation
+  locale : 1313 tests OK, six wrappers 84,0 % (minimum 76,3 %),
+  `pentx_common.py` 80,3 %, cœur 87,6 %, sûreté 93,4 %, `pyproject.toml` et
+  garde-fou `shell=True` inchangés. La réintégration progressive des modules
+  dans `omit` reste `todo` en changements séparés, sans abaisser cœur
+  `>= 85 %` ni sûreté `>= 90 %`.
+- D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) reste à implémenter
+  après D3c ; D3b n'a modifié aucun job CI ni seuil de couverture.
 - D4–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

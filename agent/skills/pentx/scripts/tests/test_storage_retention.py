@@ -516,10 +516,12 @@ class OpsLogRotationTest(unittest.TestCase):
                     {"status": "PASS", "budget": {"step": index}}
                 )
             retention = root / "mission" / "retention.jsonl"
-            os.chmod(retention, 0o644)
+            os.chmod(retention, 0o600 | stat.S_IRGRP)
             issues = []
             _scan_gate_audit(audit_path, issues)
-            self.assertEqual(stat.S_IMODE(os.stat(retention).st_mode), 0o644)
+            self.assertEqual(
+                stat.S_IMODE(os.stat(retention).st_mode), 0o640
+            )
 
 
 if __name__ == "__main__":

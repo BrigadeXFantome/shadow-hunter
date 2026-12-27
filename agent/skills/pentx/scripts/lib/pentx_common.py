@@ -974,13 +974,13 @@ def _collect_evidence_inventory(
             )
             matched: set[int] = set()
             for ref_path in refs_path:
-                artifact = by_path.get(ref_path)
-                if artifact is not None:
-                    matched.add(id(artifact))
+                matched_artifact = by_path.get(ref_path)
+                if matched_artifact is not None:
+                    matched.add(id(matched_artifact))
             for digest in refs_hash:
-                artifact = by_store_hash.get((store["rel"], digest))
-                if artifact is not None:
-                    matched.add(id(artifact))
+                matched_artifact = by_store_hash.get((store["rel"], digest))
+                if matched_artifact is not None:
+                    matched.add(id(matched_artifact))
             if not matched:
                 continue
             label = str(record.get("key", "") or f"line:{record_index + 1}")

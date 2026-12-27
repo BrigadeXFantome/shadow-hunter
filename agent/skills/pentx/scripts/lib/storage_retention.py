@@ -995,8 +995,8 @@ def verify_ops_log_archives(
         if name not in archive_names:
             raise OpsLogIntegrityError("retained ops archive is missing")
     for _, archive in archives:
-        metadata = sealed.get(archive.name)
-        if metadata is None:
+        archive_metadata = sealed.get(archive.name)
+        if archive_metadata is None:
             raise OpsLogIntegrityError(
                 "ops archive has no retention audit seal"
             )
@@ -1004,10 +1004,12 @@ def verify_ops_log_archives(
             data = archive.read_bytes()
         except OSError as exc:
             raise OpsLogIntegrityError("ops archive is unreadable") from exc
-        if len(data) != int(metadata["archive_bytes"]):
+        if len(data) != int(archive_metadata["archive_bytes"]):
             raise OpsLogIntegrityError("ops archive size mismatch")
         digest = _archive_digest(data)
-        if not hmac.compare_digest(digest, str(metadata["archive_sha256"])):
+        if not hmac.compare_digest(
+            digest, str(archive_metadata["archive_sha256"])
+        ):
             raise OpsLogIntegrityError("ops archive checksum mismatch")
         removed_row = removed.get(archive.name)
         if removed_row is not None and not hmac.compare_digest(

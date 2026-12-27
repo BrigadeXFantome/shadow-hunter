@@ -9,7 +9,7 @@
 
 ## Gates
 
-| Gate | Required | Status (2026-12-26) |
+| Gate | Required | Status (2026-12-27) |
 |---|---|---|
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
@@ -30,7 +30,7 @@ S5 including C1–C3 is promoted to `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`, synchronization commit `0d5d0f2`). The S5 release and tag
 remain without `pentx command`.
 
-## Post-S5 delivery (2026-12-26)
+## Post-S5 delivery (2026-12-26–27)
 
 C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`), with the
 `pentx.py` help regression and premature `MissionController` instantiation
@@ -59,10 +59,12 @@ is merged into `main` via PR #70 (`3e5eba3`; 1263 tests, 87.8% coverage at
 merge): runtime configuration with sources, hash-chained
 `mission/retention.jsonl` ledger, snapshot v2 with explicit migration/`.v1.bak`,
 and checkpointed graph compaction with immutable archives. D2b-2 (ops rotation,
-evidence pruning, `pentx storage status|compact|prune` CLI) is implemented on
-`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review; 1280 tests,
-87.6% coverage; planner benchmark OK, graph benchmark pending clean-device
-confirmation under thermal throttling). D3–D5 and E1–E4 remain proposals only.
+evidence pruning, `pentx storage status|compact|prune` CLI) is merged into
+`main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests,
+87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic rotation of other
+audit chains) is deferred. Planner benchmark passes; graph benchmark remains
+pending clean-device confirmation under thermal throttling. D3–D5 and E1–E4
+remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -148,8 +150,8 @@ fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
 (`c8c7869`), D1a (compensation runner) via PR #66 (`517f34b`), D1b
 (controller wiring, ADR-0014) via PR #67 (`9f55d68`), D1 closeout via PR #68
 (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 is
-merged via PR #70 (`3e5eba3`); D2b-2 is implemented on
-`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review).
+merged via PR #70 (`3e5eba3`); D2b-2 is merged via PR #71 (`4136d0a`),
+completing D2 (D2c deferred).
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -188,8 +190,8 @@ merged via PR #70 (`3e5eba3`); D2b-2 is implemented on
   (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1
   (runtime config, ledger, snapshot v2/migration, graph compaction) is merged
   via PR #70 (`3e5eba3`); D2b-2 (ops rotation, evidence pruning, `pentx storage`
-  CLI) is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending
-  review). D3–D5 and E1–E4 remain proposals only, not committed functionality.
+  CLI) is merged via PR #71 (`4136d0a`), completing D2 (D2c deferred). D3–D5
+  and E1–E4 remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.

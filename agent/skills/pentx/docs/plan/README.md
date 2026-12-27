@@ -22,8 +22,8 @@ ici, en français.
 | D4 — stabilité benchmark et perf snapshot | Fusionné dans `main` via PR #64 (`1819bca`) ; 20 samples mesurés / 2 warm-ups par défaut, assertions JSON CI et chemins rapides de snapshot sans affaiblissement des validations, de l'intégrité ni du scan de secrets |
 | D6 — garde-fou dérive documentaire | Fusionné dans `main` via PR #65 (`c8c7869`) ; `scripts/tests/test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) et alignement documentaire |
 | D1 — isolation processus et compensations | Terminé (ADR-0014) : D1a (runner borné, `compensation_runner.py`) fusionné dans `main` via PR #66 (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop` subprocess, traces, tests) via PR #67 (`9f55d68`) |
-| D2 — rétention, compaction, schéma SQLite et preuves | D2a (cadrage, ADR-0015) `done` et fusionné dans `main` via PR [#69](https://github.com/BrigadeXFantome/shadow-hunter/pull/69) (`7746dad`) ; D2b-1 (config, snapshot v2/migration, compaction graphe) fusionné dans `main` via PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI) implémenté sur `feat/d2b-2-ops-rotation-evidence-cli` (local, en attente de revue) |
-| `main` | `3e5eba3` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`), D1b (PR #67, `9f55d68`), clôture D1 (PR #68, `006f83b`), D2a (PR #69, `7746dad`) et D2b-1 (PR #70, `3e5eba3`) fusionnés |
+| D2 — rétention, compaction, schéma SQLite et preuves | D2a (cadrage, ADR-0015) `done` et fusionné dans `main` via PR [#69](https://github.com/BrigadeXFantome/shadow-hunter/pull/69) (`7746dad`) ; D2b-1 (config, snapshot v2/migration, compaction graphe) fusionné dans `main` via PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI) fusionné dans `main` via PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`) ; D2 terminé, D2c différé |
+| `main` | `4136d0a` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`), D1b (PR #67, `9f55d68`), clôture D1 (PR #68, `006f83b`), D2a (PR #69, `7746dad`), D2b-1 (PR #70, `3e5eba3`) et D2b-2 (PR #71, `4136d0a`) fusionnés |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -46,8 +46,7 @@ ici, en français.
   `3e5eba3`) ajoute `StorageRetentionConfig` avec sources, le ledger
   `retention.jsonl`, le snapshot SQLite v2 avec migration explicite et la
   compaction graphe avec archives/checkpoints, et D2b-2 (rotation ops, preuves,
-  CLI `pentx storage`) est implémenté sur `feat/d2b-2-ops-rotation-evidence-cli`
-  (local, en attente de revue) |
+  CLI `pentx storage`) est fusionné dans `main` via PR #71 (`4136d0a`) |
 
 **Important :** la documentation décrit la cible. Phase 0, Sprints 0–5 et
 C1–C4 sont implémentés ; S0, S3 et S5 (incluant C1–C3) sont promus dans `main`
@@ -66,27 +65,26 @@ SQLite v2 et migration explicite. D2b-1 est fusionné dans `main` via PR #70
 (`3e5eba3`) : configuration centralisée avec sources, ledger
 `mission/retention.jsonl`, snapshot SQLite v2 avec migration explicite et
 backup `.v1.bak`, compaction graphe avec archives/checkpoints et reprise
-fail-closed. D2b-2 est implémenté sur `feat/d2b-2-ops-rotation-evidence-cli`
-(local, en attente de revue) : rotation ops bornée par enregistrement avec
-archives scellées `<stem>.segment-<seq:06d>.jsonl`, lecteurs agrégés, inventaire
-et purge explicite des preuves (`--confirm`, SHA-256, downgrade
+fail-closed. D2b-2 est fusionné dans `main` via PR #71 (`4136d0a`, squash de
+`0e72d13` + `1b400a3`) : rotation ops bornée par enregistrement avec archives
+scellées `<stem>.segment-<seq:06d>.jsonl`, lecteurs agrégés, inventaire et
+purge explicite des preuves (`--confirm`, SHA-256, downgrade
 `Confirmed`→`Suspected`, audit intent/result), nettoyage des propositions
 expirées non consommées et CLI `pentx storage status|compact|prune` (status en
-lecture seule, `--confirm` pour les mutations, JSON déterministe) ; validation
-locale : 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), benchmark
-planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95
-load+plan sous throttling, reproduit sur la base `3e5eba3`). D3–D5 et E1–E4
-restent des propositions à valider uniquement, sans
-engagement d'implémentation.
+lecture seule, `--confirm` pour les mutations, JSON déterministe). Validation à
+la fusion : 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), CI PR #71
+7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner
+OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan
+sous throttling, reproduit sur la base `3e5eba3`). D2 est terminé ; D2c
+(généralisation aux autres chaînes d'audit) est différé. D3–D5 et E1–E4
+restent des propositions à valider uniquement, sans engagement d'implémentation.
 
 ## Prochaines étapes
 
-1. Finaliser la revue de D2b-2 sur `feat/d2b-2-ops-rotation-evidence-cli`
-   (rotation ops, preuves, CLI `pentx storage`), puis la fusionner conformément
-   à ADR-0015, avec les tests de conformité et sans casser les budgets ADR-0012.
+1. D2 est terminé (D2a PR #69, D2b-1 PR #70, D2b-2 PR #71 `4136d0a`) ;
+   D2c est différé. Les budgets ADR-0012 restent inchangés.
 2. Faire valider séparément les propositions D3–D5 et E1–E4 ; aucune n'est
-   engagée. D1, D2a, D2b-1 et D2b-2 sont cadrés respectivement par ADR-0014 et
-   ADR-0015.
+   engagée. D1 est cadré par ADR-0014 et D2 par ADR-0015.
 
 ## Propositions post-D4 (à valider — sans engagement)
 
@@ -170,7 +168,7 @@ engagement d'implémentation.
 | D1 | Isolation processus et compensations (runner borné, câblage contrôleur) | Oui, PR #66 (`517f34b`), PR #67 (`9f55d68`) et clôture PR #68 (`006f83b`) |
 | D2a | Cadrage documentaire rétention/compaction et ADR-0015 (sans code) | Oui, PR #69 (`7746dad`) |
 | D2b-1 | Configuration centralisée, snapshot SQLite v2/migration, compaction graphe | Oui, PR #70 (`3e5eba3`) |
-| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | Implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) |
+| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | Oui, PR #71 (`4136d0a`) |
 
 ## Avertissement de sécurité
 
@@ -181,7 +179,6 @@ doctrine est fail-closed. S0 à S5 et C1–C4 sont implémentés ; S0, S3 et S5
 dans `main` via PR #63 (`44c34cb`) et D4 via PR #64 (`1819bca`) ; C4 n'est pas
 inclus dans le tag S5. D6 est fusionné via PR #65 (`c8c7869`), D1a via PR #66
 (`517f34b`), D1b via PR #67 (`9f55d68`) et la clôture D1 via PR #68
-(`006f83b`). D1 est terminé ; D2a (ADR-0015) est fusionné via PR #69
-(`7746dad`), D2b-1 est fusionné via PR #70 (`3e5eba3`) et D2b-2 est implémenté
-localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) ;
-D3–D5 et E1–E4 restent des propositions.
+(`006f83b`). D1 et D2 sont terminés ; D2a (ADR-0015) est fusionné via PR #69
+(`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ;
+D2c est différé. D3–D5 et E1–E4 restent des propositions.

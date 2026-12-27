@@ -13,7 +13,7 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints 0–5, C1–C4, D4, and D6 are complete: S0 (PR #20) and
+> replayable artifact. Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete: S0 (PR #20) and
 > S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
 > `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
 > milestone; S4a/S4b were delivered via PR #44–#52. S5 tasks and C1–C3 were
@@ -36,10 +36,11 @@ metadata:
 > v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with
 > immutable archives) is merged into `main` via PR #70 (`3e5eba3`). D2b-2 (ops
 > rotation, evidence pruning, `pentx storage status|compact|prune` CLI) is
-> implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending review;
-> 1280 tests, 87.6% coverage; planner benchmark OK, graph benchmark pending
-> clean-device confirmation under thermal throttling). D3–D5 and E1–E4
-> are proposals only, not committed functionality.
+> merged into `main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`;
+> 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic
+> rotation of other audit chains) is deferred. Planner benchmark passes; graph
+> benchmark remains pending clean-device confirmation under thermal throttling.
+> D3–D5 and E1–E4 are proposals only, not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified

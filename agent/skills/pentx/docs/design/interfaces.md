@@ -3,7 +3,7 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
-Current status (2026-12-26): C1–C3 were delivered on `feat/s5-business-ux`
+Current status (2026-12-27): C1–C3 were delivered on `feat/s5-business-ux`
 (PR #59–#61) and are included in S5, promoted to `main` via PR #62 (`66a2416`,
 tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
 (`44c34cb`); it adds the operator CLI over the closed command service and
@@ -11,6 +11,8 @@ durable branch leases without dynamic loading or extra authority. D4 is merged
 via PR #64 (`1819bca`) and D6 is merged via PR #65 (`c8c7869`) with the
 documentation drift guardrail. D1 (ADR-0014) is complete: D1a is merged via
 PR #66 (`517f34b`) and D1b controller wiring is merged via PR #67 (`9f55d68`).
+D2 (ADR-0015) is complete: D2a (PR #69), D2b-1 (PR #70, `3e5eba3`), and D2b-2
+(PR #71, `4136d0a`) are merged into `main`; D2c is deferred.
 The contracts under "Deferred post-D4
 contracts" are proposals only and are not implemented.
 
@@ -237,8 +239,8 @@ single-agent, single-branch, with a closed static module catalog.
   timeouts, and budgets; every action carries explicit mission, branch, actor,
   and request identifiers. Open-ended swarms and ambient identity are excluded.
 - This work is to be studied only after D1 (process isolation/compensation) and
-  D2b-2 (ops rotation, evidence pruning, storage CLI, now implemented on the
-  D2b-2 review branch); it is a proposal for D5/E1/E4, not current S5 behavior.
+  D2b-2 (ops rotation, evidence pruning, storage CLI, now merged via PR #71
+  `4136d0a`); it is a proposal for D5/E1/E4, not current S5 behavior.
 
 ## Gate pipeline
 

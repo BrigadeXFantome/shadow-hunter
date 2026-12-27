@@ -102,7 +102,7 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-26, Phase 0, Sprints 0–5, C1–C4, D1, D4, and D6 are complete: S0, S3, and S5
+2026-12-27, Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete: S0, S3, and S5
 (including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`,
 `pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in S3, and S4a/S4b
 were delivered on the programme branch. C4 (`pentx command`) is merged into
@@ -121,10 +121,11 @@ ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 (centralized fail-closed
 SQLite snapshot v2 with explicit migration/`.v1.bak`, and checkpointed graph
 compaction with immutable archives) is merged into `main` via PR #70
 (`3e5eba3`). D2b-2 (ops rotation, evidence pruning, `pentx storage
-status|compact|prune` CLI) is implemented on
-`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review; 1280 tests,
-87.6% coverage; planner benchmark OK, graph benchmark pending clean-device
-confirmation under thermal throttling). D3–D5 and E1–E4 remain proposals only.
+status|compact|prune` CLI) is merged into `main` via PR #71 (`4136d0a`, squash
+of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage, CI 7/7 green). D2 is
+complete; D2c (generic rotation of other audit chains) is deferred. Planner
+benchmark passes; graph benchmark remains pending clean-device confirmation
+under thermal throttling. D3–D5 and E1–E4 remain proposals only.
 See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.

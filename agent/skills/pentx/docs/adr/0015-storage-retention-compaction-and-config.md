@@ -28,9 +28,9 @@ D2 is split into:
 - **D2b-1 (implemented, merged via PR #70 `3e5eba3`):** `StorageRetentionConfig`
   module, graph SQLite schema v2 and explicit migration, checkpointed graph
   compaction.
-- **D2b-2 (implemented on `feat/d2b-2-ops-rotation-evidence-cli`, pending
-  review):** bounded operational-log rotation, audited evidence pruning, and
-  the `pentx storage` operator CLI.
+- **D2b-2 (implemented, merged via PR #71 `4136d0a`):** bounded
+  operational-log rotation, audited evidence pruning, and the `pentx storage`
+  operator CLI.
 
 D2a introduced no runtime code, CLI behavior, configuration file, or test. The
 validated thresholds are: operational logs rotate at **8 MiB** with **4**
@@ -309,8 +309,8 @@ both benchmarks, and `test_docs_consistency`. See
 `tests/test_storage_retention.py`, `test_graph_loader.py`,
 `test_graph_events.py`, and `test_graph_compaction.py`.
 
-D2b-2 is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local branch,
-pending review): bounded record-boundary rotation for `mission/trace.jsonl` and
+D2b-2 is merged into `main` via PR #71 (`4136d0a`, squash of `0e72d13` +
+`1b400a3`): bounded record-boundary rotation for `mission/trace.jsonl` and
 `output/gate-audit.jsonl` with immutable `<stem>.segment-<seq:06d>.jsonl`
 archives, checksummed in `ops_rotation` retention-audit records, plus aggregate
 readers in `MissionTrace`/`load_trace`, `GateAudit`, mission report counts, and
@@ -324,12 +324,15 @@ mode proposals. `pentx storage status|compact|prune` is available with
 read-only status, strict config/source reporting, `--confirm` on mutations,
 deterministic JSON, and typed errors (exit 1). Active ops-log appends avoid a
 per-record fsync so the ADR-0012 gate budget is preserved; archive writes,
-rotation rewrites, and retention-ledger records are fsynced/atomic. Local
-validation: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
-`pyflakes`, and `test_docs_consistency` pass; `benchmark_planner.py` passes,
-while `benchmark_graph.py` awaits a clean-device run (load+plan p95 exceeds the
-budget under thermal throttling, reproduced on baseline `3e5eba3`). No D2b-2
-commit or PR exists yet.
+rotation rewrites, and retention-ledger records are fsynced/atomic. Validation
+at merge: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
+targeted `pyflakes`, `test_docs_consistency`, and `git diff --check` pass; CI
+PR #71 was 7/7 green (quality/mypy, CodeQL, analyze, Python 3.11–3.14);
+`benchmark_planner.py` passes, while `benchmark_graph.py` awaits a clean-device
+run (load+plan p95 exceeds the budget under thermal throttling, reproduced on
+baseline `3e5eba3`). Local `ruff` was unavailable and local `mypy` hit an
+internal environment error; CI quality/mypy passed after the `1b400a3` fixes.
+D2 is complete; D2c (generic rotation of other audit chains) is deferred.
 
 ## Consequences
 
@@ -481,7 +484,7 @@ in `test_storage_retention.py`, `test_evidence_integrity.py`,
   `scripts/lib/graph_compaction.py`, `scripts/lib/graph_ingest.py`,
   `scripts/lib/mission.py`, and pass-through retention options in
   `scripts/pentx.py`
-- D2b-2 code (local branch `feat/d2b-2-ops-rotation-evidence-cli`): ops rotation
+- D2b-2 code (merged, PR #71 `4136d0a`): ops rotation
   in `scripts/lib/storage_retention.py`, `mission_trace.py`, `risk_gate.py`,
   `mission_report.py`, and `observation_service.py`; evidence
   inventory/prune and expired-proposal cleanup in

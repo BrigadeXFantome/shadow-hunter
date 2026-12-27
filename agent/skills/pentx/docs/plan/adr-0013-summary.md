@@ -45,10 +45,10 @@ partagés imposent un échec fermé avant tout effet de bord.
   sont fusionnés hors de cette décision ; D1 (isolation processus/compensations,
   ADR-0014) est terminé : D1a fusionné via PR #66 (`517f34b`), D1b via
   PR #67 (`9f55d68`), clôture via PR #68 (`006f83b`), D2a (ADR-0015,
-  docs-only) via PR #69 (`7746dad`) et D2b-1 via PR #70 (`3e5eba3`, config,
-  snapshot v2/migration, compaction graphe). D2b-2 (rotation ops, preuves, CLI
-  `pentx storage`) est implémenté localement sur
-  `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue). Les propositions
+  docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`, config,
+  snapshot v2/migration, compaction graphe) et D2b-2 (rotation ops, preuves, CLI
+  `pentx storage`) via PR #71 (`4136d0a`) ; D2 est terminé (D2c différé). Les
+  propositions
   D3, D5 et E1–E4 (scope évolutif, proxy obligatoire, sandbox, outils
   dynamiques, planner persistant/orchestration bornée) restent à valider.
 

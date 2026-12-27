@@ -10,7 +10,7 @@ adapters, and reports evidence-backed findings.
 The architecture must be safe by construction: authorization, scope, budget, and
 evidence are enforced on the path to execution, not in a reporting layer.
 
-## Current baseline (2026-12-26)
+## Current baseline (2026-12-27)
 
 C1–C3 were delivered on `feat/s5-business-ux` (PR #59–#61) and included in S5,
 promoted to `main` via PR #62 (`66a2416`, tag `pentx-autonomy-s5`): shared
@@ -31,13 +31,13 @@ snapshot schema v2, and graph compaction without archive deletion. D2b-1 is
 merged into `main` via PR #70 (`3e5eba3`): runtime configuration with sources,
 hash-chained `mission/retention.jsonl` ledger, snapshot v2 with explicit
 migration/`.v1.bak`, and checkpointed graph compaction with immutable archives.
-D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is implemented on
-`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review): `mission/trace.jsonl`
-and `output/gate-audit.jsonl` rotate into immutable checksummed
-`<stem>.segment-<seq:06d>.jsonl` archives; aggregate readers keep reports and
-observation compatible; explicit audited prune removes verified orphan evidence
-and expired unconsumed proposals; `pentx storage status|compact|prune` exposes
-the configuration and maintenance operations.
+D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is merged into
+`main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`), completing D2
+(D2c deferred): `mission/trace.jsonl` and `output/gate-audit.jsonl` rotate into
+immutable checksummed `<stem>.segment-<seq:06d>.jsonl` archives; aggregate
+readers keep reports and observation compatible; explicit audited prune removes
+verified orphan evidence and expired unconsumed proposals; `pentx storage
+status|compact|prune` exposes the configuration and maintenance operations.
 The mission runtime remains single-agent and single-mission-branch;
 compensation operations run in a bounded spawned worker by default while the
 main runtime stays local.
@@ -185,7 +185,8 @@ tests before implementation.
 - **Persistent event-driven planner and bounded hierarchical orchestration**:
   durable planning state/events and bounded planner/worker hierarchy, to be
   studied only after D1 (process isolation/compensation) and D2b-2 (ops
-  rotation, evidence pruning and storage CLI). No open-ended swarm is proposed.
+  rotation, evidence pruning and storage CLI), both complete. No open-ended
+  swarm is proposed.
 
 ## Open questions
 

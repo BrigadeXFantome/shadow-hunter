@@ -1,6 +1,6 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-26
+Dernière mise à jour : 2026-12-27
 
 ## État courant
 
@@ -108,13 +108,13 @@ ciblés (compensation + cohérence documentaire), suite complète 1236 tests OK,
 OK, et CI PR 7/7 verte. D1 est clôturé (clôture documentaire PR
 [#68](https://github.com/BrigadeXFantome/shadow-hunter/pull/68), `006f83b`).
 
-**D2 — rétention, compaction, schéma SQLite et preuves : D2a `done` (docs-only, fusionné via PR #69 `7746dad`), D2b-1 `done` (fusionné via PR #70 `3e5eba3`), D2b-2 `review` (implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli`).**
+**D2 — rétention, compaction, schéma SQLite et preuves : D2a `done` (docs-only, fusionné via PR #69 `7746dad`), D2b-1 `done` (fusionné via PR #70 `3e5eba3`), D2b-2 `done` (fusionné via PR #71 `4136d0a`) ; D2 terminé, D2c différé.**
 
 D2a est fusionné dans `main` via PR [#69](https://github.com/BrigadeXFantome/shadow-hunter/pull/69) (`7746dad`) : ADR-0015 et son résumé FR fixent le contrat unique `StorageRetentionConfig` (seuils par défaut `8 MiB` par segment ops, `4` archives ops, compaction graphe à `64 MiB` ou explicite sans suppression d'archives, aucune purge automatique audit/graphe/preuves), la précédence `CLI > env > config > défaut`, la validation fail-closed, les sources prévues pour `pentx storage status` (D2b-2), le snapshot SQLite v2 avec migration explicite et le ledger `mission/retention.jsonl`.
 
 D2b-1 est fusionné dans `main` via PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) (`3e5eba3`, squash de `d14a901` et `954eb4c`) : `scripts/lib/storage_retention.py` résout et valide la configuration avec sources et fournit le ledger d'audit hash-chaîné `mission/retention.jsonl` ; `graph_loader.py` gère le snapshot SQLite v2, la lecture v1 sans auto-migration et la migration explicite v1 → v2 avec backup `.v1.bak` ; `graph_events.py` et le coordinateur `graph_compaction.py` fournissent compaction par seuil ou explicite, archives immuables, checkpoints et tail ancré avec reprise fail-closed ; l'intégration couvre `graph_ingest.py` et `mission.py`. Validation à la fusion : 1263 tests OK, couverture globale 87,8 %, `ruff`/`mypy`/`bandit -lll`/`compileall` et `git diff --check` OK, `benchmark_graph.py` et `benchmark_planner.py` pass, CI PR #70 7/7 verte.
 
-D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) : rotation des logs ops `mission/trace.jsonl` et `output/gate-audit.jsonl` aux frontières d'enregistrement avec archives `<stem>.segment-<seq:06d>.jsonl` vérifiées par SHA-256 et audit `ops_rotation` dans `mission/retention.jsonl` ; lecteurs agrégés trace/gate-audit/rapport/observation avec échec fermé sur archive manquante ou altérée ; inventaire et purge explicite des preuves via `pentx storage prune --confirm` (vérification SHA-256, protection des preuves référencées sauf `--include-referenced`, downgrade `Confirmed` → `Suspected` avant suppression, audit intent/result) ; nettoyage des propositions expirées non consommées ; CLI `pentx storage status|compact|prune` avec `status` strictement lecture seule et provenance par champ (`default|config|env|cli`), JSON déterministe sans secret, mutations exigeant `--confirm`. Validation locale : 1280 tests OK, couverture globale 87,6 % (modules de sûreté 93,4 %), `compileall`/`pyflakes`/`test_docs_consistency`/`git diff --check` OK, benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur la base `3e5eba3`) ; append actif sans fsync par enregistrement pour préserver le budget gate ADR-0012, archives/ledger toujours fsyncés ; `ruff` indisponible et `mypy` en erreur d'environnement. D2c (autres chaînes d'audit) est différé.
+D2b-2 est fusionné dans `main` via PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`, squash de `0e72d13` + `1b400a3`) : rotation des logs ops `mission/trace.jsonl` et `output/gate-audit.jsonl` aux frontières d'enregistrement avec archives `<stem>.segment-<seq:06d>.jsonl` vérifiées par SHA-256 et audit `ops_rotation` dans `mission/retention.jsonl` ; lecteurs agrégés trace/gate-audit/rapport/observation avec échec fermé sur archive manquante ou altérée ; inventaire et purge explicite des preuves via `pentx storage prune --confirm` (vérification SHA-256, protection des preuves référencées sauf `--include-referenced`, downgrade `Confirmed` → `Suspected` avant suppression, audit intent/result) ; nettoyage des propositions expirées non consommées ; CLI `pentx storage status|compact|prune` avec `status` strictement lecture seule et provenance par champ (`default|config|env|cli`), JSON déterministe sans secret, mutations exigeant `--confirm`. Validation à la fusion : 1280 tests OK, couverture globale 87,6 % (modules de sûreté 93,4 %), `compileall`/`pyflakes` ciblé/`test_docs_consistency`/`git diff --check` OK, CI PR #71 7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur la base `3e5eba3`) ; append actif sans fsync par enregistrement pour préserver le budget gate ADR-0012, archives/ledger toujours fsyncés ; `ruff` indisponible et `mypy` en erreur d'environnement lors de la validation locale, mais la CI quality/mypy a validé les correctifs `1b400a3`. D2 est terminé ; D2c (autres chaînes d'audit) est différé.
 
 - Branche programme : `feat/pentx-autonomy` ; Phase 0 via PR [#7](https://github.com/BrigadeXFantome/shadow-hunter/pull/7), S0 via PR [#9](https://github.com/BrigadeXFantome/shadow-hunter/pull/9), [#11](https://github.com/BrigadeXFantome/shadow-hunter/pull/11) et jalon [#19](https://github.com/BrigadeXFantome/shadow-hunter/pull/19), S1 via PR [#26](https://github.com/BrigadeXFantome/shadow-hunter/pull/26) (`b8c76ba`), S2 via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27)–[#31](https://github.com/BrigadeXFantome/shadow-hunter/pull/31) et clôture [#32](https://github.com/BrigadeXFantome/shadow-hunter/pull/32) (`e958c27`), S3 via clôture [#39](https://github.com/BrigadeXFantome/shadow-hunter/pull/39) (`399d35e`), durcissement [#41](https://github.com/BrigadeXFantome/shadow-hunter/pull/41) (`83dae0e`) et synchronisation `main` [#42](https://github.com/BrigadeXFantome/shadow-hunter/pull/42) (`88cacd0`, arbre inchangé), S4a-1 à S4a-3 via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) et [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (`545935f`), S4a-4 via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (`fb3f1e0`), S4a-5 via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`).
 - Branches S4a : `feat/s4a-asset-graph-core` fusionnée dans `feat/pentx-autonomy` via PR [#44](https://github.com/BrigadeXFantome/shadow-hunter/pull/44) (modèle de graphe, event sourcing et snapshots) ; `feat/s4a-3-graph-ingest` fusionnée via PR [#45](https://github.com/BrigadeXFantome/shadow-hunter/pull/45) (découverte, enrichissement et corrélation) ; `feat/s4a-4-confidence-invalidation` fusionnée via PR [#46](https://github.com/BrigadeXFantome/shadow-hunter/pull/46) (confiance noisy-OR, fraîcheur, conflits, `min_confidence`, invalidation policy/scope/preuve et stale facts) ; `feat/s4a-5-graph-benchmark` fusionnée via PR [#47](https://github.com/BrigadeXFantome/shadow-hunter/pull/47) (`1816fba`, benchmark 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets).
@@ -125,7 +125,7 @@ D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en
 - Branche S5-5 : `feat/s5-5-docs-release` depuis `feat/s5-business-ux` (`cc37f04`), fusionnée dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`, S5-5 `done`, aucun changement runtime).
 - Lots C1–C3 : branches `feat/c1-runtime-contracts` (C1, PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`), `feat/c2-module-registry` (C2, PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`) et `feat/c3-module-bindings` (C3, PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`), fusionnées dans `feat/s5-business-ux` et incluses dans S5, promu dans `main` via PR #62.
 - Branche C4 : `feat/c4-command-cli`, fusionnée dans `main` via PR #63 (`44c34cb`) ; correctifs d'aide et de construction paresseuse `MissionController` inclus.
-- Branches D4/D6/D1/D2a/D2b : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`) ; D2a docs-only fusionné via PR #69 (`7746dad`) ; D2b-1 fusionné via PR #70 (`3e5eba3`) ; D2b-2 implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue).
+- Branches D4/D6/D1/D2a/D2b : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`) ; D2a docs-only fusionné via PR #69 (`7746dad`) ; D2b-1 fusionné via PR #70 (`3e5eba3`) ; D2b-2 fusionné via PR #71 (`4136d0a`) ; D2 terminé (D2c différé).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
@@ -327,7 +327,7 @@ D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en
   multi-agent/multi-branche. `--swarm` et `--obscura` sont indisponibles et
   rejetés explicitement (code 2). Les heuristiques Phase 4 restent `Suspected`
   et tout `Confirmed` sans preuve rejouable valide est rétrogradé.
-- `main` : `3e5eba3`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), `66a2416`, tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a via PR #69 (`7746dad`) et D2b-1 via PR #70 (`3e5eba3`) ; D1, D2a et D2b-1 sont terminés. D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue).
+- `main` : `4136d0a`, jalons S0 (PR [#20](https://github.com/BrigadeXFantome/shadow-hunter/pull/20), `a1df4e7`, tag `pentx-autonomy-s0`), S3 (PR [#40](https://github.com/BrigadeXFantome/shadow-hunter/pull/40), tag `pentx-autonomy-s3`) et S5 (PR [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62), `66a2416`, tag `pentx-autonomy-s5`) fusionnés ; S1, S2 et le durcissement S3 sont inclus dans la promotion S3. S4a-1 à S4a-5 sont fusionnés dans `feat/pentx-autonomy` (S4a-5 via PR #47 `1816fba`) ; S4b-1 à S4b-5 sont fusionnés via PR #48 à #52 (S4b-5 `7f0b983`), Sprints 4a et 4b `done` ; les tâches du Sprint 5 (`done`) et les lots C1–C3 (`done`) sont fusionnés dans `feat/s5-business-ux` via PR #54 (`15c7347`), #55 (`f2bb154`), #56 (`c351543`), #57 (`ba21b61`), #58 (`eacdaf8`), #59 (`206ee69`), #60 (`ca83cc1`) et #61 (`63fd5af`) et promus via PR #62. C4 (`pentx command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a via PR #69 (`7746dad`) et D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé).
 - CI : quality gate, couverture, audit de dépendances et CodeQL actifs sur
   les PR de sprint et de programme ; la couverture des modules de sûreté inclut
   `lib/mandate.py`, `lib/scope_resolver.py`,
@@ -362,12 +362,15 @@ D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en
 
 ## Blocages
 
-- Aucun blocage technique. Dans l'environnement local D2b-2, `ruff` est
-  indisponible et `mypy` échoue sur une erreur d'environnement interne ; les
+- Aucun blocage technique. Lors de la validation locale de D2b-2, `ruff` était
+  indisponible et `mypy` échouait sur une erreur d'environnement interne ; les
   autres validations (`unittest`, `coverage`, `compileall`, `pyflakes`,
-  `test_docs_consistency`, `git diff --check`) sont exécutées localement et la CI
-  reste la référence multi-versions Python 3.11–3.14. Point de vigilance non
-  bloquant : surveiller la marge du benchmark graphe CI en Python 3.12 après D4.
+  `test_docs_consistency`, `git diff --check`) ont été exécutées localement et la
+  CI PR #71 7/7 (quality/mypy, CodeQL, analyze, Python 3.11–3.14) reste la
+  référence. Point de vigilance non bloquant : surveiller la marge du benchmark
+  graphe CI en Python 3.12 après D4 ; `benchmark_graph.py` reste à reconfirmer
+  sur appareil au repos pour D2b-2 (échec p95 load+plan sous throttling, reproduit
+  sur la base `3e5eba3`).
 
 ## Propositions post-D4 (à valider — sans engagement)
 
@@ -376,8 +379,8 @@ planifiés, ni engagés, ni inclus dans le périmètre S5. Aucun code ne doit ê
 écrit sur cette base avant validation explicite. D4 (`done`, PR #64), D6
 (`done`, PR #65), D1 (`done`, ADR-0014 : D1a PR #66, D1b PR #67), D2a
 (`done` docs-only, PR #69), D2b-1 (`done`, PR #70 `3e5eba3`) et D2b-2
-(`review`, branche locale `feat/d2b-2-ops-rotation-evidence-cli`) sont suivis
-séparément ci-dessus.
+(`done`, PR #71 `4136d0a`) sont suivis séparément ci-dessus ; D2 est terminé et
+D2c est différé.
 
 | ID | Proposition | Notes |
 |---|---|---|
@@ -411,12 +414,9 @@ dans S5) :
 ## Prochaines actions
 
 1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
-   `006f83b`, ADR-0014), D2a est fusionné (PR #69 `7746dad`) et D2b-1 est
-   fusionné (PR #70 `3e5eba3`).
-2. Finaliser la revue de D2b-2 sur `feat/d2b-2-ops-rotation-evidence-cli` selon
-   ADR-0015 (rotation ops, preuves, CLI `pentx storage`), avec tests de
-   conformité et budget ADR-0012 inchangé, puis fusionner.
-3. Faire valider séparément les propositions D3–D5 et E1–E4 ; aucune n'est
+   `006f83b`, ADR-0014) et D2 est terminé : D2a PR #69 (`7746dad`), D2b-1 PR
+   #70 (`3e5eba3`), D2b-2 PR #71 (`4136d0a`) ; D2c est différé.
+2. Faire valider séparément les propositions D3–D5 et E1–E4 ; aucune n'est
    engagée. Suivre la marge du benchmark graphe CI après D4.
 
 ## Journal
@@ -535,3 +535,4 @@ dans S5) :
 | 2026-12-26 | D2b-1 implémenté sur `feat/d2b-1-graph-snapshot-v2` (PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) ouverte, commits `d14a901` et `954eb4c`) : configuration centralisée `StorageRetentionConfig` avec sources et ledger `mission/retention.jsonl`, snapshot SQLite v2 avec migration explicite et backup `.v1.bak`, compaction graphe avec archives/checkpoints et reprise fail-closed ; validation locale : 1263 tests OK, couverture 87,8 %, `ruff`/`mypy`/`bandit -lll`/`compileall`/`git diff --check` OK, benchmarks graphe et planner pass, CI PR 7/7 verte ; alignement documentaire D2b-1 en cours ; en attente de fusion |
 | 2026-12-26 | PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) fusionnée dans `main` (`3e5eba3`, squash de `d14a901` + `954eb4c`) ; D2b-1 `done` (config centralisée, ledger rétention, snapshot SQLite v2/migration, compaction graphe) |
 | 2026-12-26 | D2b-2 implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) : rotation ops auditée, lecteurs agrégés, inventaire/purge explicite des preuves avec `--confirm`/SHA-256/downgrade/audit, nettoyage des propositions expirées non consommées, CLI `pentx storage status|compact|prune`, tests de conformité ; validation locale : 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes`/`test_docs_consistency`/`git diff --check` OK ; benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) ; append actif sans fsync par enregistrement, archives/ledger fsyncés ; `ruff` indisponible et `mypy` en erreur d'environnement |
+| 2026-12-27 | PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) fusionnée dans `main` (`4136d0a`, squash de `0e72d13` + `1b400a3`) après CI 7/7 verte ; D2b-2 `done` et D2 terminé (D2a PR #69, D2b-1 PR #70, D2b-2 PR #71), D2c différé ; validation à la fusion : 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes` ciblé/`test_docs_consistency`/`git diff --check` OK, benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) ; clôture documentaire D2 sur `docs/d2-closeout` (docs uniquement, aucun changement runtime) |

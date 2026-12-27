@@ -38,7 +38,7 @@ jobs:
       - name: Install runtime dependencies
         run: python -m pip install -r requirements.txt
       - name: Compile Python sources
-        run: python -m compileall -q lib tests benchmark_graph.py benchmark_planner.py
+        run: python -m compileall -q lib tests benchmark_graph.py benchmark_planner.py check_legacy_coverage.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -q
       - name: Run planner benchmark
@@ -71,6 +71,43 @@ jobs:
           PY
       - name: Verify skill-pack CLI
         run: python pentx.py --list-skill-packs
+
+  coverage-legacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    defaults:
+      run:
+        working-directory: agent/skills/pentx/scripts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            agent/skills/pentx/scripts/requirements.txt
+            agent/skills/pentx/scripts/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Compile Python sources
+        run: python -m compileall -q lib tests check_legacy_coverage.py
+      - name: Run legacy coverage measurement
+        run: |
+          coverage erase
+          coverage run --rcfile=coverage-legacy.toml -m unittest discover -s tests -q
+      - name: Export legacy coverage JSON
+        run: |
+          coverage json --rcfile=coverage-legacy.toml \
+            --include="lib/phase_recon.py,lib/phase_scan.py,lib/phase_vuln.py,lib/phase_exploit.py,lib/owscan_wrapper.py,lib/tool_manager.py,lib/pentx_common.py" \
+            -o coverage-legacy.json
+      - name: Enforce D3c legacy coverage floors
+        run: python check_legacy_coverage.py coverage-legacy.json --markdown coverage-legacy.md
+      - name: Publish legacy coverage report
+        run: cat coverage-legacy.md >> "$GITHUB_STEP_SUMMARY"
 
   quality:
     runs-on: ubuntu-latest

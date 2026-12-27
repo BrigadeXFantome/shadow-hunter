@@ -66,8 +66,11 @@ audit chains) is deferred. Planner benchmark passes; graph benchmark remains
 pending clean-device confirmation under thermal throttling. D3 is validated
 and split into D3a–D3d; D3a is merged via PR #73 (`ad35433`, docs-only
 audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
-D3b (hermetic harness and informational baseline) is delivered on
-`feat/d3b-hermetic-harness` pending review/merge, and D3c–D3d are not started.
+D3b (hermetic harness and informational baseline) is merged via PR #74
+(`239320e`), D3c (dedicated coverage job/report in
+[`d3c-coverage-report.md`](d3c-coverage-report.md)) is implemented on
+`feat/d3c-coverage-reintegration` pending review with progressive reintegration
+pending separate changes, and D3d is not started.
 D4–D5 and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
@@ -197,19 +200,24 @@ completing D2 (D2c deferred).
   CLI) is merged via PR #71 (`4136d0a`), completing D2 (D2c deferred). D3 is
   validated and split into D3a–D3d: D3a is merged via PR #73 (`ad35433`,
   docs-only audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
-  D3b (hermetic harness and baseline report) is delivered on
-  `feat/d3b-hermetic-harness` pending review/merge, and D3c–D3d are not
-  started. D4–D5 and E1–E4 remain proposals only, not committed functionality.
+  D3b (hermetic harness and baseline report) is merged via PR #74 (`239320e`),
+  D3c (dedicated coverage job/report in
+  [`d3c-coverage-report.md`](d3c-coverage-report.md)) is implemented on
+  `feat/d3c-coverage-reintegration` pending review with progressive reintegration
+  pending separate changes, and D3d is not started. D4–D5 and E1–E4 remain
+  proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.
 - Legacy phase/tool wrappers remain outside the core coverage denominator until
-  D3c; benchmark fixtures are synthetic and do not replace the D3d loopback lab,
-  manually authorized live validation, or 4-hour manual/nightly soak. D3a
-  defines the contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md);
-  D3b adds the hermetic harness and baseline in
-  [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) without changing the
-  denominator.
+  separate progressive reintegration; benchmark fixtures are synthetic and do
+  not replace the D3d loopback lab, manually authorized live validation, or
+  4-hour manual/nightly soak. D3a defines the contract in
+  [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md); D3b merged the
+  hermetic harness and baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md)
+  via PR #74 (`239320e`); D3c adds the dedicated `coverage-legacy` job/report
+  and explicit legacy floors in [`d3c-coverage-report.md`](d3c-coverage-report.md)
+  without changing the main denominator.
 - The CI graph-benchmark margin on Python 3.12 is a watchpoint: the first S5-5
   run measured p95 cold load+plan 896.457 ms against the 750 ms CI budget and
   passed on rerun; D4 addressed benchmark stability and snapshot performance

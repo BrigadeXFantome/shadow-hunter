@@ -44,8 +44,11 @@ metadata:
 > [`docs/dev/legacy-wrapper-harness.md`](docs/dev/legacy-wrapper-harness.md))
 > is merged via PR #73 (`ad35433`); D3b (hermetic harness and baseline in
 > [`docs/dev/d3b-coverage-baseline.md`](docs/dev/d3b-coverage-baseline.md)) is
-> delivered on `feat/d3b-hermetic-harness` pending review/merge; D3c–D3d are
-> not started. D4–D5 and E1–E4 remain proposals only, not committed
+> merged via PR #74 (`239320e`); D3c (dedicated coverage job/report in
+> [`docs/dev/d3c-coverage-report.md`](docs/dev/d3c-coverage-report.md)) is
+> implemented on `feat/d3c-coverage-reintegration` pending review, with
+> progressive reintegration pending separate changes; D3d is not started.
+> D4–D5 and E1–E4 remain proposals only, not committed
 > functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.

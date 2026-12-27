@@ -279,9 +279,21 @@ All notable changes to the Pentx skill are documented here. The format follows
   contracts, and an informational seven-module baseline. Local validation: 23
   hermetic tests OK, full suite 1303 tests OK; six legacy wrappers 84.1%
   (minimum 76.3%), `pentx_common.py` 80.3%, seven-module total 82.7%;
-  `pyproject.toml` and core/safety thresholds unchanged. Delivered on
-  `feat/d3b-hermetic-harness` pending review/merge. Pre-existing production
-  defects found during D3b are documented for a separate fix PR.
+  `pyproject.toml` and core/safety thresholds unchanged. Merged into `main` via
+  PR #74 (`239320e`). Pre-existing production defects found during D3b are
+  documented for a separate fix PR.
+- D3c dedicated legacy coverage job/report (implemented on
+  `feat/d3c-coverage-reintegration`, pending review/merge):
+  `.github/workflows/tests.yml` adds the `coverage-legacy` job on Python
+  3.11–3.14; `scripts/coverage-legacy.toml`, `scripts/check_legacy_coverage.py`,
+  and `scripts/tests/test_legacy_coverage.py` enforce `>= 70%` aggregate and
+  `>= 60%` per legacy wrapper, `>= 75%` separately for `pentx_common.py`, and a
+  fail-closed report; core `>= 85%`, safety `>= 90%`, `pyproject.toml`, and the
+  `shell=True` guard remain unchanged; progressive reintegration remains
+  separate reviewable changes. Local validation: 1313 tests OK, dedicated report
+  six wrappers 84.0% aggregate (minimum 76.3%), `pentx_common.py` 80.3%, core
+  coverage 87.6%, safety coverage 93.4%; `test_legacy_coverage` 10 tests OK.
+  Report in `docs/dev/d3c-coverage-report.md`.
 
 ### Changed
 
@@ -299,8 +311,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   The S5 tag
   does not include `pentx command`. D3 is validated and split into D3a–D3d:
   D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
-  (hermetic harness and baseline) is delivered on `feat/d3b-hermetic-harness`
-  pending review/merge, and D3c–D3d are not started. D4–D5 and E1–E4 are recorded
+  (hermetic harness and baseline) is merged via PR #74 (`239320e`), D3c
+  (dedicated coverage job/report) is implemented on
+  `feat/d3c-coverage-reintegration` pending review with progressive reintegration
+  pending separate changes, and D3d is not started. D4–D5 and E1–E4 are recorded
   only as proposals to validate (no
   implementation commitment), including the D5 artex-phantom-inspired
   scope-proposal, mandatory traffic
@@ -471,8 +485,10 @@ All notable changes to the Pentx skill are documented here. The format follows
 - D3 is validated and split into D3a–D3d: D3a is merged via PR #73 (`ad35433`,
   docs-only audit/contract in `docs/dev/legacy-wrapper-harness.md`; no runtime,
   test, CI, or coverage-setting changes), D3b (hermetic harness and baseline in
-  `docs/dev/d3b-coverage-baseline.md`) is delivered on
-  `feat/d3b-hermetic-harness` pending review, and D3c–D3d are not started.
+  `docs/dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`), D3c
+  (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
+  implemented on `feat/d3c-coverage-reintegration` pending review with
+  progressive reintegration pending separate changes, and D3d is not started.
   D4–D5 and E1–E4
   (including D5 adaptations inspired by `artex-phantom`) are proposals to
   validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a PR #66, D1b

@@ -244,13 +244,19 @@ ADR-0015:
 - **derived:** SQLite snapshots and atomically replaced state/export JSON.
   Rebuildable or last-valid state; corrupt data falls back to replay only when
   integrity is provable, otherwise fails closed.
-- **ops:** `mission/trace.jsonl` and `output/gate-audit.jsonl`. Non-chained logs
-  to be bounded in D2b-2 by record-boundary rotation
-  (`ops_log_segment_bytes`, default 8 MiB) with retained archives
-  (`ops_log_keep_archives`, default 4); rotation never splits a JSONL record
-  and removals are audited. Automatic ops rotation is not active in D2b-1.
+- **ops:** `mission/trace.jsonl` and `output/gate-audit.jsonl`. Bounded by
+  record-boundary rotation (`ops_log_segment_bytes`, default 8 MiB) with
+  immutable retained archives named `<stem>.segment-<seq:06d>.jsonl`
+  (`ops_log_keep_archives`, default 4); rotation never splits a JSONL record,
+  every seal/removal is audited as `ops_rotation` in `mission/retention.jsonl`,
+  and readers aggregate retained archives plus the active segment in order.
 - **evidence:** `findings.jsonl` references and `evidence/<sha256>.txt`.
-  Immutable by default; no automatic purge.
+  Immutable by default; no automatic purge. Explicit
+  `pentx storage prune --confirm` verifies SHA-256, protects referenced
+  artifacts unless `--include-referenced` is explicit, downgrades affected
+  `Confirmed` findings to `Suspected`, removes expired unconsumed proposals, and
+  records `evidence_prune_intent`/`evidence_prune_result` in the retention
+  ledger.
 
 `StorageRetentionConfig` defaults are centralized in `storage_retention.py` and
 resolved with precedence CLI > env > config > default while tracking each
@@ -258,10 +264,10 @@ field's source. Defaults: `ops_log_segment_bytes = 8388608` (8 MiB),
 `ops_log_keep_archives = 4`, `graph_compact_threshold_bytes = 67108864`
 (64 MiB, `0` disables automatic triggering only), and
 `auto_purge_audit = auto_purge_graph_archives = auto_purge_evidence = false`
-(only `false` accepted). D2b-1 enforces this contract in runtime configuration;
-invalid values fail closed before mutation. `pentx storage status` (planned
-D2b-2) will report effective values and sources read-only; no such CLI command
-exists yet.
+(only `false` accepted). The runtime enforces this contract; invalid values fail
+closed before mutation. `pentx storage status` reports effective values and
+sources read-only, in text or deterministic JSON; invalid configuration exits
+non-zero without mutation.
 
 Graph snapshot schema v2 separates `snapshot_schema_version = 2` from
 `GRAPH_SCHEMA_VERSION = 1`. A v2 snapshot stores `mission_id`, `graph_version`,
@@ -302,6 +308,6 @@ Finding *--* BusinessAsset (impacts)
 - Every fact has provenance and confidence.
 - Every mutation has a timestamp and version.
 - No hard delete by default; graph facts use invalidation/supersession events,
-  and any explicit evidence retention prune (D2b-2) must follow ADR-0015 with
-  audit and confirmation.
+  and explicit evidence retention prune follows ADR-0015 with SHA-256
+  verification, audit intent/result, and `--confirm`.
 - A business estimate always carries a source and label.

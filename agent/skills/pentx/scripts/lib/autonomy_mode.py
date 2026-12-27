@@ -1434,6 +1434,91 @@ class ModeController:
         }
 
 
+def find_expired_unconsumed_proposals(
+    mission_dir: Any,
+    *,
+    now: Optional[Any] = None,
+    mission_id: str = "",
+) -> List[Dict[str, Any]]:
+    """Return expired, unconsumed proposal envelopes without mutating state."""
+    resolved = resolve_mission_dir(mission_dir)
+    proposals_dir = resolved / MODE_PROPOSALS_DIRNAME
+    if not proposals_dir.exists():
+        return []
+    if proposals_dir.is_symlink() or not proposals_dir.is_dir():
+        raise ModeIntegrityError("mode proposals path is not a directory")
+    if not mission_id:
+        state_path = resolved / "state.json"
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            state = {}
+        if isinstance(state, dict):
+            mission_id = str(state.get("mission_id", "") or "")
+    events = ModeStore.for_mission_dir(
+        resolved, mission_id=mission_id
+    ).events_readonly()
+    consumed = {
+        str(event.get("proposal_hash", "") or "")
+        for event in events
+        if str(event.get("proposal_hash", "") or "")
+    }
+    now_dt = coerce_now(now)
+    expired: List[Dict[str, Any]] = []
+    try:
+        entries = sorted(proposals_dir.iterdir(), key=lambda item: item.name)
+    except OSError as exc:
+        raise ModeIntegrityError("mode proposals directory is unreadable") from exc
+    for entry in entries:
+        if entry.name.startswith(".") or entry.suffix != ".json":
+            continue
+        if entry.is_symlink() or not entry.is_file():
+            raise ModeIntegrityError(
+                f"mode proposal path is not a regular file: {entry.name}"
+            )
+        proposal_hash = entry.stem
+        if not HASH_RE.fullmatch(proposal_hash):
+            raise ModeIntegrityError(
+                f"mode proposal filename is invalid: {entry.name}"
+            )
+        try:
+            raw = json.loads(entry.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ModeIntegrityError(
+                f"mode proposal is unreadable or corrupted: {entry.name}"
+            ) from exc
+        if not isinstance(raw, dict) or not isinstance(raw.get("proposal"), dict):
+            raise ModeIntegrityError(
+                f"mode proposal envelope is invalid: {entry.name}"
+            )
+        proposal = raw["proposal"]
+        if (
+            raw.get("proposal_hash") != proposal_hash
+            or sha256_hex(proposal) != proposal_hash
+        ):
+            raise ModeIntegrityError(
+                f"mode proposal content does not match its hash: {entry.name}"
+            )
+        expires_at = parse_datetime(proposal.get("expires_at"))
+        if expires_at is None:
+            raise ModeIntegrityError(
+                f"mode proposal expiry is invalid: {entry.name}"
+            )
+        if proposal_hash in consumed:
+            continue
+        if now_dt < expires_at:
+            continue
+        expired.append(
+            {
+                "proposal_hash": proposal_hash,
+                "filename": entry.name,
+                "expires_at": str(proposal.get("expires_at", "")),
+                "mission_id": str(proposal.get("mission_id", "") or ""),
+            }
+        )
+    return expired
+
+
 def inspect_mode_readonly(
     mission_dir: Any,
     *,

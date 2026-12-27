@@ -34,10 +34,11 @@ metadata:
 > docs-only) via PR #69 (`7746dad`). D2b-1 (runtime `StorageRetentionConfig`
 > with sources, hash-chained `mission/retention.jsonl` ledger, SQLite snapshot
 > v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with
-> immutable archives) is implemented in open PR #70 (`d14a901` + `954eb4c`,
-> review; 1263 tests, 87.8% coverage, CI 7/7 green). D2b-2 (ops rotation,
-> evidence pruning, `pentx storage status|compact|prune` CLI) remains to be
-> implemented; no `pentx storage` command is available yet. D3–D5 and E1–E4
+> immutable archives) is merged into `main` via PR #70 (`3e5eba3`). D2b-2 (ops
+> rotation, evidence pruning, `pentx storage status|compact|prune` CLI) is
+> implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending review;
+> 1280 tests, 87.6% coverage; planner benchmark OK, graph benchmark pending
+> clean-device confirmation under thermal throttling). D3–D5 and E1–E4
 > are proposals only, not committed functionality.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
@@ -154,6 +155,22 @@ python3 approval_cli.py deny <ID> --reason "..."
 python3 approval_cli.py revoke <ID> --reason "..."
 python3 pentx.py https://target.example.com --approval-id <ID>
 ```
+
+Storage retention commands (D2b-2):
+
+```bash
+python3 pentx.py storage status [--json]
+python3 pentx.py storage compact --mission-dir <mission-dir> --confirm [--json]
+python3 pentx.py storage prune --mission-dir <mission-dir> --confirm [--json]
+```
+
+`status` is read-only and reports every effective threshold/policy with its
+`default`/`config`/`env`/`cli` source. `compact` and `prune` require `--confirm`
+and audit mutations in `mission/retention.jsonl`. `prune` removes verified
+orphan evidence and expired unconsumed proposals; referenced evidence requires
+`--include-referenced` and affected `Confirmed` findings are downgraded to
+`Suspected`. Ops rotation defaults to 8 MiB segments and 4 retained archives
+per log; audit, graph archives, and evidence are never auto-purged.
 
 `--approval-id` verifies the pending plan or action, target and mission, then
 resumes. Pending, denied and revoked approvals are rejected.

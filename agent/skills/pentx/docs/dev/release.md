@@ -53,15 +53,16 @@ fail-closed error mapping, and integration tests; D1 closeout is merged via PR
 ADR-0015, docs-only) is merged into `main` via PR #69 (`7746dad`): centralized
 fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops, 64 MiB or
 explicit graph compaction without archive deletion, no automatic
-audit/graph/evidence purge, planned thresholds/sources in `pentx storage
-status`), SQLite snapshot v2 with explicit migration, and retention audit
-ledger. D2b-1 is implemented in open PR #70 (`d14a901` + `954eb4c`, review;
-1263 tests, 87.8% coverage, CI 7/7 green): runtime configuration with sources,
-hash-chained `mission/retention.jsonl` ledger, snapshot v2 with explicit
-migration/`.v1.bak`, and checkpointed graph compaction with immutable archives.
-D2b-2 (ops rotation, evidence pruning, `pentx storage status|compact|prune`
-CLI) remains to be implemented; no `pentx storage` command is available yet.
-D3–D5 and E1–E4 remain proposals only.
+audit/graph/evidence purge, thresholds/sources in `pentx storage status`),
+SQLite snapshot v2 with explicit migration, and retention audit ledger. D2b-1
+is merged into `main` via PR #70 (`3e5eba3`; 1263 tests, 87.8% coverage at
+merge): runtime configuration with sources, hash-chained
+`mission/retention.jsonl` ledger, snapshot v2 with explicit migration/`.v1.bak`,
+and checkpointed graph compaction with immutable archives. D2b-2 (ops rotation,
+evidence pruning, `pentx storage status|compact|prune` CLI) is implemented on
+`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review; 1280 tests,
+87.6% coverage; planner benchmark OK, graph benchmark pending clean-device
+confirmation under thermal throttling). D3–D5 and E1–E4 remain proposals only.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -146,8 +147,9 @@ the premature `MissionController` instantiation at `command_cli.py:454` were
 fixed before merge. D4 was merged via PR #64 (`1819bca`), D6 via PR #65
 (`c8c7869`), D1a (compensation runner) via PR #66 (`517f34b`), D1b
 (controller wiring, ADR-0014) via PR #67 (`9f55d68`), D1 closeout via PR #68
-(`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 is in
-review via PR #70 (`d14a901` + `954eb4c`) and D2b-2 remains to be implemented.
+(`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 is
+merged via PR #70 (`3e5eba3`); D2b-2 is implemented on
+`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review).
 
 ## Draft release notes — `pentx-autonomy-s5`
 
@@ -184,10 +186,10 @@ review via PR #70 (`d14a901` + `954eb4c`) and D2b-2 remains to be implemented.
   (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b
   (controller wiring, ADR-0014) via PR #67 (`9f55d68`), D1 closeout via PR #68
   (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1
-  (runtime config, ledger, snapshot v2/migration, graph compaction) is in
-  review via PR #70 (`d14a901` + `954eb4c`); D2b-2 (ops rotation, evidence
-  pruning, `pentx storage` CLI) remains pending. D3–D5 and E1–E4 remain
-  proposals only, not committed functionality.
+  (runtime config, ledger, snapshot v2/migration, graph compaction) is merged
+  via PR #70 (`3e5eba3`); D2b-2 (ops rotation, evidence pruning, `pentx storage`
+  CLI) is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending
+  review). D3–D5 and E1–E4 remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.

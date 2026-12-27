@@ -86,34 +86,47 @@ passed 1236 tests on the full suite.
 
 ## D2 implementation tests and deferred proposals
 
-D2a (ADR-0015, docs-only) is merged via PR #69 (`7746dad`). D2b-1 is implemented
-in open PR #70 (`d14a901` + `954eb4c`, review): `test_storage_retention.py`,
-`test_graph_loader.py`, `test_graph_events.py`, and `test_graph_compaction.py`
-cover centralized config/precedence/sources, ledger integrity and lock safety,
-snapshot v2/migration/backup, and graph compaction/checkpoint crash safety.
-Full local validation: 1263 tests OK, 87.8% coverage, `ruff`/`mypy`/`bandit
--lll`/`compileall`/`git diff --check` OK, benchmarks pass, CI PR #70 7/7 green.
-D2b-2 tests remain to be written for ops rotation, evidence prune, and CLI.
-D3–D5 and E1–E4 remain proposals to validate. Before any implementation, each
-accepted proposal must add fail-closed tests. Required D2 coverage:
+D2a (ADR-0015, docs-only) is merged via PR #69 (`7746dad`). D2b-1 is merged via
+PR #70 (`3e5eba3`): `test_storage_retention.py`, `test_graph_loader.py`,
+`test_graph_events.py`, and `test_graph_compaction.py` cover centralized
+config/precedence/sources, ledger integrity and lock safety, snapshot
+v2/migration/backup, and graph compaction/checkpoint crash safety. Validation at
+merge: 1263 tests OK, 87.8% coverage, `ruff`/`mypy`/`bandit -lll`/`compileall`,
+benchmarks, and CI green.
 
-- **[D2b-1 done, D2b-2 CLI pending] StorageRetentionConfig:** exact centralized
+D2b-2 is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local, pending
+review): ops rotation tests in `test_storage_retention.py` (boundary rotation,
+partial tail, cap removal, failed audit, aggregate readers, tampered/missing
+archives, read-only ledger), evidence/prune and proposal tests in
+`test_evidence_integrity.py`, and CLI tests in `test_storage_cli.py`. Local
+validation: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
+`pyflakes`, `test_docs_consistency`, and `git diff --check` pass;
+`benchmark_planner.py` passes, while `benchmark_graph.py` needs a clean-device
+rerun (thermal-throttling load+plan p95 failure reproduces on baseline
+`3e5eba3`; active ops append was optimized to avoid per-record fsync while
+rotation archives and the retention ledger remain fsynced).
+`ruff` is unavailable in the environment and `mypy` aborts with an internal
+environment error; no D2b-2 PR/CI run exists yet. D3–D5 and E1–E4 remain
+proposals to validate. Before any implementation, each accepted proposal must
+add fail-closed tests. Required D2 coverage:
+
+- **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
   defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge
   flags `false`); strict precedence CLI > env > config > default with per-field
   source labels; every supplied layer validated independently; rejection of
   unknown/duplicate keys, wrong types, booleans-as-integers, floats/non-finite
   values, negatives, zero segment size, out-of-range values, malformed/empty
   env values, missing explicit config paths, and `true` auto-purge flags;
-  failed resolution performs no mutation. `[D2b-2]` `pentx storage status` is
-  read-only, reports values/sources, and fails non-zero on invalid config.
-- **[D2b-1 done for graph] No hard-coded thresholds:** ops rotation and graph
+  failed resolution performs no mutation. `pentx storage status` is read-only,
+  reports values/sources, and fails non-zero on invalid config.
+- **[D2b-1 and D2b-2 done] No hard-coded thresholds:** ops rotation and graph
   compaction tests use tiny configured values to prove behavior follows
   configuration; retention literals are confined to the centralized
   defaults/validation module.
-- **[D2b-2] Ops rotation and readers:** record-boundary rotation, checksummed
+- **[D2b-2 done] Ops rotation and readers:** record-boundary rotation, checksummed
   archives, archive cap removes only oldest ops archive with retention audit,
   aggregate counts/latest decisions preserved across segments, failed audit
-  write blocks removal.
+  write blocks removal, trace header preserved when its archive is removed.
 - **[D2b-1 done] Snapshot and migration:** v2 schema version independent from
   graph schema; v1 read does not auto-migrate; explicit migration with
   `.v1.bak` backup and atomic `0600` output; corruption/mismatch leaves source
@@ -122,12 +135,13 @@ accepted proposal must add fail-closed tests. Required D2 coverage:
   `0` disables auto only, snapshot+checkpoint/tail equals full replay, no
   archive deletion by compaction, crash injection at ordering boundaries,
   single-writer rejection, missing/mismatched archive/checkpoint fail closed.
-- **[D2b-2] Evidence/prune and audit:** deterministic inventory, SHA-256
+- **[D2b-2 done] Evidence/prune and audit:** deterministic inventory, SHA-256
   verification, orphan deletion audited intent/result, referenced evidence
   included only with explicit request and downgraded to `Suspected`, failed
-  audit write prevents deletion, evidence auto-purge impossible.
-- **[D2b-2] CLI:** `pentx storage status|compact|prune` read-only status, source
-  labels, non-zero invalid-config exit, `--confirm` required for mutation,
+  audit write prevents deletion, evidence auto-purge impossible, expired
+  unconsumed proposals removed while consumed/future proposals remain.
+- **[D2b-2 done] CLI:** `pentx storage status|compact|prune` read-only status,
+  source labels, non-zero invalid-config exit, `--confirm` required for mutation,
   deterministic JSON, no secrets, and no mutation on failure.
 
 **Existing deferred proposals (D3–D5, E1–E4):**

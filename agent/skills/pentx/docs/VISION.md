@@ -119,11 +119,13 @@ and controller wiring, ADR-0014) is complete: D1a is merged via PR #66
 ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 (centralized fail-closed
 `StorageRetentionConfig` with sources, ledger `mission/retention.jsonl`,
 SQLite snapshot v2 with explicit migration/`.v1.bak`, and checkpointed graph
-compaction with immutable archives) is implemented in open PR #70 (`d14a901` +
-`954eb4c`, review; 1263 tests, 87.8% coverage, CI 7/7 green). D2b-2 (ops
-rotation, evidence pruning, `pentx storage status|compact|prune` CLI) remains
-to be implemented; no `pentx storage` command is available yet. D3–D5 and
-E1–E4 remain proposals only. See
+compaction with immutable archives) is merged into `main` via PR #70
+(`3e5eba3`). D2b-2 (ops rotation, evidence pruning, `pentx storage
+status|compact|prune` CLI) is implemented on
+`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review; 1280 tests,
+87.6% coverage; planner benchmark OK, graph benchmark pending clean-device
+confirmation under thermal throttling). D3–D5 and E1–E4 remain proposals only.
+See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

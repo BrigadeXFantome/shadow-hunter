@@ -69,36 +69,46 @@
 
 ## Storage retention configuration and audit
 
-- D2b-1 (PR #70, review) implements runtime `StorageRetentionConfig` resolution
-  and the hash-chained `mission/retention.jsonl` ledger. D2b-2 will add the
-  `pentx storage status|compact|prune` CLI; until it ships, no `pentx storage`
-  command is available.
-- `pentx storage status` (D2b-2) will be read-only and must show every active
-  threshold and policy flag with its source (`default`, `config`, `env`, or
-  `cli`). An invalid configuration already fails closed at runtime with a typed
-  error; fix the offending layer or unset it. Do not add fallback defaults or
-  edit retention logic to bypass validation.
+- D2b-1 is merged into `main` via PR #70 (`3e5eba3`): runtime
+  `StorageRetentionConfig` resolution and the hash-chained
+  `mission/retention.jsonl` ledger. D2b-2 (local branch
+  `feat/d2b-2-ops-rotation-evidence-cli`, pending review) adds the
+  `pentx storage status|compact|prune` CLI and ops rotation/evidence prune.
+- `pentx storage status` is read-only and shows every active threshold and
+  policy flag with its source (`default`, `config`, `env`, or `cli`); use
+  `--json` for machine-readable output. An invalid configuration fails closed
+  with a typed error and non-zero exit; fix the offending layer or unset it. Do
+  not add fallback defaults or edit retention logic to bypass validation.
+- `pentx storage compact --mission-dir PATH --confirm` compacts the graph tail
+  explicitly; `pentx storage prune --mission-dir PATH --confirm` deletes only
+  verified orphan evidence and expired unconsumed proposals. Both audit in
+  `mission/retention.jsonl` and never proceed on failed audit or verification.
+  `--include-referenced` is required to delete referenced evidence and downgrades
+  affected `Confirmed` findings to `Suspected` before deletion.
 - Thresholds come only from `StorageRetentionConfig` defaults or explicit
   operator overrides (ADR-0015). Defaults are 8 MiB / 4 archives for ops logs,
   64 MiB for graph compaction (or explicit), and no automatic purge for audit
   chains, graph archives, or evidence.
-- Retention mutations (D2b-1 migration/compaction; D2b-2 rotation/prune) are
-  recorded in the hash-chained `mission/retention.jsonl`. Never delete or edit
-  that ledger to hide a failure. If the audit ledger cannot be written,
-  compaction, migration, and future rotation/prune must not proceed.
+- Retention mutations (migration/compaction/rotation/prune) are recorded in the
+  hash-chained `mission/retention.jsonl`. Never delete or edit that ledger to
+  hide a failure. If the audit ledger cannot be written, compaction, migration,
+  rotation, and prune must not proceed.
 
-## Operational log rotation (D2b-2, not yet available)
+## Operational log rotation (D2b-2)
 
-- Once D2b-2 is delivered, inspect `mission/trace.jsonl`,
-  `output/gate-audit.jsonl`, their sealed archives, and
-  `mission/retention.jsonl` entries together. Readers must aggregate retained
-  archives and the active segment in order.
+- Inspect `mission/trace.jsonl`, `output/gate-audit.jsonl`, their immutable
+  sealed archives (`<stem>.segment-<seq:06d>.jsonl`), and
+  `mission/retention.jsonl` entries (`ops_rotation`) together. Readers aggregate
+  retained archives and the active segment in order.
 - If rotation or archive checksums mismatch, stop mutation and preserve all
   segments. Do not split a JSONL record or remove an archive outside the
-  configured ops cap.
-- Automatic archive removal will apply only to ops logs under
-  `ops_log_keep_archives`; it never applies to audit chains, graph archives, or
-  evidence. D2b-1 does not rotate ops logs.
+  configured ops cap. A truncated active tail is rejected on append until an
+  operator resolves it; never append through a partial record.
+- Automatic archive removal applies only to ops logs under
+  `ops_log_keep_archives` and is audited; it never applies to audit chains,
+  graph archives, or evidence. If the capped archive holds the trace header,
+  the header bytes are copied into the active segment so trace queries remain
+  readable.
 
 ## Graph snapshot
 
@@ -121,11 +131,11 @@
 - Verify content hashes.
 - A missing/tampered artifact invalidates the associated finding; downgrade to
   `Suspected` or remove the confirmation.
-- Keep raw artifacts restricted. Default retention is keep all; D2b-2 plans
-  explicit `pentx storage prune --confirm` (not yet available) with SHA-256
-  verification, referenced-finding downgrade, and retention audit
-  intent/result. Never manually delete evidence or rewrite finding references
-  to hide a proof loss.
+- Keep raw artifacts restricted. Default retention is keep all; explicit
+  `pentx storage prune --confirm` verifies SHA-256, protects referenced
+  artifacts unless `--include-referenced` is explicit, downgrades affected
+  findings, and records retention audit intent/result. Never manually delete
+  evidence or rewrite finding references to hide a proof loss.
 
 ## After recovery
 

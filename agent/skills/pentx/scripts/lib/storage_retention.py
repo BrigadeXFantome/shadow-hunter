@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 import re
+import stat
 import tempfile
 import threading
 from contextlib import contextmanager
@@ -533,15 +535,18 @@ class RetentionAuditLedger:
                     pass
                 os.close(fd)
 
-    def _load_unlocked(self) -> Tuple[List[Dict[str, Any]], str, int]:
+    def _load_unlocked(
+        self, *, readonly: bool = False
+    ) -> Tuple[List[Dict[str, Any]], str, int]:
         if not self.path.exists():
             return [], RETENTION_LEDGER_GENESIS_HASH, 0
         if not self.path.is_file():
             raise RetentionAuditError("retention audit ledger is not a file")
-        try:
-            os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        if not readonly:
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
         try:
             data = self.path.read_bytes()
         except OSError as exc:
@@ -687,7 +692,7 @@ class RetentionAuditLedger:
     def read(self) -> List[Dict[str, Any]]:
         if not self.path.exists():
             return []
-        records, _, _ = self._load_unlocked()
+        records, _, _ = self._load_unlocked(readonly=True)
         return records
 
     def verify(self) -> int:
@@ -750,3 +755,653 @@ class RetentionAuditLedger:
                 new_data = line
             self._write_atomic_unlocked(new_data)
             return json.loads(line.decode("utf-8"))
+
+
+OPS_ROTATION_ACTION = "ops_rotation"
+_OPS_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_OPS_THREAD_LOCKS: Dict[str, threading.RLock] = {}
+_OPS_THREAD_LOCKS_GUARD = threading.Lock()
+_OPS_READY_DIRS: set[str] = set()
+
+
+class OpsLogError(StorageRetentionError):
+    """Base class for operational-log rotation and reader failures."""
+
+
+class OpsLogIntegrityError(OpsLogError, ValueError):
+    """Raised when an operational log or archive fails verification."""
+
+
+class OpsLogWriteError(OpsLogError):
+    """Raised when an operational log cannot be written durably."""
+
+
+def default_ops_retention_path(path: Any) -> Path:
+    candidate = Path(path)
+    if candidate.name == "trace.jsonl" or candidate.parent.name == "mission":
+        return candidate.parent / RETENTION_LEDGER_FILENAME
+    return candidate.parent / "mission" / RETENTION_LEDGER_FILENAME
+
+
+def ops_log_name(path: Any) -> str:
+    return Path(path).stem
+
+
+def ops_archive_filename(path: Any, sequence: int) -> str:
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+        raise OpsLogError("ops archive sequence must be a positive integer")
+    return f"{Path(path).stem}.segment-{sequence:06d}.jsonl"
+
+
+def _ops_archive_regex(path: Path) -> re.Pattern[str]:
+    return re.compile(
+        rf"^{re.escape(path.stem)}\.segment-(\d{{6,}})\.jsonl$"
+    )
+
+
+def list_ops_archives(path: Any) -> List[Tuple[int, Path]]:
+    candidate = Path(path)
+    parent = candidate.parent
+    if not parent.is_dir():
+        return []
+    pattern = _ops_archive_regex(candidate)
+    archives: List[Tuple[int, Path]] = []
+    seen: set[int] = set()
+    try:
+        entries = sorted(parent.iterdir(), key=lambda item: item.name)
+    except OSError as exc:
+        raise OpsLogIntegrityError("ops archive directory is unreadable") from exc
+    for entry in entries:
+        match = pattern.fullmatch(entry.name)
+        if match is None:
+            continue
+        sequence = int(match.group(1))
+        if sequence < 1 or sequence in seen:
+            raise OpsLogIntegrityError("ops archive numbering is invalid")
+        if entry.is_symlink() or not entry.is_file():
+            raise OpsLogIntegrityError("ops archive path is not a regular file")
+        seen.add(sequence)
+        archives.append((sequence, entry))
+    archives.sort(key=lambda item: item[0])
+    return archives
+
+
+def _ops_thread_lock(path: Path) -> threading.RLock:
+    key = str(path.resolve(strict=False))
+    with _OPS_THREAD_LOCKS_GUARD:
+        lock = _OPS_THREAD_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _OPS_THREAD_LOCKS[key] = lock
+        return lock
+
+
+def _fsync_parent(path: Path) -> None:
+    try:
+        dir_fd = os.open(
+            path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        )
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
+
+
+def _atomic_write_private(target: Path, data: bytes) -> None:
+    temp_path: Optional[Path] = None
+    try:
+        _ensure_private_directory(target.parent)
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            dir=str(target.parent),
+        )
+        temp_path = Path(temp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_name, 0o600)
+            os.replace(temp_name, str(target))
+            temp_path = None
+            os.chmod(target, 0o600)
+            _fsync_parent(target)
+        finally:
+            if temp_path is not None:
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
+    except OSError as exc:
+        raise OpsLogWriteError("operational log cannot be written durably") from exc
+
+
+def _split_complete_records(data: bytes) -> Tuple[bytes, bytes, int]:
+    last_newline = data.rfind(b"\n")
+    if last_newline < 0:
+        return b"", data, 0
+    complete = data[: last_newline + 1]
+    partial = data[last_newline + 1 :]
+    record_count = len(complete.split(b"\n")) - 1
+    return complete, partial, record_count
+
+
+def _ops_archive_metadata(
+    records: List[Dict[str, Any]], log_name: str
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    sealed: Dict[str, Dict[str, Any]] = {}
+    removed: Dict[str, Dict[str, Any]] = {}
+    for record in records:
+        if record.get("action") != OPS_ROTATION_ACTION:
+            continue
+        details = record.get("details")
+        if type(details) is not dict:
+            raise OpsLogIntegrityError("ops rotation audit record is invalid")
+        if details.get("log") != log_name:
+            continue
+        archive = details.get("archive")
+        checksum = details.get("archive_sha256")
+        archive_bytes = details.get("archive_bytes")
+        if (
+            not isinstance(archive, str)
+            or not archive
+            or "/" in archive
+            or "\\" in archive
+            or not isinstance(checksum, str)
+            or not _OPS_DIGEST_RE.fullmatch(checksum)
+            or type(archive_bytes) is not int
+            or archive_bytes < 0
+        ):
+            raise OpsLogIntegrityError("ops rotation audit record is invalid")
+        if archive in sealed:
+            raise OpsLogIntegrityError("ops archive is sealed more than once")
+        sealed[archive] = dict(details)
+        removed_rows = details.get("removed", [])
+        if not isinstance(removed_rows, list):
+            raise OpsLogIntegrityError("ops removal audit record is invalid")
+        for row in removed_rows:
+            if type(row) is not dict:
+                raise OpsLogIntegrityError("ops removal audit record is invalid")
+            name = row.get("archive")
+            row_checksum = row.get("archive_sha256")
+            if (
+                not isinstance(name, str)
+                or not name
+                or "/" in name
+                or "\\" in name
+                or not isinstance(row_checksum, str)
+                or not _OPS_DIGEST_RE.fullmatch(row_checksum)
+            ):
+                raise OpsLogIntegrityError("ops removal audit record is invalid")
+            removed[name] = {
+                "archive": name,
+                "archive_sha256": row_checksum,
+            }
+    return sealed, removed
+
+
+def _read_ops_ledger_records(
+    retention_path: Path,
+) -> List[Dict[str, Any]]:
+    if not retention_path.exists():
+        return []
+    return RetentionAuditLedger(retention_path).read()
+
+
+def _archive_digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def verify_ops_log_archives(
+    path: Any,
+    *,
+    retention_path: Any = None,
+    records: Optional[List[Dict[str, Any]]] = None,
+) -> List[Tuple[int, Path]]:
+    candidate = Path(path)
+    log_name = ops_log_name(candidate)
+    ledger_path = (
+        Path(retention_path)
+        if retention_path is not None
+        else default_ops_retention_path(candidate)
+    )
+    try:
+        ledger_records = (
+            list(records)
+            if records is not None
+            else _read_ops_ledger_records(ledger_path)
+        )
+    except OpsLogIntegrityError:
+        raise
+    except RetentionAuditError as exc:
+        raise OpsLogIntegrityError("retention audit ledger is invalid") from exc
+    sealed, removed = _ops_archive_metadata(ledger_records, log_name)
+    archives = list_ops_archives(candidate)
+    archive_names = {archive.name for _, archive in archives}
+    if archives and not sealed:
+        raise OpsLogIntegrityError(
+            "ops archives exist without a retention audit seal"
+        )
+    for name, metadata in sealed.items():
+        if name in removed:
+            if name in archive_names:
+                raise OpsLogIntegrityError(
+                    "ops archive marked removed is still present"
+                )
+            continue
+        if name not in archive_names:
+            raise OpsLogIntegrityError("retained ops archive is missing")
+    for _, archive in archives:
+        metadata = sealed.get(archive.name)
+        if metadata is None:
+            raise OpsLogIntegrityError(
+                "ops archive has no retention audit seal"
+            )
+        try:
+            data = archive.read_bytes()
+        except OSError as exc:
+            raise OpsLogIntegrityError("ops archive is unreadable") from exc
+        if len(data) != int(metadata["archive_bytes"]):
+            raise OpsLogIntegrityError("ops archive size mismatch")
+        digest = _archive_digest(data)
+        if not hmac.compare_digest(digest, str(metadata["archive_sha256"])):
+            raise OpsLogIntegrityError("ops archive checksum mismatch")
+        removed_row = removed.get(archive.name)
+        if removed_row is not None and not hmac.compare_digest(
+            removed_row["archive_sha256"], digest
+        ):
+            raise OpsLogIntegrityError("ops removal checksum mismatch")
+    return archives
+
+
+def read_ops_log_segments(
+    path: Any,
+    *,
+    retention_path: Any = None,
+    verify: bool = True,
+) -> List[Path]:
+    candidate = Path(path)
+    if verify:
+        archives = verify_ops_log_archives(
+            candidate, retention_path=retention_path
+        )
+    else:
+        archives = list_ops_archives(candidate)
+    segments = [archive for _, archive in archives]
+    if candidate.exists():
+        if candidate.is_symlink() or not candidate.is_file():
+            raise OpsLogIntegrityError("operational log path is not a regular file")
+        segments.append(candidate)
+    return segments
+
+
+def read_ops_log_lines(
+    path: Any,
+    *,
+    retention_path: Any = None,
+    verify: bool = True,
+) -> List[Tuple[Path, int, str]]:
+    rows: List[Tuple[Path, int, str]] = []
+    for segment in read_ops_log_segments(
+        path, retention_path=retention_path, verify=verify
+    ):
+        try:
+            text = segment.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise OpsLogIntegrityError(
+                f"operational log is unreadable: {segment.name}"
+            ) from exc
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            rows.append((segment, line_number, line))
+    return rows
+
+
+def _trace_header_line(data: bytes) -> Optional[bytes]:
+    for line in data.split(b"\n"):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (
+            isinstance(payload, dict)
+            and payload.get("event") == "header"
+            and payload.get("version")
+        ):
+            return line + b"\n"
+    return None
+
+
+def _rotate_ops_log_unlocked(
+    path: Path,
+    *,
+    config: StorageRetentionConfig,
+    retention_path: Path,
+    mission_id: str,
+    log_name: str,
+    actor: str,
+) -> Dict[str, Any]:
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise OpsLogIntegrityError("operational log is unreadable") from exc
+    complete, partial, record_count = _split_complete_records(data)
+    if record_count == 0:
+        return {
+            "rotated": False,
+            "reason": "no_complete_record",
+            "active_bytes": len(data),
+            "threshold_bytes": int(config.ops_log_segment_bytes),
+        }
+    try:
+        ledger_records = _read_ops_ledger_records(retention_path)
+    except RetentionAuditError as exc:
+        raise OpsLogIntegrityError(
+            "retention audit ledger is invalid"
+        ) from exc
+    existing_archives = verify_ops_log_archives(
+        path, retention_path=retention_path, records=ledger_records
+    )
+    sealed, removed_metadata = _ops_archive_metadata(
+        ledger_records, log_name
+    )
+    archive_pattern = _ops_archive_regex(path)
+    sequences = {sequence for sequence, _ in existing_archives}
+    for name in set(sealed) | set(removed_metadata):
+        match = archive_pattern.fullmatch(name)
+        if match is not None:
+            sequences.add(int(match.group(1)))
+    next_sequence = max(sequences) + 1 if sequences else 1
+    archive_name = ops_archive_filename(path, next_sequence)
+    archive_path = path.with_name(archive_name)
+    if archive_path.exists():
+        raise OpsLogIntegrityError("ops archive already exists")
+    archive_digest = _archive_digest(complete)
+    _atomic_write_private(archive_path, complete)
+
+    all_archives = list(existing_archives) + [(next_sequence, archive_path)]
+    keep = int(config.ops_log_keep_archives)
+    remove_count = max(0, len(all_archives) - keep)
+    to_remove = all_archives[:remove_count]
+    retained_archives = all_archives[remove_count:]
+    removed_rows: List[Dict[str, Any]] = []
+    removed_header: Optional[bytes] = None
+    retained_header = False
+    for sequence, archive in all_archives:
+        if sequence == next_sequence:
+            archive_data = complete
+        else:
+            try:
+                archive_data = archive.read_bytes()
+            except OSError as exc:
+                label = (
+                    "before removal"
+                    if (sequence, archive) in to_remove
+                    else "while checking trace header"
+                )
+                raise OpsLogIntegrityError(
+                    f"ops archive is unreadable {label}"
+                ) from exc
+        if log_name == "trace":
+            header_line = _trace_header_line(archive_data)
+            if header_line is not None:
+                if (sequence, archive) in retained_archives:
+                    retained_header = True
+                else:
+                    removed_header = header_line
+        if (sequence, archive) in to_remove:
+            checksum = (
+                archive_digest
+                if sequence == next_sequence
+                else _archive_digest(archive_data)
+            )
+            removed_rows.append(
+                {"archive": archive.name, "archive_sha256": checksum}
+            )
+    if retained_header:
+        removed_header = None
+
+    ledger = RetentionAuditLedger(retention_path, mission_id=mission_id)
+    details = {
+        "log": log_name,
+        "active": path.name,
+        "archive": archive_name,
+        "archive_sha256": archive_digest,
+        "archive_bytes": len(complete),
+        "record_count": record_count,
+        "keep_archives": keep,
+        "segment_bytes": int(config.ops_log_segment_bytes),
+        "removed": removed_rows,
+    }
+    try:
+        audit_record = ledger.append(
+            OPS_ROTATION_ACTION, details, actor=actor
+        )
+    except Exception:
+        try:
+            archive_path.unlink()
+        except OSError:
+            pass
+        raise
+
+    new_active = (removed_header or b"") + partial
+    _atomic_write_private(path, new_active)
+    for _, archive in to_remove:
+        try:
+            archive.unlink()
+        except OSError as exc:
+            raise OpsLogWriteError(
+                "audited ops archive cannot be removed"
+            ) from exc
+    if to_remove:
+        _fsync_parent(path)
+
+    return {
+        "rotated": True,
+        "log": log_name,
+        "archive": archive_name,
+        "archive_sha256": archive_digest,
+        "archive_bytes": len(complete),
+        "record_count": record_count,
+        "removed": [row["archive"] for row in removed_rows],
+        "audit_seq": audit_record.get("seq"),
+        "active_bytes": len(new_active),
+        "threshold_bytes": int(config.ops_log_segment_bytes),
+    }
+
+
+def append_ops_log_line(
+    path: Any,
+    line: str,
+    *,
+    config: StorageRetentionConfig,
+    retention_path: Any = None,
+    mission_id: str = "",
+    log_name: Optional[str] = None,
+    actor: str = "ops",
+) -> Dict[str, Any]:
+    if not isinstance(config, StorageRetentionConfig):
+        raise OpsLogWriteError("config must be a StorageRetentionConfig")
+    if not isinstance(line, str) or not line.strip():
+        raise OpsLogWriteError("operational log record is empty")
+    if not line.endswith("\n"):
+        line += "\n"
+    if line.count("\n") != 1:
+        raise OpsLogWriteError("operational log record must be one JSONL line")
+    candidate = Path(path)
+    ledger_path = (
+        Path(retention_path)
+        if retention_path is not None
+        else default_ops_retention_path(candidate)
+    )
+    effective_name = log_name or ops_log_name(candidate)
+    lock_path = candidate.with_name(candidate.name + ".lock")
+    thread_lock = _ops_thread_lock(candidate)
+    encoded = line.encode("utf-8")
+    with thread_lock:
+        directory_key = str(candidate.parent)
+        if directory_key not in _OPS_READY_DIRS:
+            _ensure_private_directory(candidate.parent)
+            with _OPS_THREAD_LOCKS_GUARD:
+                _OPS_READY_DIRS.add(directory_key)
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            with _OPS_THREAD_LOCKS_GUARD:
+                _OPS_READY_DIRS.discard(directory_key)
+            _ensure_private_directory(candidate.parent)
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            except OSError as retry_exc:
+                raise OpsLogWriteError(
+                    "operational log lock cannot be opened"
+                ) from retry_exc
+            with _OPS_THREAD_LOCKS_GUARD:
+                _OPS_READY_DIRS.add(directory_key)
+        try:
+            try:
+                os.fchmod(fd, 0o600)
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            except OSError as exc:
+                raise OpsLogWriteError(
+                    "operational log lock cannot be acquired"
+                ) from exc
+            nofollow = getattr(os, "O_NOFOLLOW", 0)
+            flags = os.O_RDWR | os.O_APPEND | nofollow
+            created = False
+            try:
+                try:
+                    out_fd = os.open(candidate, flags, 0o600)
+                except FileNotFoundError:
+                    try:
+                        out_fd = os.open(
+                            candidate,
+                            flags | os.O_CREAT | os.O_EXCL,
+                            0o600,
+                        )
+                        created = True
+                    except FileExistsError:
+                        out_fd = os.open(candidate, flags, 0o600)
+                try:
+                    file_stat = os.fstat(out_fd)
+                    if stat.S_IMODE(file_stat.st_mode) != 0o600:
+                        os.fchmod(out_fd, 0o600)
+                    size = file_stat.st_size
+                    if not created and size > 0:
+                        if os.pread(out_fd, 1, size - 1) != b"\n":
+                            raise OpsLogWriteError(
+                                "operational log has a truncated tail"
+                            )
+                    written = 0
+                    while written < len(encoded):
+                        count = os.write(out_fd, encoded[written:])
+                        if count <= 0:
+                            raise OSError("short operational log write")
+                        written += count
+                    active_bytes = size + len(encoded)
+                finally:
+                    os.close(out_fd)
+                if created:
+                    _fsync_parent(candidate)
+            except OpsLogWriteError:
+                raise
+            except OSError as exc:
+                raise OpsLogWriteError(
+                    "operational log cannot be appended durably"
+                ) from exc
+            if active_bytes >= int(config.ops_log_segment_bytes):
+                return _rotate_ops_log_unlocked(
+                    candidate,
+                    config=config,
+                    retention_path=ledger_path,
+                    mission_id=mission_id,
+                    log_name=effective_name,
+                    actor=actor,
+                )
+            return {
+                "rotated": False,
+                "active_bytes": active_bytes,
+                "threshold_bytes": int(config.ops_log_segment_bytes),
+            }
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+
+def rotate_ops_log(
+    path: Any,
+    *,
+    config: StorageRetentionConfig,
+    retention_path: Any = None,
+    mission_id: str = "",
+    log_name: Optional[str] = None,
+    actor: str = "ops",
+) -> Dict[str, Any]:
+    """Rotate an active ops log if it has reached the configured threshold."""
+    if not isinstance(config, StorageRetentionConfig):
+        raise OpsLogWriteError("config must be a StorageRetentionConfig")
+    candidate = Path(path)
+    if candidate.is_symlink():
+        raise OpsLogWriteError("operational log path must not be a symlink")
+    if not candidate.exists():
+        return {
+            "rotated": False,
+            "reason": "missing",
+            "active_bytes": 0,
+            "threshold_bytes": int(config.ops_log_segment_bytes),
+        }
+    if not candidate.is_file():
+        raise OpsLogWriteError("operational log path is not a regular file")
+    try:
+        active_bytes = candidate.stat().st_size
+    except OSError as exc:
+        raise OpsLogWriteError("operational log size is unavailable") from exc
+    if active_bytes < int(config.ops_log_segment_bytes):
+        return {
+            "rotated": False,
+            "reason": "below_threshold",
+            "active_bytes": active_bytes,
+            "threshold_bytes": int(config.ops_log_segment_bytes),
+        }
+    ledger_path = (
+        Path(retention_path)
+        if retention_path is not None
+        else default_ops_retention_path(candidate)
+    )
+    effective_name = log_name or ops_log_name(candidate)
+    lock_path = candidate.with_name(candidate.name + ".lock")
+    with _ops_thread_lock(candidate):
+        _ensure_private_directory(candidate.parent)
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError as exc:
+            raise OpsLogWriteError("operational log lock cannot be opened") from exc
+        try:
+            try:
+                os.fchmod(fd, 0o600)
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            except OSError as exc:
+                raise OpsLogWriteError(
+                    "operational log lock cannot be acquired"
+                ) from exc
+            return _rotate_ops_log_unlocked(
+                candidate,
+                config=config,
+                retention_path=ledger_path,
+                mission_id=mission_id,
+                log_name=effective_name,
+                actor=actor,
+            )
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)

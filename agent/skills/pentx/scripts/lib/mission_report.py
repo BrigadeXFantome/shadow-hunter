@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 import findings_schema
+from storage_retention import read_ops_log_lines
 
 MARKER = "<!-- mission-control -->"
 HTML_MARKER = "<!-- mission-control -->"
@@ -37,17 +38,18 @@ def _redact_and_verify(text: str, label: str = "mission summary") -> str:
     return redacted
 
 
-def _count_audit(path: Path) -> Dict[str, int]:
+def _count_audit(path: Path, *, retention_path: Any = None) -> Dict[str, int]:
     counts: Dict[str, int] = {}
-    if not path.exists():
-        return counts
-    for line in path.read_text(errors="replace").splitlines():
+    rows = read_ops_log_lines(path, retention_path=retention_path)
+    for _source, _line_number, line in rows:
         line = line.strip()
         if not line:
             continue
         try:
             row = json.loads(line)
         except Exception:
+            continue
+        if not isinstance(row, dict):
             continue
         status = str(row.get("status", "unknown"))
         counts[status] = counts.get(status, 0) + 1

@@ -19,10 +19,10 @@
   est validée indépendamment ; toute valeur invalide, clé inconnue/dupliquée,
   type incorrect, booléen utilisé comme entier, valeur négative/hors borne ou
   flag de purge automatique à `true` échoue fail-closed sans repli silencieux.
-- `pentx storage status` (prévu en D2b-2) est en lecture seule et affiche les
-  seuils actifs, leur valeur normalisée et leur source (`default`, `config`,
-  `env`, `cli`) en texte et en JSON ; une configuration invalide sort en erreur
-  sans afficher de valeurs par défaut.
+- `pentx storage status` est en lecture seule et affiche les seuils actifs,
+  leur valeur normalisée et leur source (`default`, `config`, `env`, `cli`) en
+  texte et en JSON ; une configuration invalide sort en erreur sans afficher de
+  valeurs par défaut.
 - Classification : chaînes d'audit hash-chaînées (jamais éditées, pas de purge
   automatique), snapshots dérivés, logs ops bornés par rotation, preuves
   content-addressed immuables par défaut, propositions éphémères.
@@ -36,21 +36,22 @@
   avec segments scellés et checkpoints hash-chaînés, ordre crash-safe
   snapshot → archive → checkpoint → tail, archives jamais supprimées par la
   compaction.
-- Preuves : purge uniquement explicite via `pentx storage prune --confirm`
-  (D2b-2, non disponible actuellement), vérification SHA-256, refus par défaut
-  des preuves référencées, downgrade
-  `Confirmed` → `Suspected` si suppression explicitement demandée, audit
-  intent/result.
+- Preuves : purge uniquement explicite via `pentx storage prune --confirm`,
+  vérification SHA-256, refus par défaut des preuves référencées (sauf
+  `--include-referenced`), downgrade `Confirmed` → `Suspected` avant suppression
+  explicitement demandée, audit intent/result ; nettoyage des propositions
+  expirées non consommées.
 - Découpage : **D2a** (cet ADR et la documentation, sans code) est `done` et
   fusionné via PR #69 (`7746dad`) ; **D2b-1** (config, snapshot v2/migration,
-  compaction graphe) est implémenté et en `review` via PR #70 (`d14a901` +
-  `954eb4c`, CI 7/7 verte) ; **D2b-2** (rotation ops, preuves, CLI `pentx
-  storage`) reste `todo`. La rotation segmentée générique des autres chaînes
-  d'audit est différée (D2c éventuel).
+  compaction graphe) est `done` et fusionné via PR #70 (`3e5eba3`, squash de
+  `d14a901` + `954eb4c`) ; **D2b-2** (rotation ops, preuves, CLI `pentx
+  storage`) est implémenté localement sur
+  `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue). La rotation
+  segmentée générique des autres chaînes d'audit est différée (D2c éventuel).
 
 ## État d'implémentation
 
-- D2b-1 (`review`, PR #70) : `StorageRetentionConfig` avec précédence
+- D2b-1 (`done`, PR #70 `3e5eba3`) : `StorageRetentionConfig` avec précédence
   `CLI > env > config > défaut`, validation fail-closed, rejet des variables
   d'environnement inconnues et permissions `0600`/`0700` ; ledger hash-chaîné
   `mission/retention.jsonl` avec verrou `fcntl` et écriture atomique ; snapshot
@@ -60,10 +61,19 @@
 - Validation D2b-1 : 1263 tests OK, couverture globale 87,8 %, `ruff`/`mypy`/
   `bandit -lll`/`compileall` et `git diff --check` OK, benchmarks graphe et
   planner pass, CI PR #70 7/7 verte.
-- D2b-2 (`todo`) : rotation des logs ops, lecteurs agrégés, purge explicite
-  des preuves avec `--confirm` et audit, commandes `pentx storage status`,
-  `compact` et `prune`, tests de conformité. Aucune CLI `pentx storage` n'est
-  disponible tant que D2b-2 n'est pas livré.
+- D2b-2 (implémenté localement, en attente de revue) : rotation des logs ops
+  `mission/trace.jsonl` et `output/gate-audit.jsonl` aux frontières
+  d'enregistrement complet en archives `<stem>.segment-<seq:06d>.jsonl`
+  vérifiées SHA-256 et auditées (`ops_rotation`), lecteurs agrégés avec échec
+  fermé, purge explicite des preuves avec `--confirm` et audit, nettoyage des
+  propositions expirées non consommées, commandes `pentx storage status`,
+  `compact` et `prune`, tests de conformité. Validation locale : 1280 tests OK,
+  couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes`/
+  `test_docs_consistency`/`git diff --check` OK ; benchmark planner OK,
+  benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan
+  sous throttling, reproduit sur `3e5eba3`) ; append actif sans fsync par
+  enregistrement, archives/ledger fsyncés ; `ruff` indisponible et `mypy` en
+  erreur d'environnement.
 
 ## Pourquoi
 
@@ -74,17 +84,17 @@ précédence et la validation incohérentes.
 
 ## Impact opérateur
 
-- `pentx storage status` (D2b-2) rendra visibles les seuils actifs et leur
-  provenance ; une configuration invalide bloque l'opération au lieu de
-  retomber sur les défauts.
-- Les logs ops seront bornés par rotation en D2b-2 ; la compaction graphe de
-  D2b-1 scelle déjà des archives et des checkpoints sans les supprimer.
-- Toute suppression de preuve (D2b-2) restera explicite, confirmée et auditée ;
-  les findings confirmés seront dégradés si leur preuve référencée est
-  supprimée.
+- `pentx storage status` rend visibles les seuils actifs et leur provenance ;
+  une configuration invalide bloque l'opération au lieu de retomber sur les
+  défauts.
+- Les logs ops sont bornés par rotation ; la compaction graphe de D2b-1 scelle
+  des archives et des checkpoints sans les supprimer.
+- Toute suppression de preuve reste explicite, confirmée et auditée ; les
+  findings confirmés sont dégradés si leur preuve référencée est supprimée.
 - D2a n'a introduit aucun changement runtime, CLI ou fichier de configuration ;
   D2b-1 ajoute la configuration runtime, le ledger d'audit, la migration
-  explicite du snapshot v1 et la compaction graphe, sans CLI `pentx storage`.
+  explicite du snapshot v1 et la compaction graphe ; D2b-2 ajoute rotation ops,
+  purge des preuves et CLI `pentx storage`.
 
 ## Points de vigilance
 
@@ -93,7 +103,7 @@ précédence et la validation incohérentes.
 - Ne pas introduire de littéraux `8 MiB`, `4` ou `64 MiB` dans la logique
   métier : seuls les champs résolus de `StorageRetentionConfig` font foi.
 - Vérifier la précédence, les sources affichées et les pannes d'écriture d'audit
-  dans les tests de conformité avant de déclarer D2b-2 terminé ; D2b-1 est
-  encore en review (PR #70).
+  dans les tests de conformité ; D2b-2 est implémenté localement et en attente
+  de revue.
 - Préserver les budgets ADR-0012 et ne jamais migrer un snapshot v1
   silencieusement en lecture.

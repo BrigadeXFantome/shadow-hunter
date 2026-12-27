@@ -81,8 +81,9 @@ Principes de dépendance :
 | D4 | Stabilité benchmark et performance snapshot | — | Fusionné dans `main` via PR #64 (`1819bca`) — 20 samples / 2 warm-ups par défaut, assertions JSON CI, chemins rapides snapshot sans affaiblissement des validations/secrets | Oui |
 | D6 | Garde-fou de dérive documentaire | — | Fusionné dans `main` via PR #65 (`c8c7869`) — `test_docs_consistency.py` (7 tests), checklist PR et alignement documentaire | Oui |
 | D1 | Isolation processus et compensations | — | Terminé (ADR-0014) — D1a fusionné via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture PR #68 (`006f83b`) (runner subprocess par défaut, simulation `noop`, traces, tests) | Oui |
-| D2a | Cadrage rétention/compaction et contrat de configuration | — | Fusionné dans `main` via PR #69 (`7746dad`) — ADR-0015 et résumé FR, aucun code runtime | Oui (cadrage ; D2b-1 en review PR #70, D2b-2 à implémenter) |
-| D2b-1 | Configuration centralisée, snapshot SQLite v2/migration, compaction graphe | — | PR #70 ouverte sur `feat/d2b-1-graph-snapshot-v2` (`d14a901` + `954eb4c`, `review`) — 1263 tests OK, couverture 87,8 %, CI 7/7 verte | Non (en attente de fusion ; aucune CLI `pentx storage` avant D2b-2) |
+| D2a | Cadrage rétention/compaction et contrat de configuration | — | Fusionné dans `main` via PR #69 (`7746dad`) — ADR-0015 et résumé FR, aucun code runtime | Oui (cadrage ; D2b-1 fusionné PR #70, D2b-2 en revue locale) |
+| D2b-1 | Configuration centralisée, snapshot SQLite v2/migration, compaction graphe | — | Fusionné dans `main` via PR #70 (`3e5eba3`, squash de `d14a901` + `954eb4c`) — 1263 tests OK à la fusion, couverture 87,8 %, CI 7/7 verte | Oui |
+| D2b-2 | Rotation ops, preuves et CLI `pentx storage` | — | Implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) — 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) | Non (aucun commit/PR D2b-2) |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
@@ -136,9 +137,9 @@ estimation historique.
   `MissionController` dans `command_cli.py:454` sont corrigées. D4 est fusionné
   via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66
   (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via PR #68
-  (`006f83b`) et D2a via PR #69 (`7746dad`) ; D1 et D2a sont terminés. D2b-1
-  est implémenté sur `feat/d2b-1-graph-snapshot-v2` (PR #70 ouverte, `d14a901`
-  + `954eb4c`, `review`) ; D2b-2 reste à implémenter.
+  (`006f83b`), D2a via PR #69 (`7746dad`) et D2b-1 via PR #70 (`3e5eba3`) ;
+  D1, D2a et D2b-1 sont terminés. D2b-2 est implémenté localement sur
+  `feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue).
 - CI déclenchée sur les PR vers `main`, `developshadow`, `feat/pentx-autonomy`
   et `feat/s*`, et sur les push vers `main` et `feat/pentx-autonomy`.
 
@@ -202,17 +203,17 @@ fusionnés via PR #54–#61 et promus dans `main` via PR #62 (`66a2416`, tag
 command`) est fusionné dans `main` via PR #63 (`44c34cb`), D4 via PR #64
 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via
 PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`) et D2a via PR #69
-(`7746dad`) ; D1 (isolation processus/compensations, ADR-0014) et D2a
-(ADR-0015, docs-only) sont terminés et clôturés. D2b-1 est implémenté sur
-`feat/d2b-1-graph-snapshot-v2` (PR #70 ouverte, `d14a901` + `954eb4c`,
-`review`) ; D2b-2 reste à implémenter.
+(`7746dad`) ; D1 (isolation processus/compensations, ADR-0014), D2a
+(ADR-0015, docs-only) et D2b-1 (PR #70 `3e5eba3`) sont terminés et fusionnés.
+D2b-2 est implémenté localement sur `feat/d2b-2-ops-rotation-evidence-cli` (en
+attente de revue).
 
 1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
-   `006f83b`) et D2a est fusionné (PR #69 `7746dad`).
-2. Finaliser la revue/fusion de D2b-1 (PR #70, config centralisée, snapshot v2
-   et migration, compaction graphe sans suppression d'archives), puis implémenter
-   D2b-2 selon ADR-0015 (rotation ops, preuves, CLI `pentx storage`), avec tests
-   de conformité et budget ADR-0012 inchangé.
+   `006f83b`), D2a est fusionné (PR #69 `7746dad`) et D2b-1 est fusionné (PR #70
+   `3e5eba3`).
+2. Finaliser la revue de D2b-2 sur `feat/d2b-2-ops-rotation-evidence-cli` selon
+   ADR-0015 (rotation ops, preuves, CLI `pentx storage`), avec tests de
+   conformité et budget ADR-0012 inchangé, puis fusionner.
 3. Faire valider les propositions D3–D5 et E1–E4 ci-dessous avant tout
    engagement ; mettre à jour les ADR si une décision change. Suivre la marge
    du benchmark graphe CI après D4.
@@ -223,9 +224,10 @@ D4 (stabilité benchmark et performance snapshot) est fusionné via PR #64
 (`1819bca`), D6 (garde-fou documentaire) via PR #65 (`c8c7869`), D1 (runner
 et câblage compensation, ADR-0014) est terminé (D1a PR #66 `517f34b`, D1b
 PR #67 `9f55d68`, clôture PR #68 `006f83b`), D2a (cadrage rétention/
-compaction, ADR-0015) est fusionné via PR #69 (`7746dad`) et D2b-1 est en revue
-(PR #70 ouverte) ; D2b-2 reste à implémenter ; ces lots sont suivis hors
-propositions.
+compaction, ADR-0015) est fusionné via PR #69 (`7746dad`), D2b-1 via PR #70
+(`3e5eba3`) et D2b-2 est implémenté localement sur
+`feat/d2b-2-ops-rotation-evidence-cli` (en attente de revue) ; ces lots sont
+suivis hors propositions.
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre
 de S5, ni le runtime actuel mono-agent/mono-branche.

@@ -58,6 +58,12 @@ from approvals import (
     LocalApprovalChannel,
 )
 import autonomy_mode
+from storage_retention import (
+    StorageRetentionConfig,
+    append_ops_log_line,
+    default_ops_retention_path,
+    resolve_storage_retention_config,
+)
 from destruction_policy import (
     ActionProfile,
     DestructionPolicyError,
@@ -510,11 +516,67 @@ class OperatorGrant:
 @dataclass
 class GateAudit:
     path: Path
+    retention_config: Optional[StorageRetentionConfig] = None
+    retention_path: Optional[Path] = None
+    mission_id: str = ""
+
+    def __post_init__(self) -> None:
+        self.path = Path(self.path)
+        if self.retention_config is None:
+            self.retention_config = resolve_storage_retention_config()
+        if not isinstance(self.retention_config, StorageRetentionConfig):
+            raise ValueError("retention_config must be a StorageRetentionConfig")
+        if self.retention_path is not None:
+            self.retention_path = Path(self.retention_path)
+        self.mission_id = str(self.mission_id or "")
+        self._mission_id_resolved = False
+
+    def configure_retention(
+        self,
+        config: StorageRetentionConfig,
+        retention_path: Any = None,
+        mission_id: Optional[str] = None,
+    ) -> None:
+        if not isinstance(config, StorageRetentionConfig):
+            raise ValueError("retention_config must be a StorageRetentionConfig")
+        self.retention_config = config
+        if retention_path is not None:
+            self.retention_path = Path(retention_path)
+            self._mission_id_resolved = False
+        if mission_id is not None:
+            self.mission_id = str(mission_id or "")
+            self._mission_id_resolved = True
+
+    def _effective_mission_id(self) -> str:
+        if self.mission_id or self._mission_id_resolved:
+            return self.mission_id
+        self._mission_id_resolved = True
+        ledger_path = (
+            self.retention_path
+            if self.retention_path is not None
+            else default_ops_retention_path(self.path)
+        )
+        state_path = ledger_path.parent / "state.json"
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return ""
+        if not isinstance(state, dict):
+            return ""
+        self.mission_id = str(state.get("mission_id", "") or "")
+        return self.mission_id
 
     def append(self, payload: Dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as handle:
-            handle.write(json.dumps(payload, sort_keys=True, default=str) + "\n")
+        line = json.dumps(payload, sort_keys=True, default=str) + "\n"
+        append_ops_log_line(
+            self.path,
+            line,
+            config=self.retention_config or resolve_storage_retention_config(),
+            retention_path=self.retention_path,
+            mission_id=self._effective_mission_id(),
+            log_name="gate-audit",
+            actor="ops",
+        )
 
 
 @dataclass

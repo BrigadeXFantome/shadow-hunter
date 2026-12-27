@@ -54,8 +54,11 @@
 > [`docs/dev/d3b-coverage-baseline.md`](docs/dev/d3b-coverage-baseline.md)) is
 > merged via PR #74 (`239320e`); D3c (dedicated coverage job/report in
 > [`docs/dev/d3c-coverage-report.md`](docs/dev/d3c-coverage-report.md)) is
-> implemented on `feat/d3c-coverage-reintegration` pending review, with
-> progressive reintegration pending separate changes; D3d is not started.
+> merged via PR #75 (`ba699e2`), with progressive reintegration pending
+> separate changes; D3d (opt-in loopback lab, short smoke, 4-hour soak, and
+> manual authorized-target runbook in
+> [`docs/dev/d3d-validation-runbook.md`](docs/dev/d3d-validation-runbook.md)) is
+> implemented on `feat/d3d-soak-validation` pending review/merge.
 > D4–D5 and E1–E4 remain proposals only, not committed
 > functionality. The runtime
 > enforces fail-closed scope, signed HMAC-SHA256 mandates at every

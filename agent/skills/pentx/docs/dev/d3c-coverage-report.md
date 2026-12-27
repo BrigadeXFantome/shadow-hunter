@@ -1,10 +1,9 @@
 # D3c Dedicated Legacy Coverage Report
 
-Status: D3c dedicated coverage job/report implemented on
-`feat/d3c-coverage-reintegration` (pending review and merge). The main coverage
-denominator in `scripts/pyproject.toml` is unchanged; progressive removal of
-the excluded modules remains separate reviewable changes after the dedicated
-floors hold in CI.
+Status: D3c dedicated coverage job/report merged via PR #75 (`ba699e2`). The
+main coverage denominator in `scripts/pyproject.toml` is unchanged; progressive
+removal of the excluded modules remains separate reviewable changes after the
+dedicated floors hold in CI.
 
 Date: 2026-12-27.
 
@@ -63,8 +62,12 @@ Progressive reintegration into the main coverage denominator is intentionally
 not part of this dedicated job/report change. Each module removal remains a
 separate reviewable change, preserving core `>= 85%` and safety `>= 90%`;
 `pentx_common.py` is considered separately after its direct contract tests.
-D3d real/soak validation is not started. Pre-existing production defects
-recorded in the D3b baseline are unchanged and remain for a separate fix PR.
+D3d real/soak validation is implemented on `feat/d3d-soak-validation` (pending
+review/merge) with the opt-in loopback lab, smoke, simulated 4-hour soak, and
+manual authorized-target runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md). Pre-existing
+production defects recorded in the D3b baseline are unchanged and remain for a
+separate fix PR.
 
 ## Related documents
 

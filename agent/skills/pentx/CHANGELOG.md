@@ -282,8 +282,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   `pyproject.toml` and core/safety thresholds unchanged. Merged into `main` via
   PR #74 (`239320e`). Pre-existing production defects found during D3b are
   documented for a separate fix PR.
-- D3c dedicated legacy coverage job/report (implemented on
-  `feat/d3c-coverage-reintegration`, pending review/merge):
+- D3c dedicated legacy coverage job/report (merged via PR #75, `ba699e2`):
   `.github/workflows/tests.yml` adds the `coverage-legacy` job on Python
   3.11–3.14; `scripts/coverage-legacy.toml`, `scripts/check_legacy_coverage.py`,
   and `scripts/tests/test_legacy_coverage.py` enforce `>= 70%` aggregate and
@@ -294,6 +293,25 @@ All notable changes to the Pentx skill are documented here. The format follows
   six wrappers 84.0% aggregate (minimum 76.3%), `pentx_common.py` 80.3%, core
   coverage 87.6%, safety coverage 93.4%; `test_legacy_coverage` 10 tests OK.
   Report in `docs/dev/d3c-coverage-report.md`.
+- D3d opt-in loopback lab validation (`scripts/d3d_validation.py`,
+  `scripts/tests/test_d3d_validation.py`,
+  `docs/dev/d3d-validation-runbook.md`, `.github/workflows/d3d-soak.yml`):
+  disabled-by-default runner requiring `--opt-in` or `PENTX_D3D_OPT_IN=1`;
+  loopback-only HTTP fixture server and network guard; real signed-mandate,
+  safe-mode `RiskGate` and `RunContext` scope authorization with verified
+  external denial and Tier 3 refusal; short 2 s smoke default and 4-hour soak
+  profile (manual/nightly only, never PR-triggered) cycling
+  `ok`/`403`/`429`/`503`/`rate_limit`/`reset` with at most two attempts and
+  capped `Retry-After` backoff; duration/timeout, workspace (2/16 MiB),
+  memory-growth (64/128 MiB), cleanup, and `/proc/self/fd` leak checks; atomic
+  redacted checkpoints and final report with metrics, gate/scope evidence, and
+  cleanup status; explicit `--keep-artifacts` retention;
+  schedule/`workflow_dispatch` soak workflow with 290-minute timeout and report
+  artifact; runbook for smoke, soak, and manual authorized targets requiring
+  explicit written authorization and a signed mandate. Implemented on
+  `feat/d3d-soak-validation` pending review/merge. Local validation: 17 D3d
+  tests OK, full suite 1330 tests OK, core coverage 87.7%, safety coverage
+  93.4%.
 
 ### Changed
 
@@ -312,9 +330,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   does not include `pentx command`. D3 is validated and split into D3a–D3d:
   D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
   (hermetic harness and baseline) is merged via PR #74 (`239320e`), D3c
-  (dedicated coverage job/report) is implemented on
-  `feat/d3c-coverage-reintegration` pending review with progressive reintegration
-  pending separate changes, and D3d is not started. D4–D5 and E1–E4 are recorded
+  (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
+  progressive reintegration pending separate changes, and D3d (opt-in loopback
+  lab/smoke/soak and manual authorized-target runbook) is implemented on
+  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 are recorded
   only as proposals to validate (no
   implementation commitment), including the D5 artex-phantom-inspired
   scope-proposal, mandatory traffic
@@ -487,9 +506,10 @@ All notable changes to the Pentx skill are documented here. The format follows
   test, CI, or coverage-setting changes), D3b (hermetic harness and baseline in
   `docs/dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
-  implemented on `feat/d3c-coverage-reintegration` pending review with
-  progressive reintegration pending separate changes, and D3d is not started.
-  D4–D5 and E1–E4
+  merged via PR #75 (`ba699e2`) with progressive reintegration pending separate
+  changes, and D3d (opt-in loopback lab/smoke/soak and manual authorized-target
+  runbook in `docs/dev/d3d-validation-runbook.md`) is implemented on
+  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4
   (including D5 adaptations inspired by `artex-phantom`) are proposals to
   validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a PR #66, D1b
   PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69), D2b-1 (PR #70,

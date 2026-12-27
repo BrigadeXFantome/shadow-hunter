@@ -23,8 +23,8 @@ ici, en français.
 | D6 — garde-fou dérive documentaire | Fusionné dans `main` via PR #65 (`c8c7869`) ; `scripts/tests/test_docs_consistency.py` (liens, index ADR, docs canoniques, constantes runtime/benchmark, checklist PR) et alignement documentaire |
 | D1 — isolation processus et compensations | Terminé (ADR-0014) : D1a (runner borné, `compensation_runner.py`) fusionné dans `main` via PR #66 (`517f34b`) et D1b (câblage `CompensationController`, simulation `noop` subprocess, traces, tests) via PR #67 (`9f55d68`) |
 | D2 — rétention, compaction, schéma SQLite et preuves | D2a (cadrage, ADR-0015) `done` et fusionné dans `main` via PR [#69](https://github.com/BrigadeXFantome/shadow-hunter/pull/69) (`7746dad`) ; D2b-1 (config, snapshot v2/migration, compaction graphe) fusionné dans `main` via PR [#70](https://github.com/BrigadeXFantome/shadow-hunter/pull/70) (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI) fusionné dans `main` via PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`) ; D2 terminé, D2c différé |
-| D3 — harnais wrappers legacy et validation réelle/soak | D3 validé et scindé en D3a–D3d : D3a (audit/contrat docs-only [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)) est fusionné via PR #73 (`ad35433`) ; D3b (harnais hermétique et baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est fusionné via PR #74 (`239320e`) ; D3c (job/rapport dédié [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est implémenté sur `feat/d3c-coverage-reintegration` en attente de revue (réintégration progressive en changements séparés) ; D3d n'est pas commencé |
-| `main` | `239320e` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`), D1b (PR #67, `9f55d68`), clôture D1 (PR #68, `006f83b`), D2a (PR #69, `7746dad`), D2b-1 (PR #70, `3e5eba3`), D2b-2 (PR #71, `4136d0a`), D3a (PR #73, `ad35433`) et D3b (PR #74, `239320e`) fusionnés |
+| D3 — harnais wrappers legacy et validation réelle/soak | D3 validé et scindé en D3a–D3d : D3a (audit/contrat docs-only [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)) est fusionné via PR #73 (`ad35433`) ; D3b (harnais hermétique et baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est fusionné via PR #74 (`239320e`) ; D3c (job/rapport dédié [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné via PR #75 (`ba699e2`, réintégration progressive en changements séparés) ; D3d (lab loopback, smoke, soak 4 h et runbook cible réelle [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est implémenté sur `feat/d3d-soak-validation` en attente de revue/merge |
+| `main` | `ba699e2` ; jalons S0, S3 et S5 fusionnés (tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, `pentx-autonomy-s5`), S1/S2 inclus dans S3 ; C4 (PR #63, `44c34cb`), D4 (PR #64, `1819bca`), D6 (PR #65, `c8c7869`), D1a (PR #66, `517f34b`), D1b (PR #67, `9f55d68`), clôture D1 (PR #68, `006f83b`), D2a (PR #69, `7746dad`), D2b-1 (PR #70, `3e5eba3`), D2b-2 (PR #71, `4136d0a`), D3a (PR #73, `ad35433`), D3b (PR #74, `239320e`) et D3c (PR #75, `ba699e2`) fusionnés |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -80,18 +80,22 @@ sous throttling, reproduit sur la base `3e5eba3`). D2 est terminé ; D2c
 (généralisation aux autres chaînes d'audit) est différé. D3 est validé et
 scindé en D3a–D3d : D3a (audit/contrat docs-only) est fusionné via PR #73
 (`ad35433`), D3b (harnais hermétique et baseline) est fusionné via PR #74
-(`239320e`), D3c (job/rapport de couverture dédié) est implémenté sur
-`feat/d3c-coverage-reintegration` en attente de revue/merge avec réintégration
-progressive en changements séparés, et D3d n'est pas commencé. D4–D5 et E1–E4
-restent des propositions à valider uniquement, sans engagement d'implémentation.
+(`239320e`), D3c (job/rapport de couverture dédié) est fusionné via PR #75
+(`ba699e2`) avec réintégration progressive en changements séparés, et D3d
+(lab loopback, smoke, soak 4 h et runbook cible réelle
+[`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
+implémenté sur `feat/d3d-soak-validation` en attente de revue/merge. D4–D5 et
+E1–E4 restent des propositions à valider uniquement, sans engagement
+d'implémentation.
 
 ## Prochaines étapes
 
 1. D2 est terminé (D2a PR #69, D2b-1 PR #70, D2b-2 PR #71 `4136d0a`) ;
    D2c est différé. Les budgets ADR-0012 restent inchangés.
-2. D3 est validé et scindé en D3a–D3d ; D3a (PR #73) et D3b (PR #74) sont
-   fusionnés, revoir et fusionner D3c (job/rapport dédié), puis engager la
-   réintégration progressive et D3d, sans modifier les seuils de couverture
+2. D3 est validé et scindé en D3a–D3d ; D3a (PR #73), D3b (PR #74) et D3c
+   (PR #75, `ba699e2`) sont fusionnés ; revoir et fusionner D3d (lab
+   loopback/smoke/soak/runbook sur `feat/d3d-soak-validation`), puis engager la
+   réintégration progressive de D3c, sans modifier les seuils de couverture
    cœur `>= 85 %` et sûreté `>= 90 %`.
 3. Faire valider séparément les propositions D4–D5 et E1–E4 ; aucune n'est
    engagée. D1 est cadré par ADR-0014, D2 par ADR-0015 et D3 par
@@ -184,7 +188,8 @@ restent des propositions à valider uniquement, sans engagement d'implémentatio
 | D2b-2 | Rotation ops, preuves et CLI `pentx storage` | Oui, PR #71 (`4136d0a`) |
 | D3a | Audit/contrat docs-only du harnais wrappers legacy | Oui, PR #73 (`ad35433`) |
 | D3b | Harnais hermétique wrappers + baseline de couverture | Oui, PR #74 (`239320e`) |
-| D3c | Job/rapport de couverture dédié puis réintégration progressive | Non (job/rapport dédié livré sur `feat/d3c-coverage-reintegration`, en attente de revue/merge) |
+| D3c | Job/rapport de couverture dédié puis réintégration progressive | Oui pour le job/rapport dédié, PR #75 (`ba699e2`) ; réintégration progressive non (changements séparés) |
+| D3d | Lab loopback opt-in, smoke, soak 4 h et runbook cible réelle | Non (implémenté sur `feat/d3d-soak-validation`, en attente de revue/merge) |
 
 ## Avertissement de sécurité
 
@@ -200,6 +205,7 @@ inclus dans le tag S5. D6 est fusionné via PR #65 (`c8c7869`), D1a via PR #66
 D2c est différé. D3 est validé et scindé en D3a–D3d : D3a (audit/contrat
 docs-only) est fusionné via PR #73 (`ad35433`), D3b (harnais hermétique et
 baseline) est fusionné via PR #74 (`239320e`), D3c (job/rapport de couverture
-dédié) est implémenté sur `feat/d3c-coverage-reintegration` en attente de
-revue/merge avec réintégration progressive en changements séparés, et D3d n'est
-pas commencé. D4–D5 et E1–E4 restent des propositions.
+dédié) est fusionné via PR #75 (`ba699e2`) avec réintégration progressive en
+changements séparés, et D3d (lab loopback/smoke/soak/runbook cible réelle) est
+implémenté sur `feat/d3d-soak-validation` en attente de revue/merge. D4–D5 et
+E1–E4 restent des propositions.

@@ -27,8 +27,9 @@ et compensations, ADR-0014) est `done` : D1a fusionné via PR #66 (`517f34b`)
 et D1b via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`). D2a
 (rétention/compaction, ADR-0015) est `done` (docs-only, fusionné via PR #69
 `7746dad`) ; D2b-1 est fusionné via PR #70 (`3e5eba3`) et D2b-2 via PR #71
-(`4136d0a`) ; D2 est terminé et D2c est différé ; D3–D5 et E1–E4 restent des
-propositions.
+(`4136d0a`) ; D2 est terminé et D2c est différé. D3 est validé et scindé en
+D3a–D3d : D3a (audit/contrat docs-only) est en revue, D3b–D3d sont `todo` ;
+D4–D5 et E1–E4 restent des propositions.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -245,16 +246,38 @@ D2 terminé, D2c différé.**
 | D2b-2 | Rotation ops, preuves et CLI `pentx storage` | done | Fusionné dans `main` via PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`, squash de `0e72d13` + `1b400a3`) : rotation aux frontières d'enregistrement en archives `<stem>.segment-<seq:06d>.jsonl` avec `ops_rotation` audité et plafond `8 MiB`/`4` archives, lecteurs agrégés trace/gate-audit/rapport/observation, inventaire et purge explicite `--confirm` des preuves vérifiées SHA-256 avec downgrade `Confirmed`→`Suspected` et audit intent/result, nettoyage des propositions expirées non consommées, CLI `pentx storage status|compact|prune` (status lecture seule, JSON déterministe, `--confirm` pour les mutations) ; validation à la fusion : 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes` ciblé/`test_docs_consistency`/`git diff --check` OK, CI PR #71 7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) ; append actif sans fsync par enregistrement, archives/ledger fsyncés ; `ruff` indisponible et `mypy` en erreur d'environnement lors de la validation locale, mais la CI quality/mypy a validé les correctifs `1b400a3` |
 | D2c | Généralisation aux autres chaînes d'audit | différé | Hors D2b ; suivra le même ledger/config sans seuils codés en dur |
 
+## D3 — Harnais wrappers legacy et validation réelle/soak
+
+D3 est validé le 2026-12-27 et scindé en D3a–D3d. Contrat de référence :
+[`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
+
+Décisions acceptées : les 7 fichiers exclus sont dans le périmètre avec un
+traitement séparé de `pentx_common.py` ; un job/rapport de couverture dédié
+avec plancher explicite précède la réintégration progressive au dénominateur
+principal, sans jamais abaisser les seuils cœur `>= 85 %` ni sûreté `>= 90 %` ;
+la validation réelle automatisée reste limitée au lab loopback et toute cible
+réelle exige une autorisation opérateur explicite en manuel ; les seams de test
+déterministes sont acceptés mais tout correctif de sécurité est isolé dans un
+commit/PR distinct ; le smoke court est opt-in et le soak complet de 4 h est
+manuel/nightly, jamais dans la CI PR par défaut.
+
+| ID | Tâche | Statut | Notes |
+|---|---|---|---|
+| D3a | Audit/contrat docs-only du harnais wrappers legacy | review | Branche `feat/d3-legacy-wrapper-integration` (non fusionnée) : inventaire des 7 modules exclus (4 853 lignes), tests existants, limites de sûreté/contexte, décisions D3, modes de validation, planchers de couverture dédiés (`>= 70 %` agrégé et `>= 60 %` par wrapper legacy ; `>= 75 %` séparé pour `pentx_common.py`), seams et critères d'acceptation ; aucun changement runtime/test/CI/couverture |
+| D3b | Harnais hermétique wrappers + baseline de couverture | todo | Faux binaires temporaires, fixtures HTTP loopback, vrais `RunContext`/gate/scope, scénarios phases/wrappers/`pentx_common`, parsing/erreurs/timeouts, rapport de baseline par module sans modifier le dénominateur principal ; correctifs sécurité séparés |
+| D3c | Job/rapport de couverture dédié puis réintégration progressive | todo | Appliquer les planchers explicites dans un job dédié d'abord ; réintégrer les modules un par un dans le dénominateur principal en conservant cœur `>= 85 %` et sûreté `>= 90 %` ; `pentx_common.py` réintégré séparément après ses tests directs |
+| D3d | Lab loopback, smoke, soak 4 h et runbook cible réelle | todo | Validation réelle automatisée limitée au lab loopback ; smoke court opt-in ; soak 4 h manuel/nightly avec résistance simulée ; cible réelle uniquement manuelle avec autorisation écrite explicite, mandat signé, scope actif et chemin Tier 3 normal ; aucun réseau externe en CI |
+
 ## Propositions post-D4 (à valider — sans engagement)
 
 Ces éléments sont des **propositions à valider** et non des tâches planifiées :
 aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
 ne modifient pas le périmètre de S5. D2a (ADR-0015), D2b-1 (PR #70) et D2b-2
-(PR #71) sont fusionnés ; D2 est terminé et D2c est différé.
+(PR #71) sont fusionnés ; D2 est terminé et D2c est différé. D3 est validé et
+suivi séparément ci-dessus (D3a en revue, D3b–D3d `todo`).
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|
-| D3 | Harnais d'intégration wrappers legacy + validation réelle/soak | R-12 ; élargissement encadré du périmètre de tests et soak. |
 | D5 | Cadre architectural et ADR des adaptations post-D4 | Inclut les adaptations inspirées d'artex-phantom ci-dessous, sans import de code AGPL. |
 | E1 | Planificateur événementiel persistant | À étudier après D1 et D2b-2. |
 | E2 | Scope évolutif versionné + proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central avec filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |

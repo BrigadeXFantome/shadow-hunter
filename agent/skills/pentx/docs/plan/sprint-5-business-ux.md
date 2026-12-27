@@ -16,8 +16,11 @@ documentaire) via PR #65 (`c8c7869`), D1a (runner de compensation borné,
 ADR-0014) via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), clôture D1 via
 PR #68 (`006f83b`), D2a (ADR-0015, docs-only) via PR #69 (`7746dad`), D2b-1
 via PR #70 (`3e5eba3`) et D2b-2 (rotation ops, preuves, CLI `pentx storage`) via
-PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3–D5/E1–E4 sont
-des propositions à valider. Dépend de S3, S4a et S4b.
+PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé). D3 est validé et
+scindé en D3a–D3d : D3a est le contrat/audit docs-only
+[`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) (en
+revue), D3b–D3d ne sont pas commencés ; D4–D5/E1–E4 restent des propositions.
+Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
 commanditaire.
@@ -200,8 +203,9 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b
   via PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a (ADR-0015,
   docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via
-  PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; propositions
-  D3–D5 et E1–E4 non implémentées.
+  PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
+  scindé en D3a–D3d (D3a docs-only en revue, D3b–D3d non commencés) ;
+  propositions D4–D5 et E1–E4 non implémentées.
 
 ## Démo
 

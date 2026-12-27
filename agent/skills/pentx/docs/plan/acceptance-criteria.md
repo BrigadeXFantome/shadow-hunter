@@ -29,7 +29,10 @@
   (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI `pentx storage`) est fusionné
   dans `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`) ; D2 est
   terminé et D2c est différé.
-- Les propositions D3–D5 et E1–E4 restent à valider, sans engagement
+- D3 est validé et scindé en D3a–D3d : D3a est l'audit/contrat docs-only
+  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md), en
+  revue sur `feat/d3-legacy-wrapper-integration` ; D3b–D3d ne sont pas
+  commencés. Les propositions D4–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
 ## Definition of Done d'une tâche
@@ -208,11 +211,12 @@ Critères complets dans
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
   PR #54–#71, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70 fusionnée) et D2b-2 (PR #71 fusionnée).
+  D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée) et D3a (contrat docs-only
+  en revue, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1, D2a, D2b-1, D2b-2 et propositions post-S5
+### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -276,7 +280,22 @@ Critères complets dans
   en erreur d'environnement lors de la validation locale, mais la CI
   quality/mypy a validé les correctifs `1b400a3`. D2 est terminé ; D2c
   (généralisation aux autres chaînes d'audit) est différé.
-- D3–D5 et E1–E4 : propositions à valider uniquement, sans engagement
+- D3a (audit/contrat docs-only du harnais wrappers legacy) : livrable sur
+  `feat/d3-legacy-wrapper-integration` (en revue, non fusionné), sans changement
+  runtime/test/CI/couverture. Critères de sortie satisfaits par ce contrat :
+  inventaire des 7 modules exclus (4 853 lignes) avec `pentx_common.py` traité
+  séparément ; tests existants et limites de sûreté/contexte documentés ;
+  décisions D3 actées (job/rapport de couverture dédié avec planchers explicites
+  `>= 70 %` agrégé et `>= 60 %` par wrapper legacy, `>= 75 %` séparé pour
+  `pentx_common.py`, réintégration progressive sans abaisser cœur `>= 85 %` ni
+  sûreté `>= 90 %` ; lab loopback automatisé et cible réelle manuelle avec
+  autorisation explicite ; seams de test acceptés et correctifs sécurité isolés ;
+  smoke court opt-in et soak 4 h manuel/nightly) ; modes, scénarios D3b–D3d et
+  critères d'acceptation définis dans
+  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
+- D3b–D3d restent à implémenter après revue de D3a ; aucun runtime, test, job CI
+  ou seuil de couverture n'est modifié par D3a.
+- D4–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
   évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox

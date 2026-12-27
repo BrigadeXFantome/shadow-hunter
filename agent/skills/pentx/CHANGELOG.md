@@ -260,6 +260,17 @@ All notable changes to the Pentx skill are documented here. The format follows
   (quality/mypy, CodeQL, analyze, Python 3.11–3.14); `benchmark_planner.py`
   passes, while `benchmark_graph.py` awaits a clean-device run (thermal-throttling
   load+plan p95 failure reproduces on baseline `3e5eba3`).
+- D3a legacy wrapper harness audit and contract
+  (`docs/dev/legacy-wrapper-harness.md`; documentation-only, no runtime, test,
+  CI, or coverage-setting changes): audits the seven modules omitted from the
+  core coverage denominator (4,853 lines), with `pentx_common.py` measured
+  separately; records the accepted D3 split (D3a contract, D3b hermetic harness,
+  D3c dedicated coverage report/floors then progressive reintegration without
+  lowering core `>= 85%` or safety `>= 90%`, D3d loopback lab/smoke/4-hour soak
+  and manually authorized live runbook), explicit dedicated floors (`>= 70%`
+  aggregate and `>= 60%` per legacy wrapper module, `>= 75%` separately for
+  `pentx_common.py`), deterministic test seams, isolated security fixes, and
+  acceptance criteria. D3b–D3d are not started.
 
 ### Changed
 
@@ -275,9 +286,11 @@ All notable changes to the Pentx skill are documented here. The format follows
   (`7746dad`), D2b-1 merged via PR #70 (`3e5eba3`), and D2b-2 merged via PR #71
   (`4136d0a`, squash of `0e72d13` + `1b400a3`), completing D2 (D2c deferred).
   The S5 tag
-  does not include `pentx command`. D3–D5 and E1–E4 are recorded only as
-  proposals to validate (no implementation commitment),
-  including the D5 artex-phantom-inspired scope-proposal, mandatory traffic
+  does not include `pentx command`. D3 is validated and split into D3a–D3d:
+  D3a is the docs-only audit/contract above (under review), and D3b–D3d are not
+  started. D4–D5 and E1–E4 are recorded only as proposals to validate (no
+  implementation commitment), including the D5 artex-phantom-inspired
+  scope-proposal, mandatory traffic
   proxy, sandboxed shell/Kali, two-stage dynamic tooling, and persistent
   event-driven planner/bounded orchestration concepts; no AGPL code is
   imported.
@@ -442,9 +455,11 @@ All notable changes to the Pentx skill are documented here. The format follows
   #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage,
   CI 7/7 green), completing D2 (D2c deferred); planner benchmark OK, graph
   benchmark pending clean-device confirmation under thermal throttling.
-- D3–D5 and E1–E4 (including D5 adaptations inspired by `artex-phantom`) are
-  proposals to validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a
-  PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70, merged), and D2b-2 (PR #71, merged) are tracked separately. No
-  implementation, schedule, or priority is committed for proposals. No AGPL
-  code is imported.
+- D3 is validated and split into D3a–D3d: D3a is the docs-only audit/contract
+  in `docs/dev/legacy-wrapper-harness.md` (under review; no runtime, test, CI,
+  or coverage-setting changes), while D3b–D3d are not started. D4–D5 and E1–E4
+  (including D5 adaptations inspired by `artex-phantom`) are proposals to
+  validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a PR #66, D1b
+  PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69), D2b-1 (PR #70,
+  merged), and D2b-2 (PR #71, merged) are tracked separately. No implementation,
+  schedule, or priority is committed for proposals. No AGPL code is imported.

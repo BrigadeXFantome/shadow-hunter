@@ -125,8 +125,10 @@ status|compact|prune` CLI) is merged into `main` via PR #71 (`4136d0a`, squash
 of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage, CI 7/7 green). D2 is
 complete; D2c (generic rotation of other audit chains) is deferred. Planner
 benchmark passes; graph benchmark remains pending clean-device confirmation
-under thermal throttling. D3–D5 and E1–E4 remain proposals only.
-See
+under thermal throttling. D3 is validated and split into D3a–D3d: D3a is the
+docs-only audit/contract in [`dev/legacy-wrapper-harness.md`](dev/legacy-wrapper-harness.md)
+(under review), and D3b–D3d are not started. D4–D5 and E1–E4 remain proposals
+only. See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

@@ -1,0 +1,218 @@
+# Legacy Wrapper Harness Audit and Contract (D3a)
+
+Status: docs-only D3a contract. This document defines the audit, scope, and
+acceptance contract for D3. It does not change runtime behavior, tests, or the
+coverage configuration.
+
+Date: 2026-12-27.
+
+## Purpose and scope
+
+D3 addresses risk R-12 in [`plan/risks.md`](../plan/risks.md): synthetic
+benchmarks and targeted wrapper tests are not sufficient evidence for the legacy
+phase and tool wrappers, nor for real/soak execution. D3 is split into four
+reviewable lots so that contract, hermetic harness, coverage integration, and
+real/soak validation cannot be conflated:
+
+| Lot | Deliverable | State |
+|---|---|---|
+| D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | This document (docs-only, in review) |
+| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Not started |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Not started |
+| D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Not started |
+
+D3a is complete when this contract is reviewed and linked from the testing,
+release, plan, and changelog documents. No runtime code, test code, CI workflow,
+or `pyproject.toml` coverage setting is changed in D3a.
+
+## Accepted D3 direction
+
+The operator-approved direction for D3 is:
+
+1. All seven excluded modules are in scope, with separate treatment for
+   `pentx_common.py` because it is shared infrastructure rather than only a
+   legacy wrapper.
+2. D3c adds a dedicated coverage job/report first with explicit floors, then
+   progressively reintegrates modules into the main denominator. The core floor
+   of `>= 85%` and the safety-module floor of `>= 90%` must never be lowered.
+3. Automated real validation is limited to an explicit loopback lab. Live
+   targets are manual only and require explicit operator authorization.
+4. Narrow, deterministic test seams are accepted. Default production behavior
+   and fail-closed controls must not change. Any security fix discovered by D3
+   is isolated in its own commit/PR, separately from harness or coverage work.
+5. Smoke validation is short and opt-in. The full 4-hour soak is manual or
+   nightly, explicit opt-in, and never part of the default pull-request gate.
+
+## Audit baseline
+
+### Coverage perimeter today
+
+[`scripts/pyproject.toml`](../../scripts/pyproject.toml) excludes the following
+patterns from the core coverage denominator:
+
+- `lib/phase_*.py` (four modules)
+- `lib/owscan_wrapper.py`
+- `lib/tool_manager.py`
+- `lib/pentx_common.py`
+
+The excluded perimeter contains **4,853 lines** across seven files:
+
+| Module | Lines | Entry points and responsibility | Safety/context behavior and side effects | Existing tests | Priority gaps |
+|---|---:|---|---|---|---|
+| `phase_recon.py` | 655 | `run`, DNS/WHOIS helpers, `enhanced_httpx_probes`, `cloud_metadata`, `historical_mining`, `api_discovery`, `extract_endpoints_from_js`, `parameter_mining`, `topology_mapping` | Authorizes `SCAN` and filters discovered assets with `RunContext.allows_host`; invokes subfinder, amass, nuclei, and httpx; uses DNS, raw TCP, and HTTP fallbacks; writes Phase 1 artifacts and findings | Command-construction checks in `test_security_hygiene.py`; mocked `api_discovery`/`cloud_metadata` actions in `test_technique_actions.py` | Complete phase run with fake binaries and loopback HTTP; DNS/TCP/HTTP fallback failures; out-of-scope quarantine; missing/partial tool output; evidence statuses and redaction |
+| `phase_scan.py` | 751 | `run`, `nmap_scan`, `ffuf_scan`, `nikto_scan`, parsers, service/chains, credential exposure, backup/config discovery, internal enumeration, attack-surface graph | Authorizes `SCAN`; invokes nmap, ffuf, and nikto subprocesses; uses `port_scan`, `dir_brute`, and `http_request` fallbacks; writes Phase 2 artifacts | nmap/ffuf argument checks and secret redaction in `test_security_hygiene.py`; mocked nmap action in `test_technique_actions.py` | Full phase run with fake binaries; parser fixtures; fallback HTTP/TCP behavior; scope/mandate/safe-mode denial; raw-response/secret handling; findings correlation and chain generation |
+| `phase_vuln.py` | 785 | `run` and per-check functions for SQLi, LFI, XSS, SSRF, headers, TLS, weak auth, auth bypass, privilege escalation, race, JWT, business logic, GraphQL/RPC, tokens, CSRF, chain validation, REA endpoints, and correlation | Authorizes `VALIDATE`; invokes sqlmap and raw/HTTP/TLS checks; writes Phase 3 findings and PoCs; safe mode is blocked by the run context | SQLi argument and weak-auth request checks in `test_security_hygiene.py`; safe-mode exit in `test_run_context.py` | Full run against loopback HTTP/TLS fixtures; check skip behavior; error/timeout paths; evidence-backed confirmation and downgrade behavior; secret-free PoCs; correlation tests |
+| `phase_exploit.py` | 497 | `run`, `_gate_profile`, PoC recapture, SQLi exploit, auth check, banner verification, and post-exploitation/lateral/exfiltration/persistence/token/credential checks | Uses gate profiles for `PROBE`, `DATA_ACCESS`, `CRED_BRUTE`, and `EXPLOIT_OTHER`; honors safe mode plus human coverage; imports Phase 3 context; writes Phase 4 artifacts; defaults to non-destructive finding-based checks | Gate/profile/blocking tests in `test_phase_exploit_profile.py`; safe-mode exit in `test_run_context.py` | Full phase run with a real gate/run context; denied budget/tier/scope paths; human-authorization requirement; context snapshot import; fake sqlmap and loopback fallback; no Tier 3/destructive execution in tests |
+| `owscan_wrapper.py` | 207 | `owscan_available`, `run_owscan`, `_parse_owscan_output`, remediation, CVSS mapping | Runs a local PHP script or executable via subprocess without shell; writes a log under the output directory; has no intrinsic `RunContext`, gate, or scope check, so callers must enforce them | Mocked command-construction check in `test_security_hygiene.py` | Availability/error/timeout paths; command failure and missing binary; parser fixtures; output path handling; integration boundary proving gate/scope checks cannot be bypassed |
+| `tool_manager.py` | 215 | `have`, `run_cmd`, `onex_available`, `onex_install`, `install_missing`, `list_available_tools`, `check_pentx_tools`, `auto_install_missing`, `main` | Installation wrapper around local `onex`; invokes `sh` and `run_cmd` without a shell; mutates host tool availability when invoked for real; no mission gate/scope by design | No-shell/argument checks and mocked install/unknown-command tests in `test_security_hygiene.py` | Fake `onex`/`PATH` tests; timeout/return-code and binary-not-found behavior; `tools.dat` parsing; aggregate success/failure counts; no real installation in tests |
+| `pentx_common.py` | 1,743 | Shared `FindingsStore`, evidence artifact/inventory/prune helpers, redaction, HTTP profile/observation/pacing, `http_request`/`_http_raw`, `port_scan`, `dir_brute`, tool lookup, `run_cmd`, and CLI | Shared by core and wrappers; stores content-addressed evidence, redacts findings, writes JSONL/files, performs HTTP/socket operations, and has no intrinsic per-request scope gate | Direct and indirect use across `test_common_store.py`, `test_evidence_integrity.py`, `test_graph_ingest.py`, `test_action_executor_adaptation.py`, and `test_storage_cli.py`, but the module is outside coverage measurement | Separate direct measurement; HTTP/TCP helper contracts and timeouts; loopback `http_request`/`port_scan`/`dir_brute`; redaction and observation hooks; evidence inventory/prune failure paths; classification of shared-core versus legacy-adapter helpers |
+
+Tests that touch the excluded modules are targeted and mostly mock one function
+or command boundary. There is currently no end-to-end scenario that runs a full
+phase with controlled fake binaries and a local HTTP fixture while preserving a
+real `RunContext`, gate, and scope decision path.
+
+### Current safety observations to test, not assume
+
+- `ensure_context()` creates a standalone context when none is supplied and
+  prints that the gate is not enforced; CLI mission wiring is responsible for
+  passing the real gated context. The harness must always construct and pass a
+  real context for safety scenarios and keep the standalone behavior separately
+  documented rather than treating it as authorization.
+- `phase_recon` filters discovered assets through `context.allows_host`; other
+  phase checks and low-level helpers (`http_request`, `port_scan`, `dir_brute`)
+  do not carry an intrinsic scope check. Tests must prove that the caller's
+  phase/context boundary blocks denied targets and must not add a silent
+  network path around it.
+- `phase_exploit` uses gate profiles and safe-mode/human-authorization checks.
+  Harness scenarios must exercise allow and deny paths with the real decision
+  objects, including denial when gate/context is absent from an exploit path.
+- `FindingsStore` confirmation, downgrade, evidence storage, and redaction are
+  security-sensitive shared behavior. Full-phase tests must assert the resulting
+  statuses and artifacts rather than only command construction.
+
+### Coverage baseline rule
+
+D3a does not claim baseline percentages. D3b must produce a dedicated baseline
+report for all seven modules before D3c sets any integration decision. The
+baseline is informational and must not alter the existing core or safety
+thresholds.
+
+## Harness contract (D3b)
+
+### Modes
+
+| Mode | Trigger | Network/tools | Required controls |
+|---|---|---|---|
+| Hermetic CI (default) | Normal unit/integration suite | No host security tools, no external DNS/network; only temporary fake executables and loopback (`127.0.0.1`/`::1`) HTTP fixtures | Isolated temp `PATH`, temp mission/output directories, deterministic clock/IDs, synthetic fixtures, real scope/gate contexts, failure on any unexpected external connection or tool lookup |
+| Loopback lab (automated, opt-in) | Explicit manual command or dedicated opt-in job | Local installed tools or fixture services only against a loopback lab target; no external target | Explicit opt-in flag/environment, bounded timeout, temporary output directory, no destructive Tier 3 actions, redacted artifacts, cleanup report |
+| Authorized live target (manual only) | Operator-run command using an explicit signed mandate and active authorized scope | Real target only when the operator supplies written authorization and target scope; never in CI or automatic nightly runs | Mandatory signed mandate and gate, least-invasive actions first, explicit human authorization for active/exploit steps, Tier 3 only through the normal signed-window/two-signal path, abort criteria, secret-free evidence and logs |
+| Soak | Short smoke by opt-in command; full 4-hour run manual/nightly and opt-in | Loopback lab and simulated resistance only; no external target | Duration and resource bounds, simulated 403/429/503/rate-limit/reset responses, no unbounded retry, leak/cleanup checks, persisted machine-readable report; never a required PR check |
+
+The automated harness must fail closed: if an unexpected tool binary, DNS
+resolution, or non-loopback connection is attempted, the test fails rather than
+silently succeeding. Fake tools are temporary executables outside the
+repository and must not invoke real security tools or modify host state.
+
+### Required scenarios
+
+D3b must add deterministic tests covering at least:
+
+- Full or bounded `run()` paths for `phase_recon`, `phase_scan`, `phase_vuln`,
+  and `phase_exploit` with fake binaries/loopback fixtures and generated
+  artifacts.
+- Real `RunContext`/gate/scope behavior: allowed phase, scope denial, missing
+  gate or safe-mode block, safe-mode authorized exception only where supported,
+  and budget/tier denial for exploit paths.
+- Wrapper boundaries for `owscan_wrapper` and `tool_manager`: unavailable
+  binary/PHP, timeout, non-zero exit, parser fixtures, and no real installation.
+- Direct `pentx_common` contracts: findings/evidence integrity and redaction,
+  HTTP helper and loopback fallback behavior, timeout/error handling, and
+  port/directory helpers; these are reviewed separately from phase wrappers.
+- Parser fixtures with partial, malformed, missing, and prompt-injection-like
+  tool output; no command or fixture may contain real credentials or target data.
+- Coverage baseline report for each of the seven files without changing the main
+  denominator.
+
+### Test seams allowed
+
+Seams are limited to deterministic dependency injection at existing boundaries:
+command execution and tool lookup/PATH, HTTP transport or loopback base URL,
+clock/IDs, output directories, and fixture data. Seams must be test-scoped or
+explicitly injected parameters with unchanged production defaults. New
+CLI/environment switches that disable scope, mandate, gate, redaction, or other
+safety checks are prohibited. If code must be refactored to expose a seam, the
+refactor must preserve behavior and pass the existing safety tests first.
+
+Any security defect found while building D3b is fixed in a separate
+commit/PR with a regression test that fails before the fix. Harness, test-seam,
+coverage, and security-fix changes are not mixed in one commit/PR.
+
+## Coverage contract (D3c)
+
+1. First add a dedicated coverage job/report for the excluded perimeter, with
+   the main core coverage denominator unchanged.
+2. Enforce explicit dedicated floors:
+   - the six legacy wrapper modules (`phase_recon.py`, `phase_scan.py`,
+     `phase_vuln.py`, `phase_exploit.py`, `owscan_wrapper.py`,
+     `tool_manager.py`) must reach **at least 70% aggregate** coverage, with each
+     module reported individually and at least **60% per module**;
+   - `pentx_common.py` is measured and gated in a **separate report with at
+     least 75% coverage**, because it is shared core infrastructure.
+3. After both floors hold in CI, progressively remove modules from the main
+   coverage exclusions, starting with the isolated wrappers and `pentx_common.py`
+   only after its direct contract tests pass; phase modules rejoin only after
+   their full-path harness tests and dedicated floor hold. Each removal is a
+   separate reviewable change.
+4. After every removal, the full suite must keep core coverage `>= 85%` and
+   safety modules `>= 90%`. Thresholds must not be lowered, and a module is
+   re-excluded only through explicit review if a newly measured path cannot be
+   tested safely.
+5. Coverage is a floor, not a replacement for invariant tests: command
+   construction alone cannot satisfy a full-phase acceptance criterion.
+
+Exact job names and coverage command flags are implementation details of D3c,
+not D3a.
+
+## Test, soak, and live-validation acceptance (D3d)
+
+- A short smoke mode is opt-in and finishes within a bounded command timeout;
+  it writes a machine-readable pass/fail summary and removes temporary
+  workspaces unless artifact retention is explicitly requested.
+- The full soak runs for **4 hours** with accelerated/cyclic simulated
+  resistance, checks bounded memory/log growth and cleanup, records periodic
+  checkpoints, and is run manually or on an explicit nightly schedule. It must
+  not run on normal pull requests.
+- Loopback lab validation uses the same harness contracts and real gate/scope
+  contexts; it must not require or contact external targets.
+- The authorized-target runbook requires an explicit signed mandate, active
+  scope, written authorization, operator-chosen bounds, default safe mode,
+  human approval for exploit actions, and Tier 3 only through the normal
+  signed-window/two-signal workflow. Results and reports are redacted.
+
+## Acceptance checklist
+
+- [ ] D3a: this audit/contract exists and is linked from testing, release, plan,
+      and changelog documents; no runtime, test, CI, or coverage-setting change.
+- [ ] D3a: the seven modules, line baseline, existing tests, safety boundaries,
+      and gaps are documented.
+- [ ] D3b: hermetic harness exists with fake binaries, loopback fixtures, real
+      gate/scope/run contexts, parser/error/timeout tests, and a baseline
+      report; no threshold change.
+- [ ] D3c: dedicated job/report enforces the explicit floors; each module is
+      progressively reintegrated only with core `>= 85%` and safety `>= 90%`
+      preserved; no threshold lowering.
+- [ ] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
+      explicit-authorization manual runbook are documented and tested where
+      automated; no external target in CI.
+- [ ] Security fixes discovered during D3 are isolated in their own commit/PR
+      with regression tests.
+- [ ] Documentation consistency and link checks pass.
+
+## Related documents
+
+- [`testing.md`](testing.md) and [`release.md`](release.md)
+- [`plan/status.md`](../plan/status.md), [`plan/backlog.md`](../plan/backlog.md),
+  [`plan/acceptance-criteria.md`](../plan/acceptance-criteria.md), and
+  [`plan/risks.md`](../plan/risks.md)
+- [`CHANGELOG.md`](../../CHANGELOG.md)

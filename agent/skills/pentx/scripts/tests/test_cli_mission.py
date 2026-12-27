@@ -46,7 +46,14 @@ class CliMissionTests(unittest.TestCase):
         with mock.patch.object(
             sys,
             "argv",
-            ["pentx.py", "https://example.com", str(self.out), "--phase", "1"],
+            [
+                "pentx.py",
+                "https://example.com",
+                str(self.out),
+                "--phase",
+                "1",
+                "--skip-nuclei",
+            ],
         ), mock.patch.object(pentx, "build_gate", return_value=object()), \
              mock.patch.object(pentx, "run_mission") as run_mission, \
              mock.patch.object(pentx, "run_pentx") as run_pentx:
@@ -54,6 +61,23 @@ class CliMissionTests(unittest.TestCase):
 
         run_pentx.assert_called_once()
         run_mission.assert_not_called()
+        self.assertTrue(run_pentx.call_args.kwargs["skip_nuclei"])
+
+    def test_mission_cli_forwards_skip_nuclei(self):
+        fake_session = SimpleNamespace(
+            session_id="session-1", workspace=str(self.out)
+        )
+        with mock.patch.object(
+            sys,
+            "argv",
+            ["pentx.py", "https://example.com", str(self.out), "--skip-nuclei"],
+        ), mock.patch.object(
+            pentx, "resolve_session", return_value=fake_session
+        ), mock.patch.object(pentx, "build_gate", return_value=object()), \
+             mock.patch.object(pentx, "run_mission") as run_mission:
+            pentx.main()
+
+        self.assertTrue(run_mission.call_args.kwargs["skip_nuclei"])
 
     def test_run_mission_forwards_scope_and_approval_options(self):
         fake_controller = mock.Mock()

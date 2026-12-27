@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -17,6 +18,7 @@ from pentx_common import FindingsStore, make_evidence_artifact
 from risk_gate import GateBlocked
 from run_context import ensure_context
 
+import pentx
 import phase_exploit
 import phase_recon
 import phase_scan
@@ -141,6 +143,71 @@ class HermeticPhaseRunTests(unittest.TestCase):
             self.assertIsNotNone(store)
             self.assertEqual(harness.subprocess_calls, [])
             self.assertTrue((harness.out / "phase1-recon" / "findings.jsonl").exists())
+
+    def test_phase1_skip_nuclei_blocks_all_calls_but_keeps_other_tools(self):
+        with HermeticHarness() as harness:
+            control_out = harness.out / "control"
+            skip_out = harness.out / "skip"
+            with patch.object(
+                phase_recon,
+                "have",
+                side_effect=lambda tool: tool in {"httpx", "nuclei"},
+            ), patch.object(phase_recon, "http_request", harness.fixture_http_request):
+                with _quiet():
+                    control = phase_recon.run(
+                        harness.base_url,
+                        str(control_out),
+                        context=harness.context(
+                            phase=1,
+                            out_dir=control_out,
+                            gate=harness.make_gate(tag="control"),
+                        ),
+                        skip_cloud_metadata=True,
+                    )
+                control_calls = list(harness.subprocess_calls)
+                harness.subprocess_calls.clear()
+                with _quiet():
+                    skipped = phase_recon.run(
+                        harness.base_url,
+                        str(skip_out),
+                        context=harness.context(
+                            phase=1,
+                            out_dir=skip_out,
+                            gate=harness.make_gate(tag="skip"),
+                        ),
+                        skip_cloud_metadata=True,
+                        skip_nuclei=True,
+                    )
+                skipped_calls = list(harness.subprocess_calls)
+            self.assertIsNotNone(control)
+            self.assertIsNotNone(skipped)
+            control_tools = [Path(call[0]).name for call in control_calls]
+            skipped_tools = [Path(call[0]).name for call in skipped_calls]
+            self.assertEqual(control_tools.count("nuclei"), 3)
+            self.assertNotIn("nuclei", skipped_tools)
+            self.assertIn("httpx", skipped_tools)
+            self.assertFalse((skip_out / "phase1-recon" / "nuclei").exists())
+            self.assertFalse(
+                (skip_out / "phase1-recon" / "nuclei-takeover").exists()
+            )
+            self.assertTrue(
+                (skip_out / "phase1-recon" / "attack-surface-report.md").exists()
+            )
+
+    def test_run_pentx_propagates_skip_nuclei_to_phase1(self):
+        with HermeticHarness() as harness:
+            sentinel = object()
+            with patch.object(phase_recon, "run", return_value=sentinel) as run:
+                with _quiet():
+                    pentx.run_pentx(
+                        harness.base_url,
+                        str(harness.out),
+                        only_phase=1,
+                        skip_nuclei=True,
+                        context=harness.context(phase=1),
+                    )
+            self.assertEqual(run.call_args.args[0], harness.base_url)
+            self.assertTrue(run.call_args.kwargs["skip_nuclei"])
 
     def test_scope_denial_blocks_phases_before_tools_or_artifacts(self):
         with HermeticHarness() as harness:

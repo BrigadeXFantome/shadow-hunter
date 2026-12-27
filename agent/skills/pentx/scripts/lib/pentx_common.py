@@ -24,6 +24,7 @@ from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import findings_schema
+import network_policy
 
 try:
     import requests
@@ -1455,6 +1456,41 @@ DEFAULT_HEADERS = {
     "Connection": "close",
 }
 
+_HTTP_STATUS_LINE = re.compile(r"^HTTP/\d+(?:\.\d+)?\s+(\d{3})(?:\s|$)")
+
+
+def _build_raw_http_request(
+    method: str,
+    url: str,
+    headers: Optional[Dict],
+    data: Optional[str],
+) -> Tuple[str, Any, Dict[str, str]]:
+    parsed = urlparse(url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
+    hdrs = DEFAULT_HEADERS.copy()
+    if headers:
+        hdrs.update(headers)
+    req_lines = [f"{method} {path} HTTP/1.1", f"Host: {parsed.netloc}"]
+    for k, v in hdrs.items():
+        req_lines.append(f"{k}: {v}")
+    if data:
+        req_lines.append(f"Content-Length: {len(data)}")
+    raw_req = "\r\n".join(req_lines) + "\r\n\r\n"
+    if data:
+        raw_req += data
+    return raw_req, parsed, hdrs
+
+
+def _parse_http_status(response: str) -> int:
+    first_line = response.splitlines()[0] if response else ""
+    match = _HTTP_STATUS_LINE.match(first_line.strip())
+    if not match:
+        return 0
+    return int(match.group(1))
+
+
 def http_request(method: str, url: str, headers: Optional[Dict] = None,
                  data: Optional[str] = None, timeout: int = 15,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
@@ -1467,24 +1503,20 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
     if not REQUESTS_AVAILABLE:
         return _http_raw(method, url, headers, data, timeout)
 
-    hdrs = DEFAULT_HEADERS.copy()
-    if headers:
-        hdrs.update(headers)
-
-    # Build raw request string for PoC
-    parsed = urlparse(url)
-    path = parsed.path or "/"
-    if parsed.query:
-        path += "?" + parsed.query
-    req_lines = [f"{method} {path} HTTP/1.1", f"Host: {parsed.netloc}"]
-    for k, v in hdrs.items():
-        req_lines.append(f"{k}: {v}")
-    if data:
-        req_lines.append(f"Content-Length: {len(data)}")
-    req_lines.append("")
-    if data:
-        req_lines.append(data)
-    raw_req = "\r\n".join(req_lines)
+    raw_req, _parsed, hdrs = _build_raw_http_request(
+        method, url, headers, data
+    )
+    try:
+        network_policy.check_url(url)
+    except network_policy.NetworkPolicyError as exc:
+        _record_http_observation(
+            method=method,
+            url=url,
+            status=0,
+            latency_ms=0.0,
+            error=str(exc),
+        )
+        return raw_req, f"ERROR: {exc}", 0
 
     effective_timeout = timeout
     if _HTTP_PROFILE:
@@ -1522,27 +1554,15 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
 def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str],
               timeout: int) -> Tuple[str, str, int]:
     """Minimal raw socket HTTP for when requests is unavailable."""
-    parsed = urlparse(url)
+    raw_req, parsed, hdrs = _build_raw_http_request(method, url, headers, data)
+    try:
+        network_policy.check_url(url)
+    except network_policy.NetworkPolicyError as exc:
+        return raw_req, f"ERROR: {exc}", 0
     host = parsed.hostname
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    path = parsed.path or "/"
-    if parsed.query:
-        path += "?" + parsed.query
 
-    hdrs = DEFAULT_HEADERS.copy()
-    if headers:
-        hdrs.update(headers)
-
-    req_lines = [f"{method} {path} HTTP/1.1", f"Host: {parsed.netloc}"]
-    for k, v in hdrs.items():
-        req_lines.append(f"{k}: {v}")
-    if data:
-        req_lines.append(f"Content-Length: {len(data)}")
-    req_lines.append("")
-    if data:
-        req_lines.append(data)
-    raw_req = "\r\n".join(req_lines)
-
+    sock: Optional[socket.socket] = None
     try:
         sock = socket.create_connection((host, port), timeout=timeout)
         if parsed.scheme == "https":
@@ -1557,10 +1577,16 @@ def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str
             if not chunk:
                 break
             resp += chunk
-        sock.close()
-        return raw_req, resp.decode(errors="replace"), 200
+        text = resp.decode(errors="replace")
+        return raw_req, text, _parse_http_status(text)
     except Exception as e:
         return raw_req, f"ERROR: {e}", 0
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -1662,6 +1688,13 @@ def run_cmd(
     timeout: int = 120,
     cwd: Optional[Union[str, Path]] = None,
 ) -> Tuple[str, str, int]:
+    if network_policy.subprocess_blocked():
+        return (
+            "",
+            f"BLOCKED: network policy '{network_policy.current_mode()}' "
+            "forbids subprocess execution",
+            126,
+        )
     if isinstance(cmd, str):
         try:
             args = shlex.split(cmd)

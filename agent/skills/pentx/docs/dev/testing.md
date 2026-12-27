@@ -37,8 +37,12 @@ hard-deny override). Do not delete them blindly.
   [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md): all seven excluded
   modules are in scope, `pentx_common.py` is measured separately, a dedicated
   coverage job with explicit floors precedes progressive reintegration, and
-  the core `>= 85%` and safety `>= 90%` floors must not be lowered. D3b–D3d
-  (harness, coverage, real/soak validation) are not implemented yet.
+  the core `>= 85%` and safety `>= 90%` floors must not be lowered. D3b delivers
+  the hermetic harness and informational baseline in
+  [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) (1303 tests; six legacy
+  wrappers 84.1%, `pentx_common.py` 80.3%, seven-module total 82.7%;
+  `pyproject.toml` unchanged). D3c–D3d (dedicated coverage job/floors and
+  real/soak validation) are not implemented yet.
 - Safety modules (`approvals`, `execution_policy`, `risk_policy`,
   `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
   `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
@@ -112,10 +116,10 @@ rerun (thermal-throttling load+plan p95 failure reproduces on baseline
 rotation archives and the retention ledger remain fsynced). Local `ruff` was
 unavailable and local `mypy` aborted with an internal environment error; CI
 quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
-deferred. D3 is validated and split into D3a–D3d: D3a is the docs-only
-audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md),
-under review; D3b–D3d are not started. D4–D5 and E1–E4 remain proposals to
-validate. Before any implementation, each accepted proposal must add
+deferred. D3 is validated and split into D3a–D3d: D3a (docs-only
+audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
+baseline) is delivered on `feat/d3b-hermetic-harness` pending review, and
+D3c–D3d are not started. D4–D5 and E1–E4 remain proposals to validate. Before any implementation, each accepted proposal must add
 fail-closed tests. Required D2 coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
@@ -152,22 +156,27 @@ fail-closed tests. Required D2 coverage:
   source labels, non-zero invalid-config exit, `--confirm` required for mutation,
   deterministic JSON, no secrets, and no mutation on failure.
 
-## D3 legacy wrapper harness (D3a contract, docs-only)
+## D3 legacy wrapper harness (D3a merged, D3b delivered, D3c–D3d pending)
 
 The full audit, accepted direction, and coverage floors are in
-[`legacy-wrapper-harness.md`](legacy-wrapper-harness.md). D3a changes
-documentation only. The required D3 sequence is:
+[`legacy-wrapper-harness.md`](legacy-wrapper-harness.md). D3a is merged via
+PR #73 (`ad35433`). D3b harness files are
+`tests/_hermetic_harness.py`, `tests/test_hermetic_phases.py`,
+`tests/test_hermetic_wrappers.py`, and `tests/test_hermetic_common.py`; the
+informational baseline is in
+[`d3b-coverage-baseline.md`](d3b-coverage-baseline.md). The required D3
+sequence is:
 
-- **D3a (this contract):** inventory the seven modules currently omitted by
+- **D3a (done, PR #73):** inventory the seven modules currently omitted by
   `pyproject.toml` (`phase_recon.py`, `phase_scan.py`, `phase_vuln.py`,
   `phase_exploit.py`, `owscan_wrapper.py`, `tool_manager.py`,
   `pentx_common.py`), document existing tests and safety gaps, and fix the
   harness, seam, coverage, and validation boundaries.
-- **D3b (not started):** build a hermetic default harness with temporary fake
+- **D3b (delivered, in review):** hermetic default harness with temporary fake
   binaries, loopback-only HTTP fixtures, real `RunContext`/gate/scope decisions,
   parser/error/timeout coverage, and a separate `pentx_common.py` measurement;
-  record the per-module coverage baseline without changing the main denominator.
-  Automated live validation is loopback lab only.
+  records the per-module coverage baseline without changing the main
+  denominator. Automated live validation is loopback lab only.
 - **D3c (not started):** add a dedicated coverage job/report first, enforce
   explicit floors (`>= 70%` aggregate and `>= 60%` per module for the six legacy
   wrappers; `>= 75%` separately for `pentx_common.py`), then progressively

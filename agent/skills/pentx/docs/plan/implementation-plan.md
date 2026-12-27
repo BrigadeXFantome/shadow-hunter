@@ -85,11 +85,12 @@ Principes de dépendance :
 | D2a | Cadrage rétention/compaction et contrat de configuration | — | Fusionné dans `main` via PR #69 (`7746dad`) — ADR-0015 et résumé FR, aucun code runtime | Oui (cadrage ; D2b-1 PR #70 et D2b-2 PR #71 fusionnés) |
 | D2b-1 | Configuration centralisée, snapshot SQLite v2/migration, compaction graphe | — | Fusionné dans `main` via PR #70 (`3e5eba3`, squash de `d14a901` + `954eb4c`) — 1263 tests OK à la fusion, couverture 87,8 %, CI 7/7 verte | Oui |
 | D2b-2 | Rotation ops, preuves et CLI `pentx storage` | — | Fusionné dans `main` via PR #71 (`4136d0a`, squash de `0e72d13` + `1b400a3`) — 1280 tests OK, couverture globale 87,6 % (sûreté 93,4 %), CI 7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur `3e5eba3`) ; D2 terminé, D2c différé | Oui |
-| D3a | Audit/contrat docs-only du harnais wrappers legacy | — | En revue sur `feat/d3-legacy-wrapper-integration` — 7 modules exclus (4 853 lignes), décisions D3, modes de validation, planchers dédiés et critères d'acceptation ; D3b–D3d validés mais non commencés ; aucun changement runtime/test/CI/couverture | Non (docs-only) |
+| D3a | Audit/contrat docs-only du harnais wrappers legacy | — | Fusionné dans `main` via PR #73 (`ad35433`) — 7 modules exclus (4 853 lignes), décisions D3, modes de validation, planchers dédiés et critères d'acceptation ; aucun changement runtime/test/CI/couverture | Non (docs-only) |
+| D3b | Harnais hermétique wrappers + baseline de couverture | — | Livré sur `feat/d3b-hermetic-harness` (en attente de revue/merge) — 23 tests hermétiques, baseline 1303 tests OK (six wrappers legacy 84,1 %, `pentx_common.py` 80,3 %, total 82,7 %), `pyproject.toml` inchangé ; correctifs préexistants séparés | Non (en revue) |
 
 Total estimé : **45–59 j-h**, soit 9–12 semaines pour un développeur unique, ou
 6–8 semaines en parallèle avec un reviewer sécurité. Les lots C1–C4, D4, D6,
-D1, D2a/D2b, D3a (docs-only) et les propositions post-D4 ne sont pas inclus
+D1, D2a/D2b, D3a/D3b et les propositions post-D4 ne sont pas inclus
 dans cette estimation historique.
 
 ## 5. Dépendances
@@ -109,10 +110,12 @@ dans cette estimation historique.
 - D2a (ADR-0015) précède D2b-1 (config, snapshot v2/migration, compaction
   graphe) puis D2b-2 (rotation ops, preuves, CLI `pentx storage`) ; D2b-2
   s'appuie sur le module de configuration unique de D2b-1.
-- D3 est validé et scindé en D3a (audit/contrat docs-only, en revue), D3b
-  (harnais hermétique), D3c (couverture dédiée puis réintégration progressive)
-  et D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) ; voir
-  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md). Les
+- D3 est validé et scindé en D3a (audit/contrat docs-only, fusionné PR #73),
+  D3b (harnais hermétique et baseline, en revue), D3c (couverture dédiée puis
+  réintégration progressive) et D3d (lab loopback, smoke, soak 4 h, runbook
+  cible réelle) ; voir
+  [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) et
+  [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md). Les
   seuils cœur `>= 85 %` et sûreté `>= 90 %` ne doivent jamais être abaissés.
 - E1 et E4 sont à étudier après D1 (isolation processus/compensations) et D2b
   (rétention/compaction SQLite) ; E2 et E3 nécessitent le cadre D5. Ces
@@ -212,13 +215,14 @@ PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a via PR #69
 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ;
 D1 (isolation processus/compensations, ADR-0014) et D2 (rétention/compaction,
 ADR-0015) sont terminés et fusionnés (D2c différé). D3 est validé et scindé en
-D3a–D3d : D3a (audit/contrat docs-only) est en revue, D3b–D3d ne sont pas
-commencés.
+D3a–D3d : D3a (audit/contrat docs-only) est fusionné via PR #73 (`ad35433`),
+D3b (harnais hermétique et baseline) est livré sur `feat/d3b-hermetic-harness`
+en attente de revue/merge, et D3c–D3d ne sont pas commencés.
 
 1. D1 est clôturé (D1a PR #66 `517f34b`, D1b PR #67 `9f55d68`, clôture PR #68
    `006f83b`) et D2 est terminé : D2a PR #69 (`7746dad`), D2b-1 PR #70
    (`3e5eba3`), D2b-2 PR #71 (`4136d0a`) ; D2c est différé.
-2. Revoir D3a puis engager D3b–D3d selon
+2. Revoir et fusionner D3b puis engager D3c–D3d selon
    [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) ;
    aucun changement de seuil de couverture.
 3. Faire valider les propositions D4–D5 et E1–E4 ci-dessous avant tout
@@ -234,8 +238,9 @@ PR #67 `9f55d68`, clôture PR #68 `006f83b`), D2a (cadrage rétention/
 compaction, ADR-0015) est fusionné via PR #69 (`7746dad`), D2b-1 via PR #70
 (`3e5eba3`) et D2b-2 via PR #71 (`4136d0a`) ; D2 est terminé (D2c différé) et
 ces lots sont suivis hors propositions. D3 est validé et scindé en D3a–D3d
-(D3a docs-only en revue, D3b–D3d non commencés ; voir
-[`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)) et
+(D3a fusionné PR #73, D3b livré en attente de revue, D3c–D3d non commencés ;
+voir [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) et
+[`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) et
 suivi hors propositions.
 Les éléments ci-dessous sont des **propositions à valider**, sans engagement
 d'implémentation, de calendrier ou de priorité. Ils ne modifient ni le périmètre

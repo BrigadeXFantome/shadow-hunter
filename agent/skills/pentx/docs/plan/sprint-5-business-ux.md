@@ -18,8 +18,9 @@ PR #68 (`006f83b`), D2a (ADR-0015, docs-only) via PR #69 (`7746dad`), D2b-1
 via PR #70 (`3e5eba3`) et D2b-2 (rotation ops, preuves, CLI `pentx storage`) via
 PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé). D3 est validé et
 scindé en D3a–D3d : D3a est le contrat/audit docs-only
-[`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) (en
-revue), D3b–D3d ne sont pas commencés ; D4–D5/E1–E4 restent des propositions.
+[`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)
+(fusionné PR #73), D3b (harnais hermétique et baseline) est livré en attente de
+revue, D3c–D3d ne sont pas commencés ; D4–D5/E1–E4 restent des propositions.
 Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
@@ -204,8 +205,8 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   via PR #67 (`9f55d68`), clôture D1 via PR #68 (`006f83b`), D2a (ADR-0015,
   docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via
   PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
-  scindé en D3a–D3d (D3a docs-only en revue, D3b–D3d non commencés) ;
-  propositions D4–D5 et E1–E4 non implémentées.
+  scindé en D3a–D3d (D3a fusionné PR #73, D3b livré en attente de revue,
+  D3c–D3d non commencés) ; propositions D4–D5 et E1–E4 non implémentées.
 
 ## Démo
 

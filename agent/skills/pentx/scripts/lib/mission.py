@@ -507,6 +507,12 @@ class MissionController:
             self.gate._mode_ledger_path_override = (
                 self.mission_dir / autonomy_mode.MODE_LEDGER_FILENAME
             )
+            audit = getattr(self.gate, "audit", None)
+            if audit is not None and hasattr(audit, "configure_retention"):
+                audit.configure_retention(
+                    self.retention_config,
+                    self.mission_dir / "retention.jsonl",
+                )
         self.state_path = self.mission_dir / "state.json"
         self.execution_path = self.mission_dir / "execution.json"
         self.profile_path = self.mission_dir / "target-profile.json"
@@ -1575,6 +1581,9 @@ class MissionController:
         if self.gate is not None:
             self.gate.scope_context = scope_ctx
             self.gate.mission_id = state.mission_id
+            audit = getattr(self.gate, "audit", None)
+            if audit is not None and hasattr(audit, "mission_id"):
+                audit.mission_id = state.mission_id
             self.gate.mandate_id = state.mandate_id
             self.gate.session_id = self.session.session_id
             if state.branch_id:
@@ -1752,6 +1761,8 @@ class MissionController:
                 session_id=state.session_id,
                 skill_packs=state.skill_packs,
                 actions=[spec.action_id for spec in self.registry.all()],
+                retention_config=self.retention_config,
+                retention_path=self.mission_dir / "retention.jsonl",
             )
         except Exception as exc:
             print(f"  [TRACE] disabled: {type(exc).__name__}: {exc}")

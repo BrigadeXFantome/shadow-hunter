@@ -25,9 +25,10 @@
   PR #68 (`006f83b`).
 - D2a (rétention, compaction et contrat de configuration, ADR-0015, docs-only)
   est fusionné dans `main` via PR #69 (`7746dad`) ; D2b-1 (config runtime,
-  ledger, snapshot v2/migration, compaction graphe) est `review` via PR #70
-  (`d14a901` + `954eb4c`, CI 7/7 verte) ; D2b-2 (rotation ops, preuves, CLI
-  `pentx storage`) reste à implémenter.
+  ledger, snapshot v2/migration, compaction graphe) est fusionné via PR #70
+  (`3e5eba3`) ; D2b-2 (rotation ops, preuves, CLI `pentx storage`) est
+  implémenté sur `feat/d2b-2-ops-rotation-evidence-cli` (local, en attente de
+  revue).
 - Les propositions D3–D5 et E1–E4 restent à valider, sans engagement
   d'implémentation.
 
@@ -206,12 +207,12 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#70, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69) et
-  D2b-1 (PR #70, en review).
+  PR #54–#70, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
+  D2b-1 (PR #70 fusionnée) et D2b-2 (branche locale, en attente de revue).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1, D2a, D2b-1 et propositions post-S5
+### C4, D4, D6, D1, D2a, D2b-1, D2b-2 et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -237,23 +238,42 @@ Critères complets dans
   unique `StorageRetentionConfig` défini (8 MiB / 4 archives ops, compaction
   graphe 64 MiB ou explicite sans suppression d'archives, aucune purge
   automatique audit/graphe/preuves, précédence CLI > env > config > défaut,
-  validation fail-closed, seuils actifs et sources prévus dans `pentx storage
-  status` pour D2b-2) ;
+  validation fail-closed, seuils actifs et sources dans `pentx storage
+  status`) ;
   snapshot SQLite v2 et migration explicite décrits ; design, runbook, testing,
   plan et statuts alignés.
-- D2b-1 (configuration, snapshot v2/migration, compaction graphe) : `review`,
-  PR #70 ouverte sur `feat/d2b-1-graph-snapshot-v2` (`d14a901` + `954eb4c`).
+- D2b-1 (configuration, snapshot v2/migration, compaction graphe) : fusionné
+  dans `main` via PR #70 (`3e5eba3`, squash de `d14a901` + `954eb4c`).
   Critères satisfaits : `StorageRetentionConfig` validé avec précédence,
   sources et rejet fail-closed ; ledger hash-chaîné `mission/retention.jsonl` ;
   snapshot SQLite v2 avec lecture v1 sans auto-migration et migration explicite
   avec backup `.v1.bak` ; compaction par seuil ou explicite avec archives
   immuables, checkpoints et reprise fail-closed ; tests de crash/fail-closed ;
-  validation locale 1263 tests OK, couverture 87,8 %, `ruff`/`mypy`/
+  validation à la fusion : 1263 tests OK, couverture 87,8 %, `ruff`/`mypy`/
   `bandit -lll`/`compileall`/`git diff --check` OK, benchmarks pass, CI PR #70
-  7/7 verte. En attente de fusion ; aucune CLI `pentx storage`, rotation ops ni
-  purge de preuves dans ce lot.
-- D2b-2 (rotation ops, preuves, CLI `pentx storage`) : `todo`, à implémenter
-  avec les tests de conformité correspondants.
+  7/7 verte.
+- D2b-2 (rotation ops, preuves, CLI `pentx storage`) : implémenté sur
+  `feat/d2b-2-ops-rotation-evidence-cli` (local, en attente de revue).
+  Critères satisfaits localement : rotation aux frontières d'enregistrement
+  avec archives scellées checksummées et audit `ops_rotation`, suppression
+  plafonnée de la plus ancienne archive ops avec échec si l'audit échoue,
+  lecteurs agrégés trace/gate-audit/rapport/observation, conservation de
+  l'en-tête de trace lors de la suppression de son archive ; inventaire
+  déterministe des preuves, vérification SHA-256, purge explicite
+  `--confirm` avec audit intent/result, protection des preuves référencées sauf
+  `--include-referenced`, downgrade `Confirmed`→`Suspected`, nettoyage des
+  propositions expirées non consommées ; CLI `pentx storage
+  status|compact|prune` en lecture seule pour `status`, sources par champ,
+  erreur non nulle sur configuration invalide, JSON déterministe, aucun secret,
+  aucune mutation en échec ; validation locale : 1280 tests OK, couverture
+  globale 87,6 % (sûreté 93,4 %), `compileall`/`pyflakes`/
+  `test_docs_consistency`/`git diff --check` OK, benchmark planner OK,
+  benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan
+  sous throttling, reproduit sur la base `3e5eba3`) ; append actif sans fsync
+  par enregistrement pour préserver le budget gate ADR-0012, archives/ledger
+  toujours fsyncés. `ruff` indisponible et `mypy`
+  en erreur d'environnement lors de la validation locale ; aucun commit/PR
+  D2b-2 à ce stade.
 - D3–D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope

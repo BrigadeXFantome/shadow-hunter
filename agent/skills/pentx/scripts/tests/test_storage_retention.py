@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -25,6 +26,14 @@ from storage_retention import (
     parse_retention_bytes,
     parse_retention_count,
     resolve_storage_retention_config,
+)
+from storage_retention import (
+    OpsLogIntegrityError,
+    OpsLogWriteError,
+    append_ops_log_line,
+    list_ops_archives,
+    read_ops_log_lines,
+    rotate_ops_log,
 )
 
 
@@ -233,6 +242,286 @@ class RetentionAuditLedgerTest(unittest.TestCase):
             self.assertEqual(list(path.parent.glob(".retention.jsonl.*.tmp")), [])
             ledger.append("ops", {"count": 1})
             self.assertEqual(ledger.verify(), 1)
+
+
+class OpsLogRotationTest(unittest.TestCase):
+    def test_rotation_seals_complete_records_and_aggregates_in_order(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "mission" / "trace.jsonl"
+            retention = root / "mission" / "retention.jsonl"
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=120,
+                ops_log_keep_archives=3,
+                graph_compact_threshold_bytes=1024,
+            )
+            payloads = [
+                {"version": 1, "event": "decision", "iteration": index}
+                for index in range(1, 9)
+            ]
+            for payload in payloads:
+                append_ops_log_line(
+                    log,
+                    json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                    config=config,
+                    retention_path=retention,
+                    mission_id="mission-1",
+                    log_name="trace",
+                )
+            archives = list_ops_archives(log)
+            self.assertTrue(archives)
+            for _sequence, archive in archives:
+                self.assertEqual(stat.S_IMODE(os.stat(archive).st_mode), 0o600)
+                text = archive.read_text(encoding="utf-8")
+                self.assertTrue(text.endswith("\n"))
+                for line in text.splitlines():
+                    self.assertIsInstance(json.loads(line), dict)
+            rows = read_ops_log_lines(log, retention_path=retention)
+            observed = [json.loads(line) for _source, _line, line in rows]
+            self.assertEqual(observed, payloads)
+            ledger = RetentionAuditLedger(retention, mission_id="mission-1")
+            records = ledger.read()
+            rotations = [r for r in records if r["action"] == "ops_rotation"]
+            self.assertTrue(rotations)
+            for record in rotations:
+                details = record["details"]
+                self.assertEqual(details["log"], "trace")
+                self.assertTrue(details["archive_sha256"].startswith("sha256:"))
+                self.assertGreater(details["record_count"], 0)
+
+    def test_partial_tail_is_preserved_and_not_counted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "mission" / "trace.jsonl"
+            retention = root / "mission" / "retention.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_bytes(b'{"complete":1}\n{"partial":')
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=5,
+                ops_log_keep_archives=2,
+                graph_compact_threshold_bytes=1024,
+            )
+            result = rotate_ops_log(
+                log, config=config, retention_path=retention
+            )
+            self.assertTrue(result["rotated"])
+            self.assertEqual(result["record_count"], 1)
+            archives = list_ops_archives(log)
+            self.assertEqual(len(archives), 1)
+            self.assertEqual(
+                archives[0][1].read_text(encoding="utf-8"), '{"complete":1}\n'
+            )
+            self.assertEqual(log.read_bytes(), b'{"partial":')
+            with self.assertRaises(OpsLogWriteError):
+                append_ops_log_line(
+                    log,
+                    '{"new":1}',
+                    config=config,
+                    retention_path=retention,
+                )
+
+    def test_archive_cap_removes_only_oldest_ops_archive_and_audits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "gate-audit.jsonl"
+            retention = root / "mission" / "retention.jsonl"
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=60,
+                ops_log_keep_archives=2,
+                graph_compact_threshold_bytes=1024,
+            )
+            payload = {"status": "PASS", "pad": "x" * 30}
+            for index in range(7):
+                append_ops_log_line(
+                    log,
+                    json.dumps({"index": index, **payload}, sort_keys=True),
+                    config=config,
+                    retention_path=retention,
+                    mission_id="m1",
+                )
+            archives = list_ops_archives(log)
+            self.assertLessEqual(len(archives), 2)
+            records = RetentionAuditLedger(retention, mission_id="m1").read()
+            removed = [
+                row
+                for record in records
+                if record["action"] == "ops_rotation"
+                for row in record["details"].get("removed", [])
+            ]
+            self.assertTrue(removed)
+            for row in removed:
+                self.assertFalse((root / row["archive"]).exists())
+            self.assertGreaterEqual(len(archives), 1)
+            for _sequence, archive in archives:
+                self.assertIn("status", json.loads(archive.read_text().splitlines()[0]))
+
+    def test_failed_audit_write_blocks_archive_creation_and_removal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            log = root / "mission" / "trace.jsonl"
+            retention = root / "mission" / "retention.jsonl"
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=45,
+                ops_log_keep_archives=1,
+                graph_compact_threshold_bytes=1024,
+            )
+            for index in range(3):
+                append_ops_log_line(
+                    log,
+                    json.dumps({"index": index, "pad": "x" * 20}),
+                    config=config,
+                    retention_path=retention,
+                )
+            before_archives = [
+                (sequence, archive.name, archive.read_bytes())
+                for sequence, archive in list_ops_archives(log)
+            ]
+            before_ledger = retention.read_bytes()
+            before_active = log.read_bytes()
+            with mock.patch.object(
+                RetentionAuditLedger,
+                "append",
+                side_effect=RetentionAuditError("audit unavailable"),
+            ):
+                with self.assertRaises(RetentionAuditError):
+                    append_ops_log_line(
+                        log,
+                        json.dumps({"index": 99, "pad": "y" * 30}),
+                        config=config,
+                        retention_path=retention,
+                    )
+            after_archives = [
+                (sequence, archive.name, archive.read_bytes())
+                for sequence, archive in list_ops_archives(log)
+            ]
+            self.assertEqual(after_archives, before_archives)
+            self.assertEqual(retention.read_bytes(), before_ledger)
+            self.assertTrue(log.read_bytes().startswith(before_active))
+            self.assertEqual(
+                len(log.read_text().splitlines()),
+                len(before_active.decode().splitlines()) + 1,
+            )
+
+    def test_readers_aggregate_trace_and_gate_audit_archives(self):
+        from mission_report import _count_audit
+        from mission_trace import MissionTrace, load_trace
+        from observation_service import _scan_gate_audit
+        from risk_gate import GateAudit
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=120,
+                ops_log_keep_archives=5,
+                graph_compact_threshold_bytes=1024,
+            )
+            trace = MissionTrace(
+                root / "mission" / "trace.jsonl",
+                target="example.test",
+                goal="RECON",
+                mission_id="m1",
+                retention_config=config,
+            )
+            for iteration in range(1, 6):
+                trace.decision(
+                    iteration=iteration,
+                    state=SimpleNamespace(),
+                    findings=[],
+                    action=SimpleNamespace(action_id=f"a{iteration}"),
+                )
+            self.assertTrue(list_ops_archives(trace.path))
+            loaded = load_trace(root)
+            self.assertEqual(len(loaded.decisions), 5)
+            reopened = MissionTrace(
+                trace.path,
+                target="example.test",
+                goal="RECON",
+                mission_id="m1",
+                retention_config=config,
+            )
+            self.assertEqual(reopened.header["mission_id"], "m1")
+
+            audit_path = root / "gate-audit.jsonl"
+            audit = GateAudit(
+                audit_path,
+                retention_config=config,
+                mission_id="m1",
+            )
+            for index in range(5):
+                audit.append(
+                    {"status": "PASS", "budget": {"step": index}}
+                )
+            counts = _count_audit(audit_path)
+            self.assertEqual(counts.get("PASS"), 5)
+            issues = []
+            latest = _scan_gate_audit(audit_path, issues)
+            self.assertIsNotNone(latest)
+            self.assertEqual(latest["budget"]["step"], 4)
+            self.assertEqual(issues, [])
+
+    def test_tampered_or_missing_retained_archive_fails_closed_readonly(self):
+        from observation_service import _scan_gate_audit
+        from risk_gate import GateAudit
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=80,
+                ops_log_keep_archives=3,
+                graph_compact_threshold_bytes=1024,
+            )
+            audit_path = root / "gate-audit.jsonl"
+            audit = GateAudit(
+                audit_path,
+                retention_config=config,
+                mission_id="m1",
+            )
+            for index in range(4):
+                audit.append(
+                    {"status": "PASS", "budget": {"step": index}}
+                )
+            archives = list_ops_archives(audit_path)
+            self.assertTrue(archives)
+            archive = archives[0][1]
+            original = archive.read_bytes()
+            archive.write_bytes(original.replace(b"PASS", b"FAIL"))
+            issues = []
+            self.assertIsNone(_scan_gate_audit(audit_path, issues))
+            self.assertTrue(
+                any("integrity" in issue["message"] for issue in issues)
+            )
+            archive.unlink()
+            with self.assertRaises(OpsLogIntegrityError):
+                read_ops_log_lines(audit_path)
+
+    def test_observation_reader_does_not_chmod_retention_ledger(self):
+        from observation_service import _scan_gate_audit
+        from risk_gate import GateAudit
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = StorageRetentionConfig(
+                ops_log_segment_bytes=80,
+                ops_log_keep_archives=3,
+                graph_compact_threshold_bytes=1024,
+            )
+            audit_path = root / "gate-audit.jsonl"
+            audit = GateAudit(
+                audit_path,
+                retention_config=config,
+                mission_id="m1",
+            )
+            for index in range(3):
+                audit.append(
+                    {"status": "PASS", "budget": {"step": index}}
+                )
+            retention = root / "mission" / "retention.jsonl"
+            os.chmod(retention, 0o600 | stat.S_IRGRP)
+            issues = []
+            _scan_gate_audit(audit_path, issues)
+            self.assertEqual(
+                stat.S_IMODE(os.stat(retention).st_mode), 0o640
+            )
 
 
 if __name__ == "__main__":

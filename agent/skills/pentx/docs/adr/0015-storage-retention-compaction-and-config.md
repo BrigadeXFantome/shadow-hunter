@@ -25,11 +25,12 @@ D2 is split into:
   policy, SQLite snapshot schema v2, compaction/migration semantics, and the
   single `StorageRetentionConfig` configuration contract. Merged into `main`
   via PR #69 (`7746dad`).
-- **D2b-1 (implemented, in review via PR #70):** `StorageRetentionConfig`
+- **D2b-1 (implemented, merged via PR #70 `3e5eba3`):** `StorageRetentionConfig`
   module, graph SQLite schema v2 and explicit migration, checkpointed graph
   compaction.
-- **D2b-2 (planned implementation):** bounded operational-log rotation,
-  audited evidence pruning, and the `pentx storage` operator CLI.
+- **D2b-2 (implemented on `feat/d2b-2-ops-rotation-evidence-cli`, pending
+  review):** bounded operational-log rotation, audited evidence pruning, and
+  the `pentx storage` operator CLI.
 
 D2a introduced no runtime code, CLI behavior, configuration file, or test. The
 validated thresholds are: operational logs rotate at **8 MiB** with **4**
@@ -265,7 +266,7 @@ showing defaults.
 
 - Default retention for evidence is keep all. No size, age, or boolean
   configuration may trigger automatic evidence deletion.
-- `pentx storage prune --confirm` (D2b-2) MUST compute a deterministic
+- `pentx storage prune --confirm` MUST compute a deterministic
   inventory of referenced vs orphan artifacts, verify SHA-256 before any
   removal, refuse to delete referenced artifacts unless explicitly requested,
   downgrade affected `Confirmed` findings to `Suspected`, and journal
@@ -295,25 +296,40 @@ showing defaults.
 
 D2a is documentation-only and merged into `main` via PR #69 (`7746dad`).
 
-D2b-1 is implemented on `feat/d2b-1-graph-snapshot-v2` and open for review via
-PR #70 (`d14a901` + `954eb4c`, CI 7/7 green): `StorageRetentionConfig` with
-defaults, strict validation, precedence, source tracking, and a shared
-hash-chained `mission/retention.jsonl` audit ledger; graph SQLite snapshot
-schema v2 with v1 read compatibility, explicit migration and `.v1.bak` backup;
-checkpointed graph compaction with immutable archives and crash-safe resume.
-Local validation covers 1263 tests, 87.8% coverage, `ruff`/`mypy`/`bandit
--lll`/`compileall`, both benchmarks, and `test_docs_consistency`. See
+D2b-1 is merged into `main` via PR #70 (`3e5eba3`, squash of `d14a901` +
+`954eb4c`): `StorageRetentionConfig` with defaults, strict validation,
+precedence, source tracking, and a shared hash-chained
+`mission/retention.jsonl` audit ledger; graph SQLite snapshot schema v2 with v1
+read compatibility, explicit migration and `.v1.bak` backup; checkpointed graph
+compaction with immutable archives and crash-safe resume. Validation at merge
+covered 1263 tests, 87.8% coverage, `ruff`/`mypy`/`bandit -lll`/`compileall`,
+both benchmarks, and `test_docs_consistency`. See
 `scripts/lib/storage_retention.py`, `graph_loader.py`, `graph_events.py`,
 `graph_compaction.py`, `graph_ingest.py`, and `mission.py`, plus
 `tests/test_storage_retention.py`, `test_graph_loader.py`,
 `test_graph_events.py`, and `test_graph_compaction.py`.
 
-D2b-2 remains `todo`: bounded operational-log rotation and aggregate readers,
-evidence inventory/pruning, `pentx storage status|compact|prune` CLI, and
-expire-proposal cleanup are not implemented. Until D2b-2 ships, no `pentx
-storage` CLI is available, and automatic ops rotation and evidence pruning are
-not runtime behavior. D2b-1 already activates the configuration contract,
-ledger, snapshot v2/migration, and graph compaction.
+D2b-2 is implemented on `feat/d2b-2-ops-rotation-evidence-cli` (local branch,
+pending review): bounded record-boundary rotation for `mission/trace.jsonl` and
+`output/gate-audit.jsonl` with immutable `<stem>.segment-<seq:06d>.jsonl`
+archives, checksummed in `ops_rotation` retention-audit records, plus aggregate
+readers in `MissionTrace`/`load_trace`, `GateAudit`, mission report counts, and
+read-only observation projections. Trace-header preservation keeps archived
+trace queries readable when the header segment is removed at the archive cap.
+Evidence inventory/prune verifies SHA-256 before mutation, protects referenced
+artifacts unless `--include-referenced` is explicit, downgrades affected
+`Confirmed` findings to `Suspected`, records
+`evidence_prune_intent`/`evidence_prune_result`, and removes expired unconsumed
+mode proposals. `pentx storage status|compact|prune` is available with
+read-only status, strict config/source reporting, `--confirm` on mutations,
+deterministic JSON, and typed errors (exit 1). Active ops-log appends avoid a
+per-record fsync so the ADR-0012 gate budget is preserved; archive writes,
+rotation rewrites, and retention-ledger records are fsynced/atomic. Local
+validation: 1280 tests OK, 87.6% global coverage (93.4% safety), `compileall`,
+`pyflakes`, and `test_docs_consistency` pass; `benchmark_planner.py` passes,
+while `benchmark_graph.py` awaits a clean-device run (load+plan p95 exceeds the
+budget under thermal throttling, reproduced on baseline `3e5eba3`). No D2b-2
+commit or PR exists yet.
 
 ## Consequences
 
@@ -378,26 +394,33 @@ ledger, snapshot v2/migration, and graph compaction.
   audit-ledger failure, checksum mismatch, missing retained archive, crash
   ambiguity, or migration verification failure aborts before mutation and
   reports a typed error. No automatic fallback to defaults or silent repair.
-- Operator-visible changes (D2a/D2b-1): D2a introduced no CLI or runtime
+- Operator-visible changes (D2a/D2b-1/D2b-2): D2a introduced no CLI or runtime
   change. D2b-1 adds the runtime configuration contract, ledger, snapshot v2
   migration, and graph compaction, with `graph-snapshot.sqlite3.v1.bak` on
-  migration. `pentx storage status` showing active thresholds/policy/sources
-  and `compact`/`prune` requiring `--confirm` remain part of D2b-2.
-- Migration and rollback (D2a/D2b-1): D2a did not rewrite any JSONL chain.
+  migration. D2b-2 adds bounded ops rotation, evidence prune/expired-proposal
+  cleanup, and `pentx storage status|compact|prune`: `status` is read-only and
+  reports active thresholds/policy/sources; `compact` and `prune` require
+  `--confirm` and audit mutations in `mission/retention.jsonl`.
+- Migration and rollback (D2a/D2b-1/D2b-2): D2a did not rewrite any JSONL chain.
   D2b-1 makes v1 snapshots readable without auto-migration, migrates explicitly
   with a `.v1.bak` rollback backup, and activates threshold graph compaction
   (operators can raise thresholds or set `graph_compact_threshold_bytes` to `0`
   to disable automatic triggering only). Reverting D2b-1 leaves old snapshots
   and archives readable only if they do not rely on v2 checkpoints; operators
-  SHOULD retain backups/archives and the audit ledger during rollout. Bounded
-  ops rotation defaults will activate in D2b-2, not in D2b-1.
+  SHOULD retain backups/archives and the audit ledger during rollout. D2b-2
+  activates bounded ops rotation using only the resolved configuration; sealed
+  ops archives are immutable and only the oldest ops archive may be removed at
+  the configured cap. Evidence deletion remains explicit (`prune --confirm`) and
+  never automatic; reverting D2b-2 leaves archived segments readable by
+  aggregate readers and preserves the audit ledger.
 
 ## Compliance tests
 
 D2b implementation tests MUST cover before the decision is considered
-implemented. D2b-1 has landed the configuration, snapshot/migration, and
-graph compaction coverage below; D2b-2 still owes ops rotation, evidence
-pruning, and CLI coverage marked `[D2b-2]`.
+implemented. D2b-1 landed configuration, snapshot/migration, and graph
+compaction coverage; D2b-2 adds ops rotation, evidence prune, and CLI coverage
+in `test_storage_retention.py`, `test_evidence_integrity.py`,
+`test_storage_cli.py`, and existing mission/observation/report suites.
 
 - **Configuration contract** in `scripts/tests/test_storage_retention.py`:
   exact defaults (`8 MiB`, `4` archives, `64 MiB`, all auto-purge flags
@@ -407,12 +430,12 @@ pruning, and CLI coverage marked `[D2b-2]`.
   keys, wrong types, booleans-as-integers, floats/non-finite values, negative
   or zero segment size, out-of-range values, missing explicit config paths,
   malformed/empty env vars, and `true` auto-purge flags; failed resolution
-  performs no storage mutation; `[D2b-2]` status is read-only and fails closed
-  on invalid config.
+  performs no storage mutation; status is read-only and fails closed on invalid
+  config.
 - **No hard-coded thresholds:** rotation and compaction tests use tiny explicit
   configured values and prove behavior follows them; static/review checks
   confirm retention literals exist only in centralized defaults/validation.
-- **[D2b-2] Ops rotation** in `scripts/tests/test_storage_retention.py` and
+- **Ops rotation** in `scripts/tests/test_storage_retention.py` and
   mission/observation/report tests: rotation at complete record boundaries
   (never split JSONL), checksummed archives, cap removes only oldest ops archive
   and writes retention audit, aggregate readers preserve counts/latest
@@ -428,12 +451,12 @@ pruning, and CLI coverage marked `[D2b-2]`.
   reconstruct full replay, archive retention (compaction never deletes),
   crash injection at each ordering boundary, concurrent-writer rejection,
   missing/mismatched archive/checkpoint fail-closed behavior.
-- **[D2b-2] Ops/evidence/prune** tests: explicit ops cap auditing; evidence inventory
+- **Ops/evidence/prune** tests: explicit ops cap auditing; evidence inventory
   deterministic; orphan deletion audits intent/result and verifies SHA-256;
   referenced evidence refuses deletion unless explicitly included and downgrades
   `Confirmed` to `Suspected`; failed audit write prevents deletion; evidence
   auto-purge remains impossible.
-- **[D2b-2] CLI** tests for `pentx storage status|compact|prune`: read-only status,
+- **CLI** tests for `pentx storage status|compact|prune`: read-only status,
   source labels, invalid config non-zero exit, `--confirm` requirement,
   deterministic JSON output, no secrets, no mutation on failure; docs updated.
 - **Performance and documentation guards:** ADR-0012 graph/planner/gate budgets
@@ -453,18 +476,20 @@ pruning, and CLI coverage marked `[D2b-2]`.
 - [Recovery runbook](../ops/runbook-recovery.md)
 - [Testing](../dev/testing.md)
 - [Plan](../plan/README.md)
-- D2b-1 code (`review`, PR #70): `scripts/lib/storage_retention.py`,
+- D2b-1 code (merged, PR #70 `3e5eba3`): `scripts/lib/storage_retention.py`,
   `scripts/lib/graph_loader.py`, `scripts/lib/graph_events.py`,
   `scripts/lib/graph_compaction.py`, `scripts/lib/graph_ingest.py`,
   `scripts/lib/mission.py`, and pass-through retention options in
-  `scripts/pentx.py` (no `pentx storage` CLI command)
-- D2b-2 planned code: ops rotation in `scripts/lib/mission_trace.py`,
-  `risk_gate.py`, `mission_report.py`, and `observation_service.py`; evidence
-  inventory/prune in `scripts/lib/findings_schema.py`/`pentx_common.py`;
-  storage CLI modules
-- D2b-1 tests (`review`, PR #70): `scripts/tests/test_storage_retention.py`,
+  `scripts/pentx.py`
+- D2b-2 code (local branch `feat/d2b-2-ops-rotation-evidence-cli`): ops rotation
+  in `scripts/lib/storage_retention.py`, `mission_trace.py`, `risk_gate.py`,
+  `mission_report.py`, and `observation_service.py`; evidence
+  inventory/prune and expired-proposal cleanup in
+  `scripts/lib/autonomy_mode.py`/`pentx_common.py`; storage CLI in
+  `scripts/lib/storage_cli.py` and `scripts/pentx.py`
+- D2b-1 tests: `scripts/tests/test_storage_retention.py`,
   `scripts/tests/test_graph_loader.py`, `scripts/tests/test_graph_events.py`,
   `scripts/tests/test_graph_compaction.py`
-- D2b-2 planned tests: `scripts/tests/test_storage_retention.py` (ops/evidence
-  additions), `scripts/tests/test_evidence_integrity.py`,
-  `scripts/tests/test_storage_cli.py`, and mission/observation/report tests
+- D2b-2 tests: `scripts/tests/test_storage_retention.py` (ops/read-only ledger),
+  `scripts/tests/test_evidence_integrity.py`,
+  `scripts/tests/test_storage_cli.py`, and mission/observation/report suites

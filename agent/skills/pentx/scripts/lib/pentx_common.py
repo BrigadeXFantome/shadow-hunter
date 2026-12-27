@@ -6,6 +6,7 @@ Provides: findings store (JSONL v2), HTTP helpers, PoC capture, fallback scanner
 
 import json
 import os
+import re
 import sys
 import socket
 import ssl
@@ -749,6 +750,606 @@ class FindingsStore:
                 ):
                     errors.append(f"{key}: {error}")
         return errors
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Evidence inventory and explicit, audited prune
+# ──────────────────────────────────────────────────────────────────────
+
+_EVIDENCE_FILENAME_RE = re.compile(r"^([0-9a-f]{64})\.txt$")
+
+
+class EvidencePruneError(ValueError):
+    """Raised when an evidence inventory or prune operation fails closed."""
+
+
+def _normalize_artifact_sha256(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if text.startswith("sha256:"):
+        text = text[len("sha256:"):]
+    if re.fullmatch(r"[0-9a-f]{64}", text):
+        return text
+    return ""
+
+
+def _resolve_artifact_reference(store_dir: Path, raw_path: Any) -> Optional[Path]:
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return None
+    candidate = Path(raw_path)
+    if not candidate.is_absolute():
+        candidate = store_dir / candidate
+    try:
+        return candidate.resolve(strict=False)
+    except OSError:
+        return candidate.absolute()
+
+
+def _finding_evidence_references(
+    finding: Dict[str, Any], store_dir: Path
+) -> Tuple[List[Path], List[str]]:
+    paths: List[Path] = []
+    hashes: List[str] = []
+    _field, artifact = findings_schema.locate_evidence_artifact(finding)
+    if isinstance(artifact, dict):
+        for key in findings_schema._ARTIFACT_PATH_KEYS:
+            resolved = _resolve_artifact_reference(store_dir, artifact.get(key))
+            if resolved is not None:
+                paths.append(resolved)
+        for key in findings_schema._HASH_KEYS:
+            digest = _normalize_artifact_sha256(artifact.get(key))
+            if digest:
+                hashes.append(digest)
+    return paths, hashes
+
+
+def _evidence_store_directories(out_dir: Path) -> List[Tuple[Path, str]]:
+    if out_dir.is_symlink() or not out_dir.is_dir():
+        raise EvidencePruneError("workspace output directory is not a directory")
+    result: List[Tuple[Path, str]] = [(out_dir, ".")]
+    try:
+        children = sorted(out_dir.iterdir(), key=lambda item: item.name)
+    except OSError as exc:
+        raise EvidencePruneError("workspace output directory is unreadable") from exc
+    phase_names = set(PHASE_DIRECTORIES.values())
+    for child in children:
+        if child.is_symlink() or not child.is_dir():
+            continue
+        if (
+            child.name in phase_names
+            or (child / "findings.jsonl").is_file()
+            or (child / "evidence").is_dir()
+        ):
+            result.append((child, child.name))
+    return result
+
+
+def _load_findings_records(path: Path) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    if path.is_symlink() or not path.is_file():
+        raise EvidencePruneError(
+            f"findings path is not a regular file: {path.name}"
+        )
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EvidencePruneError(
+            f"findings file is unreadable: {path.name}"
+        ) from exc
+    records: List[Dict[str, Any]] = []
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise EvidencePruneError(
+                f"findings file has malformed JSON at line {line_number}"
+            ) from exc
+        if not isinstance(payload, dict):
+            raise EvidencePruneError(
+                f"findings file has a non-object record at line {line_number}"
+            )
+        records.append(payload)
+    return records
+
+
+def _inventory_store(
+    out_dir: Path, store_dir: Path, store_rel: str
+) -> Dict[str, Any]:
+    findings_path = store_dir / "findings.jsonl"
+    evidence_dir = store_dir / "evidence"
+    records = _load_findings_records(findings_path)
+    artifacts: List[Dict[str, Any]] = []
+    if evidence_dir.exists():
+        if evidence_dir.is_symlink() or not evidence_dir.is_dir():
+            raise EvidencePruneError(
+                f"evidence path is not a directory: {evidence_dir.name}"
+            )
+        try:
+            entries = sorted(evidence_dir.iterdir(), key=lambda item: item.name)
+        except OSError as exc:
+            raise EvidencePruneError("evidence directory is unreadable") from exc
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            if entry.is_symlink():
+                raise EvidencePruneError(
+                    f"evidence artifact must not be a symlink: {entry.name}"
+                )
+            if not entry.is_file():
+                continue
+            try:
+                data = entry.read_bytes()
+            except OSError as exc:
+                raise EvidencePruneError(
+                    f"evidence artifact is unreadable: {entry.name}"
+                ) from exc
+            actual = findings_schema.sha256_hex(data)
+            filename_match = _EVIDENCE_FILENAME_RE.fullmatch(entry.name)
+            expected = filename_match.group(1) if filename_match else ""
+            managed = bool(expected)
+            valid = managed and bool(data) and actual == expected
+            if managed:
+                status = "orphan" if valid else "invalid"
+            else:
+                status = "unmanaged"
+            artifact_rel = (
+                f"evidence/{entry.name}"
+                if store_rel == "."
+                else f"{store_rel}/evidence/{entry.name}"
+            )
+            artifacts.append(
+                {
+                    "store": store_rel,
+                    "artifact": artifact_rel,
+                    "name": entry.name,
+                    "sha256": f"sha256:{actual}" if actual else "",
+                    "expected_sha256": f"sha256:{expected}" if expected else "",
+                    "bytes": len(data),
+                    "verified": valid,
+                    "managed": managed,
+                    "referenced": False,
+                    "referenced_by": [],
+                    "status": status,
+                    "_path": entry,
+                    "_records": [],
+                }
+            )
+    return {
+        "dir": store_dir,
+        "rel": store_rel,
+        "findings_path": findings_path,
+        "records": records,
+        "artifacts": artifacts,
+    }
+
+
+def _collect_evidence_inventory(
+    out_dir: Path,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    out_path = Path(out_dir)
+    stores_internal: List[Dict[str, Any]] = []
+    public_stores: List[Dict[str, Any]] = []
+    all_artifacts: List[Dict[str, Any]] = []
+    for store_dir, store_rel in _evidence_store_directories(out_path):
+        internal = _inventory_store(out_path, store_dir, store_rel)
+        stores_internal.append(internal)
+        public_stores.append(
+            {
+                "store": store_rel,
+                "findings": (
+                    "findings.jsonl"
+                    if store_rel == "."
+                    else f"{store_rel}/findings.jsonl"
+                ),
+                "findings_count": len(internal["records"]),
+                "evidence": (
+                    "evidence" if store_rel == "." else f"{store_rel}/evidence"
+                ),
+            }
+        )
+        all_artifacts.extend(internal["artifacts"])
+
+    by_path: Dict[Path, Dict[str, Any]] = {}
+    by_store_hash: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for artifact in all_artifacts:
+        path = artifact["_path"]
+        try:
+            canonical = path.resolve(strict=False)
+        except OSError:
+            canonical = path.absolute()
+        artifact["_resolved"] = canonical
+        by_path[canonical] = artifact
+        expected = artifact["expected_sha256"]
+        if expected:
+            by_store_hash[
+                (artifact["store"], expected.split(":", 1)[1])
+            ] = artifact
+
+    for store_index, store in enumerate(stores_internal):
+        for record_index, record in enumerate(store["records"]):
+            refs_path, refs_hash = _finding_evidence_references(
+                record, store["dir"]
+            )
+            matched: set[int] = set()
+            for ref_path in refs_path:
+                matched_artifact = by_path.get(ref_path)
+                if matched_artifact is not None:
+                    matched.add(id(matched_artifact))
+            for digest in refs_hash:
+                matched_artifact = by_store_hash.get((store["rel"], digest))
+                if matched_artifact is not None:
+                    matched.add(id(matched_artifact))
+            if not matched:
+                continue
+            label = str(record.get("key", "") or f"line:{record_index + 1}")
+            for artifact in all_artifacts:
+                if id(artifact) not in matched:
+                    continue
+                artifact["referenced"] = True
+                if label not in artifact["referenced_by"]:
+                    artifact["referenced_by"].append(label)
+                artifact["_records"].append(
+                    (store_index, record_index, label)
+                )
+
+    public_artifacts: List[Dict[str, Any]] = []
+    for artifact in all_artifacts:
+        if artifact["managed"] and artifact["verified"]:
+            status = "referenced" if artifact["referenced"] else "orphan"
+        elif artifact["managed"]:
+            status = "invalid"
+        else:
+            status = "unmanaged"
+        artifact["status"] = status
+        artifact["referenced_by"] = sorted(artifact["referenced_by"])
+        public_artifacts.append(
+            {
+                key: value
+                for key, value in artifact.items()
+                if not key.startswith("_")
+            }
+        )
+    public_artifacts.sort(key=lambda item: (item["store"], item["name"]))
+    summary = {
+        "stores": len(public_stores),
+        "findings": sum(store["findings_count"] for store in public_stores),
+        "artifacts": len(public_artifacts),
+        "referenced": sum(
+            1 for item in public_artifacts if item["status"] == "referenced"
+        ),
+        "orphans": sum(
+            1 for item in public_artifacts if item["status"] == "orphan"
+        ),
+        "verified": sum(
+            1 for item in public_artifacts if item["verified"]
+        ),
+        "invalid": sum(
+            1 for item in public_artifacts if item["status"] == "invalid"
+        ),
+        "unmanaged": sum(
+            1 for item in public_artifacts if item["status"] == "unmanaged"
+        ),
+    }
+    inventory = {
+        "schema_version": "1.0",
+        "stores": public_stores,
+        "artifacts": public_artifacts,
+        "summary": summary,
+    }
+    return inventory, stores_internal, all_artifacts
+
+
+def inventory_evidence(out_dir: Any) -> Dict[str, Any]:
+    """Return a deterministic, read-only evidence inventory."""
+    inventory, _stores, _artifacts = _collect_evidence_inventory(Path(out_dir))
+    return inventory
+
+
+def _fsync_directory(path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def _acquire_findings_lock(store_dir: Path):
+    lock_path = store_dir / ".findings.jsonl.lock"
+    if fcntl is None:
+        return None
+    try:
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except Exception:
+            os.close(fd)
+            raise
+        return fd
+    except OSError as exc:
+        raise EvidencePruneError(
+            "findings store lock cannot be acquired"
+        ) from exc
+
+
+def _rewrite_findings_store(
+    store_dir: Path, records: List[Dict[str, Any]]
+) -> None:
+    fd = _acquire_findings_lock(store_dir)
+    temp_path: Optional[Path] = None
+    try:
+        target = store_dir / "findings.jsonl"
+        temp_path = store_dir / (
+            f".{target.name}.tmp.{os.getpid()}.{threading.get_ident()}"
+        )
+        out_fd = os.open(
+            temp_path,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+            0o600,
+        )
+        try:
+            with os.fdopen(out_fd, "w", encoding="utf-8") as handle:
+                for record in records:
+                    handle.write(
+                        json.dumps(
+                            record, sort_keys=True, separators=(",", ":"), default=str
+                        )
+                        + "\n"
+                    )
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_path, 0o600)
+            os.replace(temp_path, target)
+            temp_path = None
+            _fsync_directory(store_dir)
+        except Exception:
+            try:
+                os.close(out_fd)
+            except OSError:
+                pass
+            raise
+    except EvidencePruneError:
+        raise
+    except OSError as exc:
+        raise EvidencePruneError(
+            "findings store cannot be rewritten atomically"
+        ) from exc
+    finally:
+        if temp_path is not None and temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+
+def _public_artifact_row(artifact: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "store": artifact["store"],
+        "artifact": artifact["artifact"],
+        "sha256": artifact["sha256"],
+        "referenced": artifact["referenced"],
+        "referenced_by": list(artifact["referenced_by"]),
+    }
+
+
+def prune_evidence(
+    out_dir: Any,
+    *,
+    mission_dir: Any = None,
+    confirm: bool = False,
+    include_referenced: bool = False,
+    actor: str = "operator",
+    now: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Explicitly prune verified orphan evidence and expired proposals."""
+    if confirm is not True:
+        raise EvidencePruneError("explicit --confirm is required")
+    out_path = Path(out_dir)
+    mission_path = (
+        Path(mission_dir) if mission_dir is not None else out_path / "mission"
+    )
+    inventory, stores, artifacts = _collect_evidence_inventory(out_path)
+    invalid = [
+        artifact for artifact in artifacts if artifact["status"] == "invalid"
+    ]
+    if invalid:
+        names = ", ".join(item["artifact"] for item in invalid)
+        raise EvidencePruneError(
+            f"evidence artifact checksum verification failed: {names}"
+        )
+    import autonomy_mode
+
+    proposals = autonomy_mode.find_expired_unconsumed_proposals(
+        mission_path, now=now
+    )
+    orphan_artifacts = [
+        artifact for artifact in artifacts if artifact["status"] == "orphan"
+    ]
+    referenced_artifacts = [
+        artifact for artifact in artifacts if artifact["status"] == "referenced"
+    ]
+    candidates = list(orphan_artifacts)
+    skipped_referenced = list(referenced_artifacts)
+    if include_referenced:
+        candidates.extend(referenced_artifacts)
+        skipped_referenced = []
+    candidates.sort(key=lambda item: (item["store"], item["name"]))
+    skipped_referenced.sort(key=lambda item: (item["store"], item["name"]))
+
+    downgraded_by_record: Dict[Tuple[int, int], Dict[str, Any]] = {}
+    if include_referenced:
+        for artifact in candidates:
+            if not artifact["referenced"]:
+                continue
+            for store_index, record_index, label in artifact["_records"]:
+                record = stores[store_index]["records"][record_index]
+                if record.get("status") != findings_schema.CONFIRMED:
+                    continue
+                record["status"] = findings_schema.SUSPECTED
+                findings_schema._downgrade_confidence(
+                    record, findings_schema.SUSPECTED
+                )
+                row = {
+                    "store": stores[store_index]["rel"],
+                    "key": label,
+                    "from": findings_schema.CONFIRMED,
+                    "to": findings_schema.SUSPECTED,
+                }
+                downgraded_by_record[(store_index, record_index)] = row
+
+    downgraded = sorted(
+        downgraded_by_record.values(),
+        key=lambda item: (item["store"], item["key"]),
+    )
+    sorted_proposals = sorted(
+        proposals, key=lambda item: item["filename"]
+    )
+    if not candidates and not sorted_proposals:
+        result = dict(inventory)
+        result.update(
+            {
+                "expired_proposals": [],
+                "removed": [],
+                "removed_proposals": [],
+                "downgraded": [],
+                "skipped_referenced": [
+                    _public_artifact_row(item) for item in skipped_referenced
+                ],
+                "operation": {
+                    "performed": False,
+                    "confirm": True,
+                    "include_referenced": bool(include_referenced),
+                    "audit_intent_seq": None,
+                    "audit_result_seq": None,
+                    "errors": [],
+                },
+            }
+        )
+        return result
+
+    from storage_retention import RetentionAuditLedger
+
+    mission_id = ""
+    state_path = mission_path / "state.json"
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        if isinstance(state, dict):
+            mission_id = str(state.get("mission_id", "") or "")
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        mission_id = ""
+    ledger = RetentionAuditLedger(
+        mission_path / "retention.jsonl", mission_id=mission_id
+    )
+    candidate_rows = [
+        {
+            **_public_artifact_row(item),
+            "bytes": item["bytes"],
+        }
+        for item in candidates
+    ]
+    intent_details = {
+        "command": "prune",
+        "include_referenced": bool(include_referenced),
+        "artifacts": candidate_rows,
+        "proposals": [
+            {
+                "proposal_hash": item["proposal_hash"],
+                "filename": item["filename"],
+                "expires_at": item["expires_at"],
+            }
+            for item in sorted_proposals
+        ],
+        "downgrades": downgraded,
+    }
+    intent_record = ledger.append(
+        "evidence_prune_intent", intent_details, actor=actor
+    )
+
+    stores_to_rewrite = sorted(
+        {store_index for store_index, _ in downgraded_by_record},
+        key=lambda index: stores[index]["rel"],
+    )
+    for store_index in stores_to_rewrite:
+        store = stores[store_index]
+        _rewrite_findings_store(store["dir"], store["records"])
+
+    errors: List[str] = []
+    deleted_artifacts: List[Dict[str, Any]] = []
+    for index, artifact in enumerate(candidates):
+        path = artifact["_path"]
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise OSError("artifact is no longer a regular file")
+            path.unlink()
+            deleted_artifacts.append(candidate_rows[index])
+        except OSError as exc:
+            errors.append(f"{artifact['artifact']}: {exc}")
+
+    deleted_proposals: List[Dict[str, Any]] = []
+    for proposal in sorted_proposals:
+        path = mission_path / autonomy_mode.MODE_PROPOSALS_DIRNAME / proposal["filename"]
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise OSError("proposal is no longer a regular file")
+            path.unlink()
+            deleted_proposals.append(
+                {
+                    "proposal_hash": proposal["proposal_hash"],
+                    "filename": proposal["filename"],
+                    "expires_at": proposal["expires_at"],
+                }
+            )
+        except OSError as exc:
+            errors.append(f"{proposal['filename']}: {exc}")
+
+    result_details = {
+        "command": "prune",
+        "include_referenced": bool(include_referenced),
+        "artifacts": deleted_artifacts,
+        "proposals": deleted_proposals,
+        "downgrades": downgraded,
+        "skipped_referenced": [
+            _public_artifact_row(item) for item in skipped_referenced
+        ],
+        "errors": errors,
+    }
+    result_record = ledger.append(
+        "evidence_prune_result", result_details, actor=actor
+    )
+    result = dict(inventory)
+    result.update(
+        {
+            "expired_proposals": sorted_proposals,
+            "removed": deleted_artifacts,
+            "removed_proposals": deleted_proposals,
+            "downgraded": downgraded,
+            "skipped_referenced": [
+                _public_artifact_row(item) for item in skipped_referenced
+            ],
+            "operation": {
+                "performed": True,
+                "confirm": True,
+                "include_referenced": bool(include_referenced),
+                "audit_intent_seq": intent_record.get("seq"),
+                "audit_result_seq": result_record.get("seq"),
+                "errors": errors,
+            },
+        }
+    )
+    if errors:
+        raise EvidencePruneError("prune completed with errors: " + "; ".join(errors))
+    return result
 
 
 # ──────────────────────────────────────────────────────────────────────

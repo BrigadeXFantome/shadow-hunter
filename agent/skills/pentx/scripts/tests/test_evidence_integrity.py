@@ -11,11 +11,13 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
+import autonomy_mode
 import findings_schema as schema
 import mission_report
 import pentx_common
 import report_gen
 from pentx_common import FindingsStore
+from storage_retention import RetentionAuditLedger
 
 
 def make_finding(**overrides):
@@ -415,6 +417,204 @@ class EvidenceIntegrityTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", html_text)
         self.assertNotIn("hunter2", summary_text)
         self.assertIn("[REDACTED]", summary_text)
+
+
+class EvidencePruneTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.root = Path(self.tempdir.name) / "out"
+        self.root.mkdir()
+        self.store = FindingsStore(self.root)
+        self.referenced = schema.sha256_hex(b"confirmed proof")
+        self.artifact = schema.make_evidence_artifact(
+            b"confirmed proof",
+            tool="sqlmap",
+            tool_version="1.7",
+            command="sqlmap -u https://example.test/?id=1",
+            target="https://example.test/?id=1",
+            mission_id="m-1",
+            action_id="a-1",
+        )
+        self.store.add(
+            "example.test",
+            443,
+            "sqli",
+            "SQLi",
+            "High",
+            "Confirmed",
+            {"parameter": "id"},
+            evidence_artifact=self.artifact,
+        )
+        self.orphan_bytes = b"orphan proof"
+        self.orphan = schema.sha256_hex(self.orphan_bytes)
+        self.orphan_path = self.root / "evidence" / f"{self.orphan}.txt"
+        self.orphan_path.write_bytes(self.orphan_bytes)
+        self.orphan_path.chmod(0o600)
+
+    def test_inventory_is_deterministic_and_marks_refs_and_orphans(self):
+        first = pentx_common.inventory_evidence(self.root)
+        second = pentx_common.inventory_evidence(self.root)
+        self.assertEqual(first, second)
+        self.assertEqual(first["summary"]["referenced"], 1)
+        self.assertEqual(first["summary"]["orphans"], 1)
+        rows = {row["name"]: row for row in first["artifacts"]}
+        self.assertEqual(rows[f"{self.referenced}.txt"]["status"], "referenced")
+        self.assertEqual(rows[f"{self.orphan}.txt"]["status"], "orphan")
+        self.assertTrue(rows[f"{self.referenced}.txt"]["verified"])
+        self.assertEqual(
+            rows[f"{self.referenced}.txt"]["referenced_by"],
+            ["example.test:443:sqli:SQLi"],
+        )
+
+    def test_prune_requires_confirm_and_removes_orphans_with_audit(self):
+        with self.assertRaises(pentx_common.EvidencePruneError):
+            pentx_common.prune_evidence(self.root, confirm=False)
+        self.assertTrue(self.orphan_path.exists())
+        result = pentx_common.prune_evidence(self.root, confirm=True)
+        self.assertEqual(len(result["removed"]), 1)
+        self.assertFalse(self.orphan_path.exists())
+        self.assertTrue(
+            (self.root / "evidence" / f"{self.referenced}.txt").exists()
+        )
+        self.assertEqual(result["skipped_referenced"][0]["referenced"], True)
+        store = FindingsStore(self.root)
+        finding = store.get_all()[0]
+        self.assertEqual(finding["status"], "Confirmed")
+        records = RetentionAuditLedger(
+            self.root / "mission" / "retention.jsonl"
+        ).read()
+        self.assertEqual(
+            [record["action"] for record in records],
+            ["evidence_prune_intent", "evidence_prune_result"],
+        )
+        self.assertEqual(
+            records[0]["details"]["artifacts"][0]["artifact"],
+            result["removed"][0]["artifact"],
+        )
+
+    def test_prune_referenced_downgrades_before_deletion(self):
+        result = pentx_common.prune_evidence(
+            self.root, confirm=True, include_referenced=True
+        )
+        self.assertEqual(len(result["removed"]), 2)
+        self.assertEqual(result["downgraded"][0]["to"], "Suspected")
+        self.assertFalse(
+            (self.root / "evidence" / f"{self.referenced}.txt").exists()
+        )
+        finding = FindingsStore(self.root).get_all()[0]
+        self.assertEqual(finding["status"], "Suspected")
+        self.assertLessEqual(finding["confidence"], 0.5)
+        self.assertEqual(
+            stat.S_IMODE(
+                os.stat(self.root / "findings.jsonl").st_mode
+            ),
+            0o600,
+        )
+
+    def test_tampered_evidence_aborts_before_any_deletion(self):
+        tampered = self.root / "evidence" / f"{'0' * 64}.txt"
+        tampered.write_bytes(b"tampered")
+        with self.assertRaises(pentx_common.EvidencePruneError):
+            pentx_common.prune_evidence(self.root, confirm=True)
+        self.assertTrue(self.orphan_path.exists())
+        self.assertTrue(tampered.exists())
+        self.assertFalse((self.root / "mission" / "retention.jsonl").exists())
+
+    def test_failed_audit_write_prevents_rewrite_and_deletion(self):
+        original = (self.root / "findings.jsonl").read_bytes()
+        with patch.object(
+            RetentionAuditLedger,
+            "append",
+            side_effect=RuntimeError("disk full"),
+        ):
+            with self.assertRaises(RuntimeError):
+                pentx_common.prune_evidence(
+                    self.root, confirm=True, include_referenced=True
+                )
+        self.assertEqual((self.root / "findings.jsonl").read_bytes(), original)
+        self.assertTrue(self.orphan_path.exists())
+        self.assertTrue(
+            (self.root / "evidence" / f"{self.referenced}.txt").exists()
+        )
+
+    def test_prune_removes_only_expired_unconsumed_proposals(self):
+        mission = self.root / "mission"
+        proposals = mission / "mode-proposals"
+        proposals.mkdir(parents=True)
+        now = "2026-02-01T00:00:00Z"
+
+        def proposal(expiry, nonce):
+            return {
+                "schema_version": 1,
+                "mission_id": "m-1",
+                "target": "example.test",
+                "goal": "RECON",
+                "branch_id": "main",
+                "from_mode": "co_pilot",
+                "requested_mode": "auto_pilot",
+                "requested_input": "x",
+                "actor": "operator",
+                "reason": "test",
+                "mandate_id": "",
+                "mandate_nonce": "",
+                "policy_hash": "",
+                "mandate_allows_auto_pilot": False,
+                "nonce": nonce,
+                "created_at": "2026-01-01T00:00:00Z",
+                "expires_at": expiry,
+                "state_digest": "d",
+                "state_status": "ok",
+                "state_branch_state": "active",
+                "safety_clear": True,
+            }
+
+        def write_proposal(row):
+            proposal_hash = autonomy_mode.sha256_hex(row)
+            (proposals / f"{proposal_hash}.json").write_text(
+                json.dumps(
+                    {"proposal_hash": proposal_hash, "proposal": row}
+                ),
+                encoding="utf-8",
+            )
+            return proposal_hash
+
+        expired_hash = write_proposal(
+            proposal("2026-01-02T00:00:00Z", "expired")
+        )
+        valid_hash = write_proposal(
+            proposal("2026-03-01T00:00:00Z", "valid")
+        )
+        consumed_hash = write_proposal(
+            proposal("2026-01-03T00:00:00Z", "consumed")
+        )
+        mode_event = {
+            "schema_version": 1,
+            "event_type": "mode_transition",
+            "sequence": 1,
+            "mission_id": "m-1",
+            "from_mode": "co_pilot",
+            "to_mode": "co_pilot",
+            "actor": "operator",
+            "reason": "consumed",
+            "created_at": "2026-01-01T01:00:00Z",
+            "prev_hash": autonomy_mode.GENESIS_HASH,
+            "proposal_hash": consumed_hash,
+        }
+        mode_event["hash"] = autonomy_mode.sha256_hex(mode_event)
+        (mission / "mode-transitions.jsonl").write_text(
+            json.dumps(mode_event, sort_keys=True, separators=(",", ":"))
+            + "\n",
+            encoding="utf-8",
+        )
+        result = pentx_common.prune_evidence(
+            self.root, mission_dir=mission, confirm=True, now=now
+        )
+        removed = {row["proposal_hash"] for row in result["removed_proposals"]}
+        self.assertEqual(removed, {expired_hash})
+        self.assertFalse((proposals / f"{expired_hash}.json").exists())
+        self.assertTrue((proposals / f"{valid_hash}.json").exists())
+        self.assertTrue((proposals / f"{consumed_hash}.json").exists())
 
 
 if __name__ == "__main__":

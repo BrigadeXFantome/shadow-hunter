@@ -1492,6 +1492,13 @@ def run_command_cli(argv):
     return command_main(argv)
 
 
+def run_storage_cli(argv):
+    """Inspect retention configuration and run audited storage maintenance."""
+    from storage_cli import run_storage_cli as storage_main
+
+    return storage_main(argv)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "observe":
         status = run_observe_cli(sys.argv[2:])
@@ -1500,6 +1507,11 @@ def main():
         return
     if len(sys.argv) > 1 and sys.argv[1] == "command":
         status = run_command_cli(sys.argv[2:])
+        if status:
+            raise SystemExit(status)
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "storage":
+        status = run_storage_cli(sys.argv[2:])
         if status:
             raise SystemExit(status)
         return
@@ -1538,6 +1550,8 @@ def main():
             "  python3 pentx.py notifications list|ack|ack-all\n"
             "Operator commands:\n"
             "  python3 pentx.py command list|leases|lease acquire|lease release|run branch.resume\n"
+            "Storage retention:\n"
+            "  python3 pentx.py storage status|compact|prune\n"
             "Read-only snapshot:\n"
             "  python3 pentx.py observe --mission-dir DIR [--json] [--serve]"
         ),

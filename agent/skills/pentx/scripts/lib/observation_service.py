@@ -26,6 +26,11 @@ from approvals import ApprovalStatus, inspect_approval_ledger_readonly
 from decision_rationale import DecisionRationale, DecisionRationaleError
 from mission import MissionState
 from mission_trace import load_trace
+from storage_retention import (
+    OpsLogIntegrityError,
+    list_ops_archives,
+    read_ops_log_lines,
+)
 from module_bindings import (
     DEFAULT_BINDING_PLAN,
     inspect_module_bindings_readonly,
@@ -234,16 +239,21 @@ def _scan_gate_audit(
     issues: List[Dict[str, str]],
 ) -> Optional[Dict[str, Any]]:
     latest_decision: Optional[Dict[str, Any]] = None
-    if not path.exists():
-        return None
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        _add_issue(issues, "gate-audit", "warning", f"gate audit unreadable: {exc}")
+        if not path.exists() and not list_ops_archives(path):
+            return None
+        rows = read_ops_log_lines(path)
+    except OpsLogIntegrityError as exc:
+        _add_issue(
+            issues,
+            "gate-audit",
+            "error",
+            f"gate audit integrity error: {exc}",
+        )
         return None
     malformed = 0
     invalid_objects = 0
-    for line in text.splitlines():
+    for _source, _line_number, line in rows:
         stripped = line.strip()
         if not stripped:
             continue
@@ -1587,7 +1597,16 @@ class ObservationService:
 
         trace_entry: Optional[Dict[str, Any]] = None
         trace_path = self.mission_dir / "trace.jsonl"
-        if trace_path.exists():
+        try:
+            has_trace = trace_path.exists() or bool(
+                list_ops_archives(trace_path)
+            )
+        except OpsLogIntegrityError as exc:
+            _add_issue(
+                issues, "trace", "error", f"trace artifact invalid: {exc}"
+            )
+            has_trace = False
+        if has_trace:
             try:
                 trace = load_trace(trace_path)
                 for decision in reversed(trace.decisions):

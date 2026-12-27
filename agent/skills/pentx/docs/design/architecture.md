@@ -28,11 +28,16 @@ allowlisted adapters, and no silent in-process fallback; D1 closeout is PR #68
 (`006f83b`). D2a (ADR-0015, docs-only) is merged via PR #69 (`7746dad`) and
 defines storage classes, the centralized `StorageRetentionConfig` contract,
 snapshot schema v2, and graph compaction without archive deletion. D2b-1 is
-implemented in open PR #70 (`d14a901` + `954eb4c`, review): runtime
-configuration with sources, hash-chained `mission/retention.jsonl` ledger,
-snapshot v2 with explicit migration/`.v1.bak`, and checkpointed graph compaction
-with immutable archives. D2b-2 (ops rotation, evidence pruning, `pentx storage`
-CLI) remains pending; no `pentx storage` command exists yet.
+merged into `main` via PR #70 (`3e5eba3`): runtime configuration with sources,
+hash-chained `mission/retention.jsonl` ledger, snapshot v2 with explicit
+migration/`.v1.bak`, and checkpointed graph compaction with immutable archives.
+D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is implemented on
+`feat/d2b-2-ops-rotation-evidence-cli` (local, pending review): `mission/trace.jsonl`
+and `output/gate-audit.jsonl` rotate into immutable checksummed
+`<stem>.segment-<seq:06d>.jsonl` archives; aggregate readers keep reports and
+observation compatible; explicit audited prune removes verified orphan evidence
+and expired unconsumed proposals; `pentx storage status|compact|prune` exposes
+the configuration and maintenance operations.
 The mission runtime remains single-agent and single-mission-branch;
 compensation operations run in a bounded spawned worker by default while the
 main runtime stays local.
@@ -119,7 +124,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 | Performance limit | `degraded` mode; no safety bypass |
 | Compensation failure | Notify operator; keep mission state; block/suspend branch |
 | Compensation runner unavailable or rejects adapter | Fail closed before action/capture; no in-process fallback |
-| Invalid storage retention config | Typed error; abort before mutation; planned `pentx storage status` (D2b-2) exits non-zero |
+| Invalid storage retention config | Typed error; abort before mutation; `pentx storage status` exits non-zero |
 | Retention audit write or compacted checkpoint fails | Fail closed; no rotation/compaction/migration/deletion |
 
 ## Deployment and performance
@@ -128,12 +133,13 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - SQLite snapshots and JSONL logs under the session directory. D2b-1
   implements the `StorageRetentionConfig` runtime contract, snapshot v2
   migration, and graph compaction at 64 MiB or explicitly without deleting
-  archives. D2b-2 will add ops-log rotation at 8 MiB with 4 archives, evidence
-  pruning, and the `pentx storage` CLI. Defaults never purge audit, graph
-  archives, or evidence automatically; all thresholds come from
+  archives. D2b-2 adds ops-log rotation at 8 MiB with 4 archives, explicit
+  evidence pruning, and the `pentx storage` CLI. Defaults never purge audit,
+  graph archives, or evidence automatically; all thresholds come from
   `StorageRetentionConfig`.
-- `pentx storage status` (D2b-2, not yet available) will be read-only and show
-  effective thresholds plus `default`/`config`/`env`/`cli` sources.
+- `pentx storage status` is read-only and shows effective thresholds plus
+  `default`/`config`/`env`/`cli` sources; `compact` and `prune` require
+  `--confirm` and audit mutations in `mission/retention.jsonl`.
 - Optional local Web dashboard binds loopback with token auth.
 - Performance targets are defined in ADR-0012 and measured by
   `benchmark_graph.py` and `benchmark_planner.py`.
@@ -152,7 +158,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/module_registry.py` only validates declarative manifests and reads the strict local module catalog; it must not import or execute declared modules, agents, entrypoints, or paths, and must not grant authority.
 - `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
 - `lib/compensation_runner.py` owns bounded worker spawning, allowlist validation, protocol framing, timeout/cancel/reap, and secret scanning; it must never use `shell=True` or fall back to in-process execution. `lib/compensation.py` must route capture/restore/verify and simulation through the configured runner by default and must not spawn processes directly.
-- `lib/storage_retention.py` (D2b-1) owns centralized retention defaults, strict config resolution/validation/source tracking, policy types, and the `mission/retention.jsonl` audit ledger; storage, compaction, rotation, evidence, and CLI code must consume its resolved configuration and must not embed retention threshold literals. `graph_compaction.py` coordinates immutable graph archives/checkpoints and crash-safe resume.
+- `lib/storage_retention.py` owns centralized retention defaults, strict config resolution/validation/source tracking, policy types, ops rotation/readers, and the `mission/retention.jsonl` audit ledger; storage, compaction, rotation, evidence, and CLI code must consume its resolved configuration and must not embed retention threshold literals. `graph_compaction.py` coordinates immutable graph archives/checkpoints and crash-safe resume; `storage_cli.py` owns `storage status|compact|prune`.
 - New runtime dependencies require an ADR.
 
 ## Deferred architecture proposals (D5 / E1–E4 — not implemented)
@@ -183,6 +189,4 @@ tests before implementation.
 
 ## Open questions
 
-- Remaining D2b-2 implementation details (ops archive file naming, evidence
-  prune output, and storage CLI surface) within the invariants of ADR-0015.
 - Dashboard transport (local HTTP vs terminal UI).

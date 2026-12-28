@@ -49,10 +49,14 @@ hard-deny override). Do not delete them blindly.
   #83 (`0a31a83`): `owscan_wrapper.py` removed from `pyproject.toml` `omit` with
   direct tests. Second step merged via PR #84 (`61b8834`): `tool_manager.py`
   removed from `omit` with its existing direct hermetic tests, core coverage
-  87.8% and safety 93.4%. Third step (pending review): `pentx_common.py`
-  removed from `omit` with existing direct and indirect tests, core coverage
-  87.6% and safety 93.4%; remaining `phase_*` modules stay excluded in separate
-  changes. D3d merged via PR
+  87.8% and safety 93.4%. Third step merged via PR #85 (`32f3015`):
+  `pentx_common.py` removed from `omit` with existing direct and indirect
+  tests, core coverage 87.6% and safety 93.4%. Fourth step (pending review):
+  `phase_scan.py` removed from `omit` with existing direct and indirect tests
+  (336/379 statements, 88.7%), core coverage 87.6% (36426 statements, 4527
+  missed) and safety 93.4% (11388 statements, 746 missed); remaining
+  `phase_recon.py`, `phase_exploit.py`, and `phase_vuln.py` stay excluded in
+  separate changes. D3d merged via PR
   #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge) with the opt-in loopback
   lab, short smoke profile, simulated 4-hour soak profile, and manual
   authorized-target runbook in
@@ -142,7 +146,8 @@ audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
 baseline) is merged via PR #74 (`239320e`), D3c (dedicated coverage job/report)
 is merged via PR #75 (`ba699e2`) with progressive reintegration in progress
 (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` merged
-via PR #84 `61b8834`, `pentx_common.py` pending review), and D3d (opt-in
+via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
+`phase_scan.py` pending review), and D3d (opt-in
 loopback lab, short smoke, 4-hour soak, and manual
 authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
@@ -151,7 +156,7 @@ PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
 (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
 internal loopback guard, redacted JSON report), and `--loopback-only` is the
 separate `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
-`main` is at `61b8834` (updated 2026-12-28). D4 is merged (PR #64) and is not a
+`main` is at `32f3015` (updated 2026-12-28). D4 is merged (PR #64) and is not a
 proposal; D5 and E1–E4 remain proposals to validate. Before any implementation,
 each accepted proposal must add fail-closed tests. Required D2 coverage:
 
@@ -214,7 +219,8 @@ sequence is:
   PR #80 (`78c80e8`), and PR #81 (`b865414`), each with regression tests.
 - **D3c (dedicated job/report done, PR #75 `ba699e2`; `owscan_wrapper.py`
   merged via PR #83 `0a31a83`; `tool_manager.py` merged via PR #84 `61b8834`;
-  `pentx_common.py` pending review):** the
+  `pentx_common.py` merged via PR #85 `32f3015`; `phase_scan.py` pending
+  review):** the
   dedicated coverage job enforces explicit floors (`>= 70%` aggregate and
   `>= 60%` per module for the six legacy wrappers; `>= 75%` separately for
   `pentx_common.py`) on Python 3.11–3.14. `scripts/tests/test_owscan_wrapper.py`
@@ -223,9 +229,12 @@ sequence is:
   removed from `omit` with its existing direct `ToolManagerHermeticTests` and
   measures 126/131 statements (96.2%); core coverage is 87.8% and safety 93.4%.
   `pentx_common.py` is removed from `omit` with existing direct and indirect
-  tests and measures 807/998 statements (80.9%); core coverage is 87.6% and
-  safety 93.4%. Remaining `phase_*` modules are progressively reintegrated into
-  the main denominator as separate reviewable changes. Core coverage `>= 85%`
+  tests and measures 807/998 statements (80.9%). `phase_scan.py` is removed
+  from `omit` with existing direct and indirect tests and measures 336/379
+  statements (88.7%); core coverage is 87.6% (36426 statements, 4527 missed)
+  and safety 93.4% (11388 statements, 746 missed). Remaining
+  `phase_recon.py`, `phase_exploit.py`, and `phase_vuln.py` are progressively
+  reintegrated into the main denominator as separate reviewable changes. Core coverage `>= 85%`
   and safety coverage `>= 90%` must never be lowered. See
   [`d3c-coverage-report.md`](d3c-coverage-report.md).
 - **D3d (done and closed, PR #76 `3414ded`):**

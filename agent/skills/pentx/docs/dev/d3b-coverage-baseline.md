@@ -9,7 +9,8 @@ denominator, `pyproject.toml`, CI thresholds, or safety floors. D3c enforces
 the dedicated floors in [`d3c-coverage-report.md`](d3c-coverage-report.md) and
 its progressive reintegration is in progress (`owscan_wrapper.py` merged via
 PR #83 `0a31a83`, `tool_manager.py` merged via PR #84 `61b8834`,
-`pentx_common.py` pending review). It is linked from the
+`pentx_common.py` merged via PR #85 `32f3015`, `phase_scan.py` pending review).
+It is linked from the
 D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 
 Date: 2026-12-27.

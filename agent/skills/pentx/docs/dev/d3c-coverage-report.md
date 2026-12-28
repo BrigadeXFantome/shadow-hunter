@@ -11,9 +11,13 @@ PR #77). First D3c progressive reintegration merged via PR #83 (`0a31a83`):
 `omit` list with direct contract tests. Second progressive reintegration merged
 via PR #84 (`61b8834`): `lib/tool_manager.py` is removed from the main `omit`
 list using its existing direct hermetic tests. Third progressive reintegration
-(pending review): `lib/pentx_common.py` is removed from the main `omit` list
-using its existing direct and indirect tests. The existing core `>= 85%` and
-safety `>= 90%` thresholds remain unchanged.
+merged via PR #85 (`32f3015`): `lib/pentx_common.py` is removed from the main
+`omit` list using its existing direct and indirect tests. Fourth progressive
+reintegration (pending review): `lib/phase_scan.py` is removed from the main
+`omit` list using its existing direct and indirect tests, leaving only the
+explicit `lib/phase_recon.py`, `lib/phase_exploit.py`, and
+`lib/phase_vuln.py` exclusions. The existing core `>= 85%` and safety `>= 90%`
+thresholds remain unchanged.
 
 Date: 2026-12-27 (updated 2026-12-28).
 
@@ -50,18 +54,15 @@ Validation on Termux with Python 3.14.4 and coverage 7.18.0 on 2026-12-28:
   separate `pentx_common.py` floor, failure exit codes, missing/malformed data,
   workflow matrix/config contract, reduced core `omit` list, and unchanged
   core/safety thresholds).
-- Existing `ToolManagerHermeticTests` (4 direct tests in
-  `scripts/tests/test_hermetic_wrappers.py`) and `test_security_hygiene.py`
-  checks pass in the full suite.
-- Existing direct and indirect `pentx_common` tests (`test_hermetic_common.py`,
-  `test_common_store.py`, `test_security_hygiene.py`,
-  `test_network_policy.py`, and callers) pass in the full suite.
+- Existing direct and indirect `phase_scan` tests (`test_hermetic_phases.py`,
+  `test_security_hygiene.py`, and callers) pass in the full suite.
 - Core coverage (existing `pyproject.toml` denominator plus
-  `owscan_wrapper.py`, `tool_manager.py`, and `pentx_common.py`): **87.6%**
-  (36047 statements, 4482 missed; `>= 85%`).
+  `owscan_wrapper.py`, `tool_manager.py`, `pentx_common.py`, and
+  `phase_scan.py`): **87.6%** (36426 statements, 4527 missed; `>= 85%`).
+- `lib/phase_scan.py` in the default core run: **336/379 (88.7%)**.
 - `lib/tool_manager.py` in the default core run: **126/131 (96.2%)**.
 - `lib/pentx_common.py` in the default core run: **807/998 (80.9%)**.
-- Safety-module coverage: **93.4%** (`>= 90%`).
+- Safety-module coverage: **93.4%** (`>= 90%`; 11388 statements, 746 missed).
 - `test_security_hygiene.py`: production `shell=True` check passes.
 - `ruff check lib tests`, `mypy lib` (73 files), `bandit -q -r lib -lll -c
   pyproject.toml`, `compileall`, `test_docs_consistency.py` (7 tests), and
@@ -90,13 +91,16 @@ added in `scripts/tests/test_owscan_wrapper.py`. The second module,
 `lib/tool_manager.py`, was merged in PR #84 (`61b8834`); it is removed from
 `omit` and measures 126/131 statements (96.2%) in the default core run using
 its existing direct `ToolManagerHermeticTests` and security hygiene checks.
-The third module, `lib/pentx_common.py`, is removed from `omit` pending review
-and measures 807/998 statements (80.9%) in the default core run using existing
+The third module, `lib/pentx_common.py`, was merged via PR #85 (`32f3015`) and
+measures 807/998 statements (80.9%) in the default core run using existing
 direct and indirect tests (`test_hermetic_common.py`, `test_common_store.py`,
-`test_security_hygiene.py`, `test_network_policy.py`, and callers). The
-dedicated `coverage-legacy` report still measures all six legacy wrappers
-(84.1% aggregate, unchanged) and separately gates `pentx_common.py` (80.9%,
-`>= 75%`). The remaining phase modules (`phase_recon.py`, `phase_scan.py`,
+`test_security_hygiene.py`, `test_network_policy.py`, and callers). The fourth
+module, `lib/phase_scan.py`, is removed from `omit` pending review and measures
+336/379 statements (88.7%) in the default core run using existing direct and
+indirect tests (`test_hermetic_phases.py`, `test_security_hygiene.py`, and
+callers). The dedicated `coverage-legacy` report still measures all six legacy
+wrappers (84.1% aggregate, unchanged) and separately gates `pentx_common.py`
+(80.9%, `>= 75%`). The remaining phase modules (`phase_recon.py`,
 `phase_vuln.py`, `phase_exploit.py`) stay excluded pending separate reviewable
 changes. Core `>= 85%` and safety `>= 90%` must not be lowered.
 
@@ -107,8 +111,8 @@ and manual authorized-target runbook in
 pre-existing production defects recorded in the D3b baseline are fixed by PR
 #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
 (`b865414`); D3b and D3d are closed, and D3c progressive reintegration
-continues with the remaining excluded modules. `main` is at `61b8834` (updated
-2026-12-28).
+continues with the remaining excluded phase modules. `main` is at `32f3015`
+(updated 2026-12-28).
 
 ## Related documents
 

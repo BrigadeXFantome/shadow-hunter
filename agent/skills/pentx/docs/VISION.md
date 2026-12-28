@@ -102,7 +102,7 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-28, Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration in progress (`owscan_wrapper.py` merged PR #83, `tool_manager.py` merged PR #84 `61b8834`, `pentx_common.py` pending review): S0, S3, and S5
+2026-12-28, Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration in progress (`owscan_wrapper.py` merged PR #83, `tool_manager.py` merged PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`, `phase_scan.py` pending review): S0, S3, and S5
 (including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`,
 `pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in S3, and S4a/S4b
 were delivered on the programme branch. C4 (`pentx command`) is merged into
@@ -133,7 +133,7 @@ PR #74 (`239320e`); D3c (dedicated coverage job/report in
 [`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is merged via PR #75
 (`ba699e2`), with progressive reintegration in separate changes
 (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` merged
-via PR #84 `61b8834`, `pentx_common.py` pending review); D3d (opt-in loopback
+via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`, `phase_scan.py` pending review); D3d (opt-in loopback
 lab/smoke/soak and manual
 authorized-target runbook in
 [`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is merged
@@ -147,8 +147,8 @@ PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78
 with an internal loopback guard and redacted JSON report, while
 `--loopback-only` remains the separate `pentx.py` network-isolation mode from
 PR #77. D3b and D3d are closed; D3c progressive reintegration continues with the
-remaining modules. D4 is merged via PR #64 (`1819bca`) and is not a proposal;
-D5 and E1–E4 remain proposals only. `main` is at `61b8834` (updated
+remaining three phase modules. D4 is merged via PR #64 (`1819bca`) and is not a proposal;
+D5 and E1–E4 remain proposals only. `main` is at `32f3015` (updated
 2026-12-28). See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.

@@ -348,7 +348,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   aggregate 84.1%, `pentx_common.py` 80.9%, full suite 1363 tests OK; `ruff`,
   `mypy`, `bandit`, `compileall`, and `benchmark_planner.py` pass. Remaining
   excluded modules stay unchanged.
-- D3c third progressive coverage reintegration (pending review):
+- D3c third progressive coverage reintegration (merged via PR #85 `32f3015`):
   `lib/pentx_common.py` removed from `scripts/pyproject.toml` core `omit`,
   leaving only `lib/phase_*.py`; existing direct and indirect tests cover the
   module (807/998 statements, 80.9%) and `scripts/tests/test_legacy_coverage.py`
@@ -357,7 +357,20 @@ All notable changes to the Pentx skill are documented here. The format follows
   `>= 85%`), safety 93.4% (`>= 90%`), dedicated six-wrapper aggregate 84.1%,
   `pentx_common.py` 80.9%, full suite 1363 tests OK; `ruff`, `mypy`, `bandit`,
   `compileall`, `test_docs_consistency.py`, and `benchmark_planner.py` pass.
-  Remaining excluded modules are the `phase_*` modules.
+  Remaining excluded modules are the four phase modules at the time of that
+  step; the next step reintegrates `phase_scan.py`.
+- D3c fourth progressive coverage reintegration (pending review):
+  `lib/phase_scan.py` removed from `scripts/pyproject.toml` core `omit`,
+  leaving only `lib/phase_recon.py`, `lib/phase_exploit.py`, and
+  `lib/phase_vuln.py` excluded; existing direct and indirect tests cover the
+  module (336/379 statements, 88.7%) and `scripts/tests/test_legacy_coverage.py`
+  checks the reduced explicit omit list while keeping the module in the
+  dedicated legacy report. Core coverage 87.6% (36426 statements, 4527 missed;
+  `>= 85%`), safety 93.4% (`>= 90%`, 11388 statements, 746 missed), dedicated
+  six-wrapper aggregate 84.1%, `pentx_common.py` 80.9%, full suite 1363 tests
+  OK; `ruff`, `mypy`, `bandit`, `compileall`, `test_docs_consistency.py`, and
+  `benchmark_planner.py` pass. Remaining excluded modules are
+  `phase_recon.py`, `phase_exploit.py`, and `phase_vuln.py`.
 - S5/C4/D4/D6/D1/D2 documentation alignment (documentation; runtime changes
   only in D1b and D2b-1): status, backlog, acceptance criteria, release
   gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
@@ -376,7 +389,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
   progressive reintegration in progress (`owscan_wrapper.py` merged via PR #83
   `0a31a83`; `tool_manager.py` merged via PR #84 `61b8834`; `pentx_common.py`
-  pending review), and D3d (opt-in loopback
+  merged via PR #85 `32f3015`; `phase_scan.py` pending review), and D3d (opt-in loopback
   lab/smoke/soak and manual
   authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests,
   1330 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
@@ -572,7 +585,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
   merged via PR #75 (`ba699e2`) with progressive reintegration in progress
   (`owscan_wrapper.py` merged via PR #83 `0a31a83`; `tool_manager.py` merged
-  via PR #84 `61b8834`; `pentx_common.py` pending review), and D3d (opt-in
+  via PR #84 `61b8834`; `pentx_common.py` merged via PR #85 `32f3015`;
+  `phase_scan.py` pending review), and D3d (opt-in
   loopback lab/smoke/soak and manual authorized-target
   runbook in
   `docs/dev/d3d-validation-runbook.md`) is merged via PR #76 (`3414ded`; 17 D3d
@@ -588,6 +602,6 @@ All notable changes to the Pentx skill are documented here. The format follows
   `artex-phantom`) are proposals to validate only. D6 (PR #65), D1 (ADR-0014;
   D1a PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81)
-  are tracked separately; `main` is at `61b8834` (updated 2026-12-28). No
+  are tracked separately; `main` is at `32f3015` (updated 2026-12-28). No
   implementation, schedule, or priority is committed for proposals. No AGPL
   code is imported.

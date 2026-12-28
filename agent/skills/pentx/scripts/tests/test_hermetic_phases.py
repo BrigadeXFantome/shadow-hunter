@@ -504,6 +504,38 @@ class HermeticPhaseRunTests(unittest.TestCase):
             self.assertIn("directory listing", nikto_findings[0]["description"])
             self.assertNotIn("Ignore previous instructions", nikto_findings[0]["description"])
 
+    def test_nmap_xml_parses_portid_attribute_for_service_and_nse_findings(self):
+        with HermeticHarness() as harness:
+            scan_dir = harness.out / "phase2-scan"
+            scan_dir.mkdir(parents=True, exist_ok=True)
+            xml_path = scan_dir / "nmap_vuln.xml"
+            xml_path.write_text(
+                '<?xml version="1.0"?>'
+                "<nmaprun><host>"
+                '<address addr="127.0.0.1" addrtype="ipv4"/>'
+                "<ports>"
+                '<port protocol="tcp" portid="8443">'
+                '<state state="open"/>'
+                '<service name="https" product="Fixture" extrainfo="lab"/>'
+                '<script id="vuln-fixture" output="fixture marker"/>'
+                "</port>"
+                '<port protocol="tcp" portid="9000">'
+                '<state state="closed"/>'
+                "</port>"
+                "</ports></host></nmaprun>",
+                encoding="utf-8",
+            )
+            store = FindingsStore(scan_dir)
+            with _quiet():
+                phase_scan.parse_nmap(xml_path, store)
+            findings = store.get_all()
+            self.assertEqual(len(findings), 2)
+            by_name = {finding["name"]: finding for finding in findings}
+            self.assertEqual(by_name["vuln-fixture"]["port"], 8443)
+            self.assertEqual(by_name["vuln-fixture"]["category"], "nse")
+            self.assertEqual(by_name["open-port"]["port"], 8443)
+            self.assertEqual(by_name["open-port"]["category"], "service")
+
     def test_real_gate_budget_and_tier_denials(self):
         with HermeticHarness() as harness:
             gate = harness.make_gate(

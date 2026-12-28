@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _hermetic_harness import HermeticHarness
+from execution_policy import AdaptiveDirective, ExecutionMode, ImpactClass
 from pentx_common import FindingsStore, make_evidence_artifact
-from risk_gate import GateBlocked
+from risk_gate import ExecutionProfile, GateBlocked
 from run_context import ensure_context
 
 import pentx
@@ -339,6 +340,59 @@ class HermeticPhaseRunTests(unittest.TestCase):
                     harness.base_url,
                 )
             )
+
+    def test_phase4_cached_runtime_profile_does_not_bypass_gate_require(self):
+        with HermeticHarness() as harness:
+            gate = harness.make_gate(
+                mandate_overrides={"tier_limits": {"max_tier": 1}},
+                tag="runtime-profile-cache",
+            )
+            context = harness.context(phase=4, gate=gate)
+            cached_profile = ExecutionProfile(
+                level=6.0,
+                tier="Medium",
+                concurrency=2,
+                rate_limit=2.0,
+                timeout=20,
+                payload_depth="standard",
+                validation_level="poc",
+                reporting_level="detailed",
+            )
+            context.set_directive(
+                AdaptiveDirective(
+                    mode=ExecutionMode.EXECUTE_ADAPTIVE,
+                    profile=cached_profile,
+                    impact_class=ImpactClass.DEGRADING,
+                    constraints={"apply_profile": True},
+                )
+            )
+            self.assertIs(context.runtime_profile(), cached_profile)
+            phase4_dir = harness.out / "phase4-exploit"
+            store = FindingsStore(phase4_dir)
+            store.add(
+                "localhost",
+                80,
+                "web",
+                "sqli",
+                "High",
+                "Confirmed",
+                {"parameter": "id"},
+                "SQL injection fixture",
+                "Parameterized queries",
+                8.2,
+                evidence_artifact=FIXTURE_ARTIFACT,
+            )
+            with patch.object(phase_exploit, "have", return_value=True), patch.object(
+                phase_exploit, "run_cmd", return_value=("", "", 0)
+            ) as run_cmd:
+                with _quiet():
+                    phase_exploit.sqli_exploit(
+                        harness.base_url,
+                        phase4_dir,
+                        gate=gate,
+                        context=context,
+                    )
+            run_cmd.assert_not_called()
 
     def test_phase4_human_plan_authorization_and_safe_mode(self):
         with HermeticHarness() as harness:

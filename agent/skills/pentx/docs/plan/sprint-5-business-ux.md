@@ -22,8 +22,8 @@ scindé en D3a–D3d : D3a est le contrat/audit docs-only
 (fusionné PR #73), D3b (harnais hermétique et baseline) est fusionné (PR #74),
 D3c (job/rapport de couverture dédié
 [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
-(PR #75 `ba699e2`, réintégration progressive en changements séparés :
-`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` fusionné PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` en revue),
+(PR #75 `ba699e2`, réintégration progressive terminée :
+`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` fusionné PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue),
 D3d (lab loopback/smoke/soak/runbook cible réelle
 [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
 fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion). Les
@@ -34,8 +34,8 @@ PR #79 (`3a41b15`, gate), PR #80 (`78c80e8`, `portid` XML) et PR #81
 quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
 `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
 tandis que `--loopback-only` reste le mode réseau distinct de `pentx.py`
-(PR #77). D3b et D3d sont clôturés ; D3c réintégration progressive continue
-avec le module phase restant (`phase_vuln.py`). D4 est fusionné (PR #64) et n'est plus une
+(PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules
+legacy réintégrés et la modification finale `phase_vuln.py` en revue. D4 est fusionné (PR #64) et n'est plus une
 proposition ;
 D5/E1–E4 restent des propositions.
 Dépend de S3, S4a et S4b.
@@ -204,8 +204,9 @@ sandbox shell/Kali, outils dynamiques en deux étapes, planner
 persistant/orchestration bornée) sont des propositions à valider, sans
 engagement. D4 est fusionné (PR #64) ; D3a–D3d sont fusionnés, D3b/D3d sont
 clôturés, les correctifs D3b (PR #77, #79, #80, #81) et la validation
-quasi-réelle loopback (PR #78) sont fusionnés, et D3c réintégration progressive
-continue avec le module phase restant (`phase_vuln.py`). Détails et adaptations D5 inspirées d'`artex-phantom`
+quasi-réelle loopback (PR #78) sont fusionnés, et D3c est clôturé avec les sept
+modules legacy réintégrés et la modification finale `phase_vuln.py` en revue.
+Détails et adaptations D5 inspirées d'`artex-phantom`
 (sans code AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
 
 ## Critères d'acceptation
@@ -225,9 +226,9 @@ continue avec le module phase restant (`phase_vuln.py`). Détails et adaptations
   docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via
   PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
   scindé en D3a–D3d (D3a fusionné PR #73, D3b fusionné PR #74, D3c job/rapport
-  dédié fusionné PR #75 `ba699e2` avec réintégration progressive en cours
-  (`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` fusionné PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` en revue),
-  D3d fusionné PR #76 `3414ded`) ; correctifs D3b fusionnés
+  dédié fusionné PR #75 `ba699e2` avec réintégration progressive terminée
+  (`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` fusionné PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue),
+  D3d fusionné PR #76 `3414ded`) ; D3c clôturé ; correctifs D3b fusionnés
   (PR #77, #79, #80, #81), validation quasi-réelle loopback PR #78
   (`quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
   `--loopback-only` restant le mode réseau distinct de `pentx.py`, PR #77) ;

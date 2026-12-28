@@ -7,11 +7,12 @@ found during D3b are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
 loopback validation. This report does not change the core coverage
 denominator, `pyproject.toml`, CI thresholds, or safety floors. D3c enforces
 the dedicated floors in [`d3c-coverage-report.md`](d3c-coverage-report.md) and
-its progressive reintegration is in progress (`owscan_wrapper.py` merged via
+its progressive reintegration is complete (`owscan_wrapper.py` merged via
 PR #83 `0a31a83`, `tool_manager.py` merged via PR #84 `61b8834`,
 `pentx_common.py` merged via PR #85 `32f3015`, `phase_scan.py` merged via
 PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`,
-`phase_exploit.py` pending review).
+`phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending
+review).
 It is linked from the
 D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 

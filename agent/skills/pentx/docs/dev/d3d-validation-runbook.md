@@ -5,10 +5,12 @@ merge) and closed. It is built on the merged D3a contract, D3b hermetic
 harness, and D3c dedicated legacy coverage gate. D3b's four pre-existing
 defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`),
 and PR #81 (`b865414`); PR #78 (`4ef177e`) adds the separate opt-in quasi-real
-loopback runner. D3b and D3d are closed, and D3c progressive reintegration is
-in progress (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py`
-merged via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
-`phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` pending review). This runbook
+loopback runner. D3b and D3d are closed, and D3c is closed with all seven legacy
+modules reintegrated (`owscan_wrapper.py` merged via PR #83 `0a31a83`,
+`tool_manager.py` merged via PR #84 `61b8834`, `pentx_common.py` merged via PR
+#85 `32f3015`, `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py`
+merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`,
+final `phase_vuln.py` pending review). This runbook
 covers the opt-in loopback lab smoke run,
 the 4-hour manual/nightly soak, the manual authorized live-target procedure,
 and the related quasi-real/network opt-ins. Automated validation never

@@ -38,7 +38,7 @@
   via PR #75 (`ba699e2`) avec réintégration progressive en changements séparés
   (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py`
   fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85
-  `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` en revue) ; D3d (lab
+  `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue) ; D3d (lab
   loopback, smoke, soak 4 h et runbook
   cible réelle,
   [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
@@ -49,11 +49,11 @@
   (`b865414`, CSRF/BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation
   quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
   `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
-  désactivée par défaut. D3b et D3d sont clôturés ; D3c réintégration
-  progressive se poursuit avec le module phase restant
-  (`phase_vuln.py`). D4 est fusionné (PR #64)
+  désactivée par défaut. D3b et D3d sont clôturés ; D3c est clôturé avec les
+  sept modules legacy réintégrés et la modification finale `phase_vuln.py` en
+  revue. D4 est fusionné (PR #64)
   et ne fait plus partie des propositions ; D5 et E1–E4 restent à valider, sans
-  engagement d'implémentation. `main` est à `7485490` (mis à jour le
+  engagement d'implémentation. `main` est à `f3bdc93` (mis à jour le
   2026-12-28).
 
 ## Definition of Done d'une tâche
@@ -231,11 +231,11 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#85, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
+  PR #54–#88, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
   fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)),
   D3b (harnais hermétique et baseline fusionnés via PR #74, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)),
-  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md), `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` en revue),
+  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md), `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue),
   D3d (fusionné via PR #76 `3414ded`, [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)),
   correctifs D3b (PR #77, #79, #80, #81) et validation quasi-réelle loopback
   opt-in (PR #78, `quasi_real_validation.py --opt-in` ou
@@ -352,10 +352,11 @@ Critères complets dans
   11 388 statements, 746 manqués, 1363 tests OK), `phase_recon.py` est fusionné
   via PR #87 (`7485490`, 306/366 statements, 83,6 %, cœur 87,5 %, 36 792
   statements, 4 585 manqués, sûreté 93,4 %, 11 388 statements, 746 manqués,
-  1363 tests OK), et `phase_exploit.py` est en revue (218/275 statements,
-  79,3 %, cœur 87,5 %, 37 067 statements, 4 644 manqués, sûreté 93,4 %,
-  11 388 statements, 746 manqués, 1363 tests OK) ; seul `phase_vuln.py` reste
-  exclu sans abaisser cœur `>= 85 %` ni sûreté `>= 90 %`.
+  1363 tests OK), `phase_exploit.py` est fusionné via PR #88 (`f3bdc93`,
+  218/275 statements, 79,3 %), et le dernier module `phase_vuln.py` est en revue
+  (330/432 statements, 76,4 %, cœur 87,3 %, 37 499 statements, 4 746 manqués,
+  sûreté 93,4 %, 11 388 statements, 746 manqués, 1363 tests OK) ; aucun module
+  n'est exclu (`omit` vide), sans abaisser cœur `>= 85 %` ni sûreté `>= 90 %`.
 - D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) : fusionné dans
   `main` via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion),
   critères de sortie couverts par `scripts/d3d_validation.py`,
@@ -378,8 +379,8 @@ Critères complets dans
   (désactivé par défaut via `--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
   `--report`, garde loopback interne, rapport JSON rédigé) ; il n'accepte pas
   `--loopback-only`, qui appartient au mode réseau de `pentx.py`. D3b et D3d
-  sont clôturés ; D3c réintégration progressive se poursuit avec les modules
-  restants.
+  sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés et la
+  modification finale `phase_vuln.py` en revue.
 - D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. D4 est fusionné (PR #64, `1819bca`) et ne fait plus

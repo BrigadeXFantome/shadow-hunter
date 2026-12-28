@@ -50,8 +50,9 @@ partagés imposent un échec fermé avant tout effet de bord.
   `pentx storage`) via PR #71 (`4136d0a`) ; D2 est terminé (D2c différé). Les
   D3 est validé et scindé en D3a–D3d : D3a (PR #73), D3b (PR #74), D3c
   job/rapport dédié (PR #75 `ba699e2`, réintégration progressive en cours :
-  `owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` en revue) et
-  D3d (PR #76 `3414ded`) sont fusionnés ; les défauts D3b
+  `owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR
+  #84 `61b8834`, `pentx_common.py` en revue) et D3d (PR #76 `3414ded`) sont
+  fusionnés ; les défauts D3b
   sont corrigés par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`)
   et PR #81 (`b865414`), et la validation quasi-réelle loopback est ajoutée par
   PR #78 (`4ef177e`, `quasi_real_validation.py --opt-in` ou
@@ -60,7 +61,7 @@ partagés imposent un échec fermé avant tout effet de bord.
   sont clôturés ; D3 n'est plus une proposition. D4 est fusionné (PR #64) et
   n'est plus une proposition. Seules D5 et E1–E4 (scope évolutif, proxy
   obligatoire, sandbox, outils dynamiques, planner persistant/orchestration
-  bornée) restent à valider. `main` est à `0a31a83` (mis à jour le
+  bornée) restent à valider. `main` est à `61b8834` (mis à jour le
   2026-12-28).
 
 ## Points de vigilance

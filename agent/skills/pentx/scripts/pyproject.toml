@@ -20,11 +20,10 @@ exclude_dirs = ["tests", "output"]
 
 [tool.coverage.run]
 source = ["lib"]
-# Legacy tool wrappers and phase modules stay outside the unit coverage
-# denominator; S0-6 covers their command construction with security tests.
+# Legacy phase modules stay outside the unit coverage denominator; S0-6 covers
+# their command construction with security tests.
 omit = [
   "lib/phase_*.py",
-  "lib/pentx_common.py",
 ]
 
 [tool.coverage.report]

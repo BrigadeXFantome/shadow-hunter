@@ -8,7 +8,8 @@ loopback validation. This report does not change the core coverage
 denominator, `pyproject.toml`, CI thresholds, or safety floors. D3c enforces
 the dedicated floors in [`d3c-coverage-report.md`](d3c-coverage-report.md) and
 its progressive reintegration is in progress (`owscan_wrapper.py` merged via
-PR #83 `0a31a83`, `tool_manager.py` pending review). It is linked from the
+PR #83 `0a31a83`, `tool_manager.py` merged via PR #84 `61b8834`,
+`pentx_common.py` pending review). It is linked from the
 D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 
 Date: 2026-12-27.
@@ -43,9 +44,10 @@ coverage report --rcfile=/tmp/d3b-coverage.rc \
 ```
 
 Local run: **1303 tests OK**, coverage 7.18.0, Python from `.venv` on Termux.
-The committed `pyproject.toml` still excludes these seven modules from the core
-denominator; D3c implements the dedicated CI job/report while keeping
-`pyproject.toml` unchanged until separate progressive reintegration changes.
+At the D3b baseline, the committed `pyproject.toml` excluded these seven modules
+from the core denominator; D3c implements the dedicated CI job/report while
+keeping `pyproject.toml` unchanged until separate progressive reintegration
+changes.
 
 ## Per-module baseline
 

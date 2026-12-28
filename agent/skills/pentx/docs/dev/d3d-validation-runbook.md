@@ -7,7 +7,8 @@ defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`),
 and PR #81 (`b865414`); PR #78 (`4ef177e`) adds the separate opt-in quasi-real
 loopback runner. D3b and D3d are closed, and D3c progressive reintegration is
 in progress (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py`
-pending review). This runbook covers the opt-in loopback lab smoke run,
+merged via PR #84 `61b8834`, `pentx_common.py` pending review). This runbook
+covers the opt-in loopback lab smoke run,
 the 4-hour manual/nightly soak, the manual authorized live-target procedure,
 and the related quasi-real/network opt-ins. Automated validation never
 contacts an external target (updated 2026-12-28).

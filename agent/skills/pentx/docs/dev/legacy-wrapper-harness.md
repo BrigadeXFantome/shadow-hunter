@@ -9,14 +9,16 @@ manual authorized-target runbook merged via PR #76 (`3414ded`; 17 D3d tests,
 [`d3d-validation-runbook.md`](d3d-validation-runbook.md)). First progressive
 D3c module merged via PR #83 (`0a31a83`): `lib/owscan_wrapper.py` is removed
 from the main coverage `omit` list with direct contract tests. Second
-progressive D3c module (pending review): `lib/tool_manager.py` is removed from
-the main `omit` list using its existing direct hermetic tests. The four D3b
-defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`),
-and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real loopback
-validation (`scripts/quasi_real_validation.py --opt-in` or
+progressive D3c module merged via PR #84 (`61b8834`): `lib/tool_manager.py` is
+removed from the main `omit` list using its existing direct hermetic tests.
+Third progressive D3c module (pending review): `lib/pentx_common.py` is removed
+from the main `omit` list using its existing direct and indirect tests. The
+four D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+(`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real
+loopback validation (`scripts/quasi_real_validation.py --opt-in` or
 `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON report;
 `--loopback-only` remains the separate `pentx.py` network-isolation mode from
-PR #77). D3b and D3d are closed; `main` is at `0a31a83` (updated 2026-12-28).
+PR #77). D3b and D3d are closed; `main` is at `61b8834` (updated 2026-12-28).
 This document defines the
 audit, scope, and acceptance contract for D3. It does not change runtime
 behavior, tests, or the coverage configuration.
@@ -35,7 +37,7 @@ real/soak validation cannot be conflated:
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
 | D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md); four pre-existing defects fixed by PR #77, #79, #80, #81; closed |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); `owscan_wrapper.py` reintegrated via PR #83 (`0a31a83`), `tool_manager.py` pending review; remaining modules in separate changes |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); `owscan_wrapper.py` reintegrated via PR #83 (`0a31a83`), `tool_manager.py` merged via PR #84 (`61b8834`), `pentx_common.py` pending review; remaining `phase_*` modules in separate changes |
 | D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)); closed |
 
 D3a is complete when this contract is reviewed and linked from the testing,
@@ -62,17 +64,20 @@ The operator-approved direction for D3 is:
 
 ## Audit baseline
 
-### Coverage perimeter today
+### Coverage perimeter at the D3a audit
 
-[`scripts/pyproject.toml`](../../scripts/pyproject.toml) excludes the following
-patterns from the core coverage denominator:
+At the D3a audit, [`scripts/pyproject.toml`](../../scripts/pyproject.toml)
+excluded the following patterns from the core coverage denominator:
 
 - `lib/phase_*.py` (four modules)
 - `lib/owscan_wrapper.py`
 - `lib/tool_manager.py`
 - `lib/pentx_common.py`
 
-The excluded perimeter contains **4,853 lines** across seven files:
+Progressive reintegration (PR #83, PR #84, and the pending `pentx_common.py`
+change) has since left only `lib/phase_*.py` in that list; the audit table below
+remains the historical D3a baseline. The excluded perimeter contains **4,853
+lines** across seven files:
 
 | Module | Lines | Entry points and responsibility | Safety/context behavior and side effects | Existing tests | Priority gaps |
 |---|---:|---|---|---|---|
@@ -82,7 +87,7 @@ The excluded perimeter contains **4,853 lines** across seven files:
 | `phase_exploit.py` | 497 | `run`, `_gate_profile`, PoC recapture, SQLi exploit, auth check, banner verification, and post-exploitation/lateral/exfiltration/persistence/token/credential checks | Uses gate profiles for `PROBE`, `DATA_ACCESS`, `CRED_BRUTE`, and `EXPLOIT_OTHER`; honors safe mode plus human coverage; imports Phase 3 context; writes Phase 4 artifacts; defaults to non-destructive finding-based checks | Gate/profile/blocking tests in `test_phase_exploit_profile.py`; safe-mode exit in `test_run_context.py` | Full phase run with a real gate/run context; denied budget/tier/scope paths; human-authorization requirement; context snapshot import; fake sqlmap and loopback fallback; no Tier 3/destructive execution in tests |
 | `owscan_wrapper.py` | 207 | `owscan_available`, `run_owscan`, `_parse_owscan_output`, remediation, CVSS mapping | Runs a local PHP script or executable via subprocess without shell; writes a log under the output directory; has no intrinsic `RunContext`, gate, or scope check, so callers must enforce them | Mocked command-construction check in `test_security_hygiene.py` | Availability/error/timeout paths; command failure and missing binary; parser fixtures; output path handling; integration boundary proving gate/scope checks cannot be bypassed |
 | `tool_manager.py` | 215 | `have`, `run_cmd`, `onex_available`, `onex_install`, `install_missing`, `list_available_tools`, `check_pentx_tools`, `auto_install_missing`, `main` | Installation wrapper around local `onex`; invokes `sh` and `run_cmd` without a shell; mutates host tool availability when invoked for real; no mission gate/scope by design | No-shell/argument checks and mocked install/unknown-command tests in `test_security_hygiene.py` | Fake `onex`/`PATH` tests; timeout/return-code and binary-not-found behavior; `tools.dat` parsing; aggregate success/failure counts; no real installation in tests |
-| `pentx_common.py` | 1,743 | Shared `FindingsStore`, evidence artifact/inventory/prune helpers, redaction, HTTP profile/observation/pacing, `http_request`/`_http_raw`, `port_scan`, `dir_brute`, tool lookup, `run_cmd`, and CLI | Shared by core and wrappers; stores content-addressed evidence, redacts findings, writes JSONL/files, performs HTTP/socket operations, and has no intrinsic per-request scope gate | Direct and indirect use across `test_common_store.py`, `test_evidence_integrity.py`, `test_graph_ingest.py`, `test_action_executor_adaptation.py`, and `test_storage_cli.py`, but the module is outside coverage measurement | Separate direct measurement; HTTP/TCP helper contracts and timeouts; loopback `http_request`/`port_scan`/`dir_brute`; redaction and observation hooks; evidence inventory/prune failure paths; classification of shared-core versus legacy-adapter helpers |
+| `pentx_common.py` | 1,743 | Shared `FindingsStore`, evidence artifact/inventory/prune helpers, redaction, HTTP profile/observation/pacing, `http_request`/`_http_raw`, `port_scan`, `dir_brute`, tool lookup, `run_cmd`, and CLI | Shared by core and wrappers; stores content-addressed evidence, redacts findings, writes JSONL/files, performs HTTP/socket operations, and has no intrinsic per-request scope gate | Direct and indirect use across `test_common_store.py`, `test_evidence_integrity.py`, `test_graph_ingest.py`, `test_action_executor_adaptation.py`, and `test_storage_cli.py`, but at the D3a audit the module was outside coverage measurement | Separate direct measurement; HTTP/TCP helper contracts and timeouts; loopback `http_request`/`port_scan`/`dir_brute`; redaction and observation hooks; evidence inventory/prune failure paths; classification of shared-core versus legacy-adapter helpers |
 
 Tests that touch the excluded modules are targeted and mostly mock one function
 or command boundary. There is currently no end-to-end scenario that runs a full
@@ -116,7 +121,8 @@ report for all seven modules in
 integration decision. The baseline is informational and does not alter the
 existing core or safety thresholds: 1303 tests pass locally; the six legacy
 wrappers aggregate 84.1% (minimum per-module 76.3%), `pentx_common.py` is
-80.3%, and the seven-module total is 82.7%. `pyproject.toml` remains unchanged.
+80.3%, and the seven-module total is 82.7%. At that baseline, `pyproject.toml`
+remains unchanged.
 
 ## Harness contract (D3b)
 
@@ -205,14 +211,18 @@ suite continues to include the production `shell=True` guard. See
 The first progressive reintegration step, merged via PR #83 (`0a31a83`),
 removes `lib/owscan_wrapper.py` from the main `pyproject.toml` `omit` list and
 adds direct contract tests in `scripts/tests/test_owscan_wrapper.py` (91/91
-statements, 100.0%). The second step (pending review) removes
+statements, 100.0%). The second step, merged via PR #84 (`61b8834`), removes
 `lib/tool_manager.py` from the main `omit` list using its existing direct
 `ToolManagerHermeticTests` (4 tests) and security hygiene checks (126/131
 statements, 96.2%); core coverage is 87.8% (`>= 85%`) and safety coverage 93.4%
-(`>= 90%`). The dedicated legacy report still measures all six wrappers
-(84.1% aggregate) and 100.0% for `owscan_wrapper.py`. The remaining modules
-(`phase_recon.py`, `phase_scan.py`, `phase_vuln.py`, `phase_exploit.py`) and
-`pentx_common.py` stay excluded pending separate reviewable changes.
+(`>= 90%`). The third step (pending review) removes `lib/pentx_common.py` from
+the main `omit` list using its existing direct and indirect tests (807/998
+statements, 80.9%); core coverage is 87.6% (36047 statements, 4482 missed;
+`>= 85%`) and safety coverage 93.4% (`>= 90%`). The dedicated legacy report
+still measures all six wrappers (84.1% aggregate) and separately gates
+`pentx_common.py` (80.9%, `>= 75%`). The remaining modules (`phase_recon.py`,
+`phase_scan.py`, `phase_vuln.py`, `phase_exploit.py`) stay excluded pending
+separate reviewable changes.
 
 Exact job names and coverage command flags are implementation details of D3c,
 not D3a.
@@ -251,9 +261,10 @@ not D3a.
       core `>= 85%` and safety `>= 90%` preserved (`pentx_common.py` separately
       after its direct contract tests). First module `owscan_wrapper.py`
       reintegrated via PR #83 (`0a31a83`) with direct tests and no threshold
-      change; second module `tool_manager.py` pending review with existing
-      direct hermetic tests and no threshold change; remaining modules stay
-      excluded.
+      change; second module `tool_manager.py` merged via PR #84 (`61b8834`)
+      with existing direct hermetic tests and no threshold change; third module
+      `pentx_common.py` pending review with existing direct and indirect tests
+      and no threshold change; remaining `phase_*` modules stay excluded.
 - [x] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
       automated; no external target in CI. Merged via PR #76 (`3414ded`; 17

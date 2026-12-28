@@ -23,7 +23,7 @@ scindé en D3a–D3d : D3a est le contrat/audit docs-only
 D3c (job/rapport de couverture dédié
 [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
 (PR #75 `ba699e2`, réintégration progressive en changements séparés :
-`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` en revue),
+`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` en revue),
 D3d (lab loopback/smoke/soak/runbook cible réelle
 [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
 fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion). Les
@@ -226,7 +226,7 @@ continue avec les modules restants. Détails et adaptations D5 inspirées d'`art
   PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
   scindé en D3a–D3d (D3a fusionné PR #73, D3b fusionné PR #74, D3c job/rapport
   dédié fusionné PR #75 `ba699e2` avec réintégration progressive en cours
-  (`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` en revue),
+  (`owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR #84 `61b8834`, `pentx_common.py` en revue),
   D3d fusionné PR #76 `3414ded`) ; correctifs D3b fusionnés
   (PR #77, #79, #80, #81), validation quasi-réelle loopback PR #78
   (`quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,

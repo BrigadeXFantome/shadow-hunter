@@ -13,7 +13,7 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration in progress (`owscan_wrapper.py` merged PR #83, `tool_manager.py` pending review): S0 (PR #20) and
+> replayable artifact. Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration in progress (`owscan_wrapper.py` merged PR #83, `tool_manager.py` merged PR #84 `61b8834`, `pentx_common.py` pending review): S0 (PR #20) and
 > S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
 > `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
 > milestone; S4a/S4b were delivered via PR #44–#52. S5 tasks and C1–C3 were
@@ -48,7 +48,8 @@ metadata:
 > [`docs/dev/d3c-coverage-report.md`](docs/dev/d3c-coverage-report.md)) is
 > merged via PR #75 (`ba699e2`), with progressive reintegration in separate
 > changes (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py`
-> pending review); D3d (opt-in loopback lab, short
+> merged via PR #84 `61b8834`, `pentx_common.py` pending review); D3d (opt-in
+> loopback lab, short
 > smoke, 4-hour soak, and manual runbook in
 > [`docs/dev/d3d-validation-runbook.md`](docs/dev/d3d-validation-runbook.md))
 > is merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four
@@ -63,7 +64,7 @@ metadata:
 > opt-in `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
 > D3c progressive reintegration continues with the remaining modules. D4 is
 > merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4
-> remain proposals only, not committed functionality. `main` is at `0a31a83`
+> remain proposals only, not committed functionality. `main` is at `61b8834`
 > (updated 2026-12-28).
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.

@@ -45,10 +45,11 @@ hard-deny override). Do not delete them blindly.
   dedicated `coverage-legacy` job and report in
   [`d3c-coverage-report.md`](d3c-coverage-report.md) via PR #75 (`ba699e2`) on
   Python 3.11–3.14 (`>= 70%` aggregate, `>= 60%` per legacy wrapper, `>= 75%`
-  separately for `pentx_common.py`). First progressive D3c step (pending
-  review): `owscan_wrapper.py` removed from `pyproject.toml` `omit` with direct
-  tests, core coverage 87.7% and safety 93.4%; remaining modules stay excluded
-  in separate changes. D3d merged via PR
+  separately for `pentx_common.py`). First progressive D3c step merged via PR
+  #83 (`0a31a83`): `owscan_wrapper.py` removed from `pyproject.toml` `omit` with
+  direct tests. Second step (pending review): `tool_manager.py` removed from
+  `omit` with its existing direct hermetic tests, core coverage 87.8% and safety
+  93.4%; remaining modules stay excluded in separate changes. D3d merged via PR
   #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge) with the opt-in loopback
   lab, short smoke profile, simulated 4-hour soak profile, and manual
   authorized-target runbook in
@@ -136,8 +137,9 @@ quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
 deferred. D3 is validated and split into D3a–D3d: D3a (docs-only
 audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
 baseline) is merged via PR #74 (`239320e`), D3c (dedicated coverage job/report)
-is merged via PR #75 (`ba699e2`) with progressive reintegration remaining the
-next `todo`, and D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual
+is merged via PR #75 (`ba699e2`) with progressive reintegration in progress
+(`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` pending
+review), and D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual
 authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
 PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
@@ -145,7 +147,7 @@ PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
 (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
 internal loopback guard, redacted JSON report), and `--loopback-only` is the
 separate `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
-`main` is at `b865414` (updated 2026-12-28). D4 is merged (PR #64) and is not a
+`main` is at `0a31a83` (updated 2026-12-28). D4 is merged (PR #64) and is not a
 proposal; D5 and E1–E4 remain proposals to validate. Before any implementation,
 each accepted proposal must add fail-closed tests. Required D2 coverage:
 
@@ -206,15 +208,18 @@ sequence is:
   main denominator. Automated live validation is loopback lab only. The four
   pre-existing defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`),
   PR #80 (`78c80e8`), and PR #81 (`b865414`), each with regression tests.
-- **D3c (dedicated job/report done, PR #75 `ba699e2`; first progressive module
-  `owscan_wrapper.py` pending review):** the dedicated coverage job enforces
-  explicit floors (`>= 70%` aggregate and `>= 60%` per module for the six legacy
-  wrappers; `>= 75%` separately for `pentx_common.py`) on Python 3.11–3.14.
-  `scripts/tests/test_owscan_wrapper.py` adds direct contracts and
-  `owscan_wrapper.py` is removed from `pyproject.toml` `omit` (91/91 statements,
-  100.0%; core 87.7%, safety 93.4%). Remaining modules are progressively
-  reintegrated into the main denominator as separate reviewable changes. Core
-  coverage `>= 85%` and safety coverage `>= 90%` must never be lowered. See
+- **D3c (dedicated job/report done, PR #75 `ba699e2`; `owscan_wrapper.py`
+  merged via PR #83 `0a31a83`; `tool_manager.py` pending review):** the
+  dedicated coverage job enforces explicit floors (`>= 70%` aggregate and
+  `>= 60%` per module for the six legacy wrappers; `>= 75%` separately for
+  `pentx_common.py`) on Python 3.11–3.14. `scripts/tests/test_owscan_wrapper.py`
+  adds direct contracts and `owscan_wrapper.py` is removed from
+  `pyproject.toml` `omit` (91/91 statements, 100.0%). `tool_manager.py` is
+  removed from `omit` with its existing direct `ToolManagerHermeticTests` and
+  measures 126/131 statements (96.2%); core coverage is 87.8% and safety 93.4%.
+  Remaining modules are progressively reintegrated into the main denominator as
+  separate reviewable changes. Core coverage `>= 85%` and safety coverage
+  `>= 90%` must never be lowered. See
   [`d3c-coverage-report.md`](d3c-coverage-report.md).
 - **D3d (done and closed, PR #76 `3414ded`):**
   `scripts/d3d_validation.py` adds the disabled-by-default opt-in loopback lab

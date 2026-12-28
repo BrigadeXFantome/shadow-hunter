@@ -280,16 +280,17 @@ All notable changes to the Pentx skill are documented here. The format follows
   hermetic tests OK, full suite 1303 tests OK; six legacy wrappers 84.1%
   (minimum 76.3%), `pentx_common.py` 80.3%, seven-module total 82.7%;
   `pyproject.toml` and core/safety thresholds unchanged. Merged into `main` via
-  PR #74 (`239320e`). Pre-existing production defects found during D3b are
-  documented for a separate fix PR.
+  PR #74 (`239320e`). The four pre-existing production defects found during D3b
+  were fixed in separate PRs #77 (`4a93593`), #79 (`3a41b15`), #80 (`78c80e8`),
+  and #81 (`b865414`); D3b is closed.
 - D3c dedicated legacy coverage job/report (merged via PR #75, `ba699e2`):
   `.github/workflows/tests.yml` adds the `coverage-legacy` job on Python
   3.11–3.14; `scripts/coverage-legacy.toml`, `scripts/check_legacy_coverage.py`,
   and `scripts/tests/test_legacy_coverage.py` enforce `>= 70%` aggregate and
   `>= 60%` per legacy wrapper, `>= 75%` separately for `pentx_common.py`, and a
   fail-closed report; core `>= 85%`, safety `>= 90%`, `pyproject.toml`, and the
-  `shell=True` guard remain unchanged; progressive reintegration remains
-  separate reviewable changes. Local validation: 1313 tests OK, dedicated report
+  `shell=True` guard remain unchanged; progressive reintegration remains the
+  next `todo` in separate reviewable changes. Local validation: 1313 tests OK, dedicated report
   six wrappers 84.0% aggregate (minimum 76.3%), `pentx_common.py` 80.3%, core
   coverage 87.6%, safety coverage 93.4%; `test_legacy_coverage` 10 tests OK.
   Report in `docs/dev/d3c-coverage-report.md`.
@@ -308,10 +309,23 @@ All notable changes to the Pentx skill are documented here. The format follows
   cleanup status; explicit `--keep-artifacts` retention;
   schedule/`workflow_dispatch` soak workflow with 290-minute timeout and report
   artifact; runbook for smoke, soak, and manual authorized targets requiring
-  explicit written authorization and a signed mandate. Implemented on
-  `feat/d3d-soak-validation` pending review/merge. Local validation: 17 D3d
-  tests OK, full suite 1330 tests OK, core coverage 87.7%, safety coverage
-  93.4%.
+  explicit written authorization and a signed mandate. Merged into `main` via
+  PR #76 (`3414ded`; 17 D3d tests, full suite 1330 tests OK at merge, core
+  coverage 87.7%, safety coverage 93.4%); D3d is closed.
+- Opt-in network isolation and HTTP hardening (PR #77, `4a93593`):
+  `pentx.py --offline` blocks all network access including loopback and all
+  subprocess execution; `pentx.py --loopback-only` permits Python networking
+  only to literal loopback hosts (`localhost`, `127.0.0.0/8`, `::1`), blocks
+  external DNS/connections/redirects, and blocks all subprocess execution. The
+  flags are mutually exclusive, opt-in, process-wide for the CLI run, restored
+  on exit, and implemented in `scripts/lib/network_policy.py`; `--skip-nuclei`
+  is now honored, and raw HTTP handling is corrected.
+- Opt-in quasi-real loopback validation (PR #78, `4ef177e`):
+  `scripts/quasi_real_validation.py` is disabled by default and requires
+  `--opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`, supports `--report`, enforces an
+  internal loopback guard, never targets an external host, and writes a
+  redacted JSON report. It does not accept `--loopback-only`; that flag remains
+  the separate `pentx.py` network-isolation mode from PR #77.
 
 ### Changed
 
@@ -331,11 +345,19 @@ All notable changes to the Pentx skill are documented here. The format follows
   D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
   (hermetic harness and baseline) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
-  progressive reintegration pending separate changes, and D3d (opt-in loopback
-  lab/smoke/soak and manual authorized-target runbook) is implemented on
-  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 are recorded
-  only as proposals to validate (no
-  implementation commitment), including the D5 artex-phantom-inspired
+  progressive reintegration remaining the next `todo` in separate changes, and
+  D3d (opt-in loopback lab/smoke/soak and manual authorized-target runbook) is
+  merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four
+  D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
+  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
+  or `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON
+  report), while `--loopback-only` remains the separate `pentx.py`
+  network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive
+  reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and
+  is no longer a proposal; D5 and E1–E4 are recorded only as proposals to
+  validate (no implementation commitment), including the D5
+  artex-phantom-inspired
   scope-proposal, mandatory traffic
   proxy, sandboxed shell/Kali, two-stage dynamic tooling, and persistent
   event-driven planner/bounded orchestration concepts; no AGPL code is
@@ -404,6 +426,16 @@ All notable changes to the Pentx skill are documented here. The format follows
 - `pentx.py --tools` now dispatches through `tool_manager.main(argv)` instead
   of importing the nonexistent `main` symbol, and tool manager CLI errors are
   propagated as a nonzero exit status.
+- `_http_raw` now terminates bodyless requests correctly and reports the actual
+  HTTP status; `--skip-nuclei` is respected by the scan path (PR #77,
+  `4a93593`).
+- `phase_exploit._gate_profile` now applies `gate.require` check(s) before using
+  a cached runtime profile (PR #79, `3a41b15`).
+- `phase_scan.parse_nmap` now reads the `portid` XML attribute so open-port and
+  vulnerability findings retain their port instead of `port=0` (PR #80,
+  `78c80e8`).
+- `phase_vuln.csrf_checks` now guards the optional `BeautifulSoup` import and
+  preserves CSRF checks when `bs4` is unavailable (PR #81, `b865414`).
 
 ### Security
 
@@ -506,12 +538,21 @@ All notable changes to the Pentx skill are documented here. The format follows
   test, CI, or coverage-setting changes), D3b (hermetic harness and baseline in
   `docs/dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
-  merged via PR #75 (`ba699e2`) with progressive reintegration pending separate
-  changes, and D3d (opt-in loopback lab/smoke/soak and manual authorized-target
-  runbook in `docs/dev/d3d-validation-runbook.md`) is implemented on
-  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4
-  (including D5 adaptations inspired by `artex-phantom`) are proposals to
-  validate only; D4 (PR #64), D6 (PR #65), D1 (ADR-0014; D1a PR #66, D1b
-  PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69), D2b-1 (PR #70,
-  merged), and D2b-2 (PR #71, merged) are tracked separately. No implementation,
-  schedule, or priority is committed for proposals. No AGPL code is imported.
+  merged via PR #75 (`ba699e2`) with progressive reintegration remaining the
+  next `todo` in separate changes, and D3d (opt-in loopback lab/smoke/soak and
+  manual authorized-target runbook in `docs/dev/d3d-validation-runbook.md`) is
+  merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four
+  D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
+  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
+  or `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON
+  report), while `--loopback-only` remains the separate `pentx.py`
+  network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive
+  reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and
+  is not a proposal; D5 and E1–E4 (including D5 adaptations inspired by
+  `artex-phantom`) are proposals to validate only. D6 (PR #65), D1 (ADR-0014;
+  D1a PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
+  D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81)
+  are tracked separately; `main` is at `b865414` (updated 2026-12-28). No
+  implementation, schedule, or priority is committed for proposals. No AGPL
+  code is imported.

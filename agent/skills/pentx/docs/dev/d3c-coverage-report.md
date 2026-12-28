@@ -1,9 +1,14 @@
 # D3c Dedicated Legacy Coverage Report
 
-Status: D3c dedicated coverage job/report merged via PR #75 (`ba699e2`). The
-main coverage denominator in `scripts/pyproject.toml` is unchanged; progressive
-removal of the excluded modules remains separate reviewable changes after the
-dedicated floors hold in CI.
+Status: D3c dedicated coverage job/report merged via PR #75 (`ba699e2`); D3d
+is merged via PR #76 (`3414ded`), the four D3b defects are fixed by PR #77,
+#79, #80, and #81, and PR #78 adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+disabled by default, internal loopback guard, redacted JSON report;
+`--loopback-only` remains the separate `pentx.py` network-isolation mode from
+PR #77). The main coverage denominator in `scripts/pyproject.toml` is
+unchanged; progressive removal of the excluded modules remains the next `todo`
+in separate reviewable changes after the dedicated floors hold in CI.
 
 Date: 2026-12-27.
 
@@ -62,12 +67,14 @@ Progressive reintegration into the main coverage denominator is intentionally
 not part of this dedicated job/report change. Each module removal remains a
 separate reviewable change, preserving core `>= 85%` and safety `>= 90%`;
 `pentx_common.py` is considered separately after its direct contract tests.
-D3d real/soak validation is implemented on `feat/d3d-soak-validation` (pending
-review/merge) with the opt-in loopback lab, smoke, simulated 4-hour soak, and
-manual authorized-target runbook in
-[`d3d-validation-runbook.md`](d3d-validation-runbook.md). Pre-existing
-production defects recorded in the D3b baseline are unchanged and remain for a
-separate fix PR.
+D3d real/soak validation is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
+tests OK at merge) with the opt-in loopback lab, smoke, simulated 4-hour soak,
+and manual authorized-target runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md). The four
+pre-existing production defects recorded in the D3b baseline are fixed by PR
+#77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
+(`b865414`); D3b and D3d are closed, and D3c progressive reintegration remains
+the next lot. `main` is at `b865414` (updated 2026-12-28).
 
 ## Related documents
 

@@ -22,11 +22,20 @@ scindé en D3a–D3d : D3a est le contrat/audit docs-only
 (fusionné PR #73), D3b (harnais hermétique et baseline) est fusionné (PR #74),
 D3c (job/rapport de couverture dédié
 [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
-(PR #75 `ba699e2`, réintégration progressive en changements séparés), D3d (lab
-loopback/smoke/soak/runbook cible réelle
+(PR #75 `ba699e2`, réintégration progressive restant le prochain `todo` en
+changements séparés), D3d (lab loopback/smoke/soak/runbook cible réelle
 [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
-implémenté sur `feat/d3d-soak-validation` en attente de revue/merge ;
-D4–D5/E1–E4 restent des propositions.
+fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion). Les
+quatre défauts préexistants D3b sont corrigés par PR #77 (`4a93593`, HTTP brut,
+`--skip-nuclei`, isolation réseau opt-in `--offline`/`--loopback-only`),
+PR #79 (`3a41b15`, gate), PR #80 (`78c80e8`, `portid` XML) et PR #81
+(`b865414`, CSRF/BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation
+quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
+`PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
+tandis que `--loopback-only` reste le mode réseau distinct de `pentx.py`
+(PR #77). D3b et D3d sont clôturés ; D3c réintégration progressive reste le
+prochain lot. D4 est fusionné (PR #64) et n'est plus une proposition ;
+D5/E1–E4 restent des propositions.
 Dépend de S3, S4a et S4b.
 **Effort :** 7–9 j-h
 **Objectif :** rendre l'autonomie lisible pour l'opérateur et défendable pour le
@@ -188,12 +197,14 @@ chemins rapides snapshot sans affaiblissement des validations/secrets. D6
 worker subprocess, allowlist, traces) est fusionné via PR #66 (`517f34b`) et
 D1b (câblage `CompensationController`, simulation `noop` subprocess, mapping
 d'erreurs, tests) via PR #67 (`9f55d68`).
-D3, D5 et E1–E4 (harnais, architecture/ADR ; scope
-évolutif, proxy réseau obligatoire, sandbox shell/Kali, outils dynamiques en
-deux étapes, planner persistant/orchestration bornée) sont des propositions à
-valider, sans engagement. Détails et adaptations D5 inspirées
-d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
-`implementation-plan.md`.
+D5 et E1–E4 (architecture/ADR ; scope évolutif, proxy réseau obligatoire,
+sandbox shell/Kali, outils dynamiques en deux étapes, planner
+persistant/orchestration bornée) sont des propositions à valider, sans
+engagement. D4 est fusionné (PR #64) ; D3a–D3d sont fusionnés, D3b/D3d sont
+clôturés, les correctifs D3b (PR #77, #79, #80, #81) et la validation
+quasi-réelle loopback (PR #78) sont fusionnés, et D3c réintégration progressive
+reste le prochain lot. Détails et adaptations D5 inspirées d'`artex-phantom`
+(sans code AGPL) dans `status.md`, `backlog.md` et `implementation-plan.md`.
 
 ## Critères d'acceptation
 
@@ -212,8 +223,13 @@ d'`artex-phantom` (sans code AGPL) dans `status.md`, `backlog.md` et
   docs-only) via PR #69 (`7746dad`), D2b-1 via PR #70 (`3e5eba3`) et D2b-2 via
   PR #71 (`4136d0a`) ; D1 et D2 sont terminés (D2c différé) ; D3 validé et
   scindé en D3a–D3d (D3a fusionné PR #73, D3b fusionné PR #74, D3c job/rapport
-  dédié fusionné PR #75 `ba699e2`, D3d implémenté sur `feat/d3d-soak-validation`
-  en attente de revue/merge) ; propositions D4–D5 et E1–E4 non implémentées.
+  dédié fusionné PR #75 `ba699e2` avec réintégration progressive restant le
+  prochain `todo`, D3d fusionné PR #76 `3414ded`) ; correctifs D3b fusionnés
+  (PR #77, #79, #80, #81), validation quasi-réelle loopback PR #78
+  (`quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
+  `--loopback-only` restant le mode réseau distinct de `pentx.py`, PR #77) ;
+  D3b et D3d sont clôturés ; D4 est fusionné (PR #64) et ne fait plus partie
+  des propositions ; D5 et E1–E4 ne sont pas implémentées.
 
 ## Démo
 

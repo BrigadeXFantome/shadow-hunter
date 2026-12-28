@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; S0, S3, and S5 are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5` (S1/S2 shipped in S3; S4a/S4b in the programme branch). C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4 (benchmark stability and graph snapshot performance) via PR #64 (`1819bca`); D6 (documentation drift guardrail) via PR #65 (`c8c7869`). D1 (compensation runner and controller wiring, ADR-0014) is complete: D1a is merged via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), and D1 closeout via PR #68 (`006f83b`) and D2a (retention/compaction and configuration contract, ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 (fail-closed `StorageRetentionConfig` with sources, hash-chained `mission/retention.jsonl` ledger, SQLite snapshot v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with immutable archives) is merged into `main` via PR #70 (`3e5eba3`). D2b-2 (ops rotation, evidence pruning, `pentx storage status|compact|prune` CLI) is merged into `main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic rotation of other audit chains) is deferred. Planner benchmark passes; graph benchmark remains pending clean-device confirmation under thermal throttling. D3 is validated and split into D3a–D3d: D3a (docs-only audit/contract, `dev/legacy-wrapper-harness.md`) is merged via PR #73 (`ad35433`); D3b (hermetic harness and informational coverage baseline, `dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`); D3c (dedicated coverage job/report, `dev/d3c-coverage-report.md`) is merged via PR #75 (`ba699e2`), with progressive reintegration pending separate changes; D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual runbook in `dev/d3d-validation-runbook.md`) is implemented on `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 remain proposals only (updated 2026-12-27).**
+Status: **Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3b/D3d are closed and D3c progressive reintegration remains next; S0, S3, and S5 are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5` (S1/S2 shipped in S3; S4a/S4b in the programme branch). C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`); D4 (benchmark stability and graph snapshot performance) via PR #64 (`1819bca`); D6 (documentation drift guardrail) via PR #65 (`c8c7869`). D1 (compensation runner and controller wiring, ADR-0014) is complete: D1a is merged via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), and D1 closeout via PR #68 (`006f83b`) and D2a (retention/compaction and configuration contract, ADR-0015, docs-only) via PR #69 (`7746dad`). D2b-1 (fail-closed `StorageRetentionConfig` with sources, hash-chained `mission/retention.jsonl` ledger, SQLite snapshot v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with immutable archives) is merged into `main` via PR #70 (`3e5eba3`). D2b-2 (ops rotation, evidence pruning, `pentx storage status|compact|prune` CLI) is merged into `main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic rotation of other audit chains) is deferred. Planner benchmark passes; graph benchmark remains pending clean-device confirmation under thermal throttling. D3 is validated and split into D3a–D3d: D3a (docs-only audit/contract, `dev/legacy-wrapper-harness.md`) is merged via PR #73 (`ad35433`); D3b (hermetic harness and informational coverage baseline, `dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`); D3c (dedicated coverage job/report, `dev/d3c-coverage-report.md`) is merged via PR #75 (`ba699e2`), with progressive reintegration remaining the next `todo` in separate changes; D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual runbook in `dev/d3d-validation-runbook.md`) is merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four pre-existing D3b defects are fixed by PR #77 (`4a93593`, raw HTTP, `--skip-nuclei`, opt-in `--offline`/`--loopback-only` network isolation), PR #79 (`3a41b15`, gate profile before runtime profile), PR #80 (`78c80e8`, nmap XML `portid`), and PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78 (`4ef177e`) adds opt-in quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`), disabled by default, with an internal loopback guard and redacted JSON report, while `--loopback-only` remains the separate `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4 remain proposals only. `main` is at `b865414` (updated 2026-12-28).**
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
@@ -36,11 +36,22 @@ reference for the changes delivered on `feat/pentx-autonomy`.
 > [`dev/d3b-coverage-baseline.md`](dev/d3b-coverage-baseline.md)) is merged via
 > PR #74 (`239320e`), D3c (dedicated coverage job/report in
 > [`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is merged via PR
-> #75 (`ba699e2`) with progressive reintegration pending separate changes, and
-> D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual runbook in
-> [`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is
-> implemented on `feat/d3d-soak-validation` pending review/merge. D4–D5 and
-> E1–E4 remain proposals only. See [`VISION.md`](VISION.md)
+> #75 (`ba699e2`) with progressive reintegration remaining the next `todo` in
+> separate changes, and D3d (opt-in loopback lab, short smoke, 4-hour soak, and
+> manual runbook in [`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md))
+> is merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four
+> pre-existing D3b defects are fixed by PR #77 (`4a93593`, raw HTTP,
+> `--skip-nuclei`, opt-in `--offline`/`--loopback-only` network isolation),
+> PR #79 (`3a41b15`, gate profile before runtime profile), PR #80 (`78c80e8`,
+> nmap XML `portid`), and PR #81 (`b865414`, guarded BeautifulSoup import with
+> CSRF protection). PR #78 (`4ef177e`) adds opt-in quasi-real loopback
+> validation (`scripts/quasi_real_validation.py --opt-in` or
+> `PENTX_QUASI_REAL_OPT_IN=1`), disabled by default, with an internal loopback
+> guard and redacted JSON report; `--loopback-only` remains the separate
+> opt-in `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
+> D3c progressive reintegration remains the next lot. D4 is merged via PR #64
+> (`1819bca`) and is no longer a proposal; D5 and E1–E4 remain proposals only.
+> `main` is at `b865414` (updated 2026-12-28). See [`VISION.md`](VISION.md)
 > and the accepted ADRs.
 
 ## Normative order
@@ -166,11 +177,23 @@ only by a new superseding ADR.
   [`dev/d3b-coverage-baseline.md`](dev/d3b-coverage-baseline.md)) is merged via
   PR #74 (`239320e`); D3c (dedicated coverage job/report in
   [`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is merged via PR
-  #75 (`ba699e2`), with progressive reintegration pending separate changes;
-  D3d (opt-in loopback lab/smoke/soak and manual authorized-target runbook in
-  [`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is
-  implemented on `feat/d3d-soak-validation` pending review/merge.
-  D4–D5 and E1–E4 are proposals to validate only, not committed work.
+  #75 (`ba699e2`), with progressive reintegration remaining the next `todo` in
+  separate changes; D3d (opt-in loopback lab/smoke/soak and manual
+  authorized-target runbook in
+  [`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is merged
+  via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four
+  pre-existing D3b defects are fixed by PR #77 (`4a93593`, raw HTTP,
+  `--skip-nuclei`, opt-in `--offline`/`--loopback-only` network isolation),
+  PR #79 (`3a41b15`, gate profile before runtime profile), PR #80 (`78c80e8`,
+  nmap XML `portid`), and PR #81 (`b865414`, guarded BeautifulSoup import with
+  CSRF protection); PR #78 (`4ef177e`) adds opt-in quasi-real loopback
+  validation (`scripts/quasi_real_validation.py --opt-in` or
+  `PENTX_QUASI_REAL_OPT_IN=1`) with internal loopback guard and redacted JSON
+  report, while `--loopback-only` remains the separate `pentx.py`
+  network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive
+  reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and
+  is not a proposal; D5 and E1–E4 are proposals to validate only, not
+  committed work. `main` is at `b865414` (updated 2026-12-28).
 
 ## Who should read what
 

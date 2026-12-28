@@ -45,12 +45,19 @@ hard-deny override). Do not delete them blindly.
   dedicated `coverage-legacy` job and report in
   [`d3c-coverage-report.md`](d3c-coverage-report.md) via PR #75 (`ba699e2`) on
   Python 3.11–3.14 (`>= 70%` aggregate, `>= 60%` per legacy wrapper, `>= 75%`
-  separately for `pentx_common.py`; `pyproject.toml` unchanged pending separate
-  progressive reintegration). D3d implements the opt-in loopback lab, short
-  smoke profile, simulated 4-hour soak profile, and manual authorized-target
-  runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md) on
-  `feat/d3d-soak-validation` pending review/merge; automated validation stays
-  loopback-only and the soak is never a PR gate.
+  separately for `pentx_common.py`; `pyproject.toml` unchanged; progressive reintegration
+  remains the next `todo` in separate changes). D3d merged via PR
+  #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge) with the opt-in loopback
+  lab, short smoke profile, simulated 4-hour soak profile, and manual
+  authorized-target runbook in
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md). The four D3b
+  defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
+  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
+  or `PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
+  redacted JSON report), while `--loopback-only` remains the separate
+  `pentx.py` network-isolation mode from PR #77. Automated validation stays
+  loopback-only and the soak is never a PR gate; D3b and D3d are closed.
 - Safety modules (`approvals`, `execution_policy`, `risk_policy`,
   `action_journal`, `scope_context`, `scope_resolver`, `ephemeral_attestation`,
   `mandate`, `mandate_evolution`, `mandate_wizard`, `risk_budget`,
@@ -127,11 +134,18 @@ quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
 deferred. D3 is validated and split into D3a–D3d: D3a (docs-only
 audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
 baseline) is merged via PR #74 (`239320e`), D3c (dedicated coverage job/report)
-is merged via PR #75 (`ba699e2`), and D3d (opt-in loopback lab, short smoke,
-4-hour soak, and manual authorized-target runbook) is implemented on
-`feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 remain
-proposals to validate. Before any implementation, each accepted proposal must add
-fail-closed tests. Required D2 coverage:
+is merged via PR #75 (`ba699e2`) with progressive reintegration remaining the
+next `todo`, and D3d (opt-in loopback lab, short smoke, 4-hour soak, and manual
+authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
+tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
+PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
+(`4ef177e`) adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+internal loopback guard, redacted JSON report), and `--loopback-only` is the
+separate `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
+`main` is at `b865414` (updated 2026-12-28). D4 is merged (PR #64) and is not a
+proposal; D5 and E1–E4 remain proposals to validate. Before any implementation,
+each accepted proposal must add fail-closed tests. Required D2 coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
   defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge
@@ -167,7 +181,7 @@ fail-closed tests. Required D2 coverage:
   source labels, non-zero invalid-config exit, `--confirm` required for mutation,
   deterministic JSON, no secrets, and no mutation on failure.
 
-## D3 legacy wrapper harness (D3a/D3b/D3c merged, D3d in review)
+## D3 legacy wrapper harness (D3a–D3d merged; D3b/D3d closed, D3c progressive next)
 
 The full audit, accepted direction, and coverage floors are in
 [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md). D3a is merged via
@@ -183,19 +197,22 @@ sequence is:
   `phase_exploit.py`, `owscan_wrapper.py`, `tool_manager.py`,
   `pentx_common.py`), document existing tests and safety gaps, and fix the
   harness, seam, coverage, and validation boundaries.
-- **D3b (done, PR #74):** hermetic default harness with temporary fake
-  binaries, loopback-only HTTP fixtures, real `RunContext`/gate/scope decisions,
-  parser/error/timeout coverage, and a separate `pentx_common.py` measurement;
-  records the per-module coverage baseline without changing the main
-  denominator. Automated live validation is loopback lab only.
+- **D3b (done and closed, PR #74):** hermetic default harness with temporary
+  fake binaries, loopback-only HTTP fixtures, real `RunContext`/gate/scope
+  decisions, parser/error/timeout coverage, and a separate `pentx_common.py`
+  measurement; records the per-module coverage baseline without changing the
+  main denominator. Automated live validation is loopback lab only. The four
+  pre-existing defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`),
+  PR #80 (`78c80e8`), and PR #81 (`b865414`), each with regression tests.
 - **D3c (dedicated job/report done, PR #75 `ba699e2`; progressive reintegration
-  pending):** add a dedicated coverage job/report first, enforce explicit
-  floors (`>= 70%` aggregate and `>= 60%` per module for the six legacy
-  wrappers; `>= 75%` separately for `pentx_common.py`) on Python 3.11–3.14, then
-  progressively reintegrate modules into the main denominator as separate
-  reviewable changes. Core coverage `>= 85%` and safety coverage `>= 90%` must
-  never be lowered. See [`d3c-coverage-report.md`](d3c-coverage-report.md).
-- **D3d (implemented on `feat/d3d-soak-validation`, pending review/merge):**
+  remains the next `todo`):** add a dedicated coverage job/report first,
+  enforce explicit floors (`>= 70%` aggregate and `>= 60%` per module for the
+  six legacy wrappers; `>= 75%` separately for `pentx_common.py`) on Python
+  3.11–3.14, then progressively reintegrate modules into the main denominator
+  as separate reviewable changes. Core coverage `>= 85%` and safety coverage
+  `>= 90%` must never be lowered. See
+  [`d3c-coverage-report.md`](d3c-coverage-report.md).
+- **D3d (done and closed, PR #76 `3414ded`):**
   `scripts/d3d_validation.py` adds the disabled-by-default opt-in loopback lab
   runner with a 2-second smoke profile and a 4-hour soak profile (manual or
   nightly only, never a PR gate), a loopback-only HTTP fixture server and
@@ -204,15 +221,24 @@ sequence is:
   `Retry-After` capping, resource-timeout/workspace/memory bounds, periodic
   atomic checkpoint reports, redaction, cleanup/leak checks, and explicit
   artifact retention. `scripts/tests/test_d3d_validation.py` covers all
-  automated paths, including a fake-clock full 4-hour soak, and
+  automated paths (17 tests), including a fake-clock full 4-hour soak, and
   `.github/workflows/d3d-soak.yml` is schedule/`workflow_dispatch` only.
   [`d3d-validation-runbook.md`](d3d-validation-runbook.md) documents smoke,
   soak, cleanup, reports, and the manual live-target procedure requiring
   explicit written authorization and a signed mandate. Real targets never run in
-  CI. Security fixes found during D3 are separate commits/PRs with regression
-  tests.
+  CI.
+- **D3b/D3d follow-ups (done, PR #77–#81):** PR #77 adds opt-in `--offline` /
+  `--loopback-only` network isolation in `pentx.py`, fixes raw HTTP status/body
+  handling, and honors `--skip-nuclei`; PR #79 applies gate checks before using
+  a cached runtime profile; PR #80 parses the nmap XML `portid` attribute;
+  PR #81 guards `BeautifulSoup` with CSRF protection. PR #78 adds
+  `scripts/quasi_real_validation.py` (`--opt-in` or
+  `PENTX_QUASI_REAL_OPT_IN=1`, `--report`, internal loopback guard, redacted
+  JSON report; disabled by default). It does not accept `--loopback-only`,
+  which is the distinct `pentx.py` network-isolation mode from PR #77.
+  D3b and D3d are closed.
 
-**Existing deferred proposals (D4–D5, E1–E4):**
+**Existing deferred proposals (D5, E1–E4; D4 is merged via PR #64):**
 
 - `scope.propose`: evidence/justification required; auto-inclusion only for
   targets covered by the initial signed mandate; operator approval required for

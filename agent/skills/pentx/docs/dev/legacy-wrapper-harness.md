@@ -2,13 +2,19 @@
 
 Status: D3a contract merged via PR #73 (`ad35433`); D3b hermetic harness and
 coverage baseline merged via PR #74 (`239320e`); D3c dedicated coverage
-job/report is merged via PR #75 (`ba699e2`), with progressive reintegration
-remaining separate reviewable changes; D3d opt-in loopback lab, smoke, 4-hour
-soak, and manual authorized-target runbook is implemented on
-`feat/d3d-soak-validation` (pending review and merge; runbook in
-[`d3d-validation-runbook.md`](d3d-validation-runbook.md)). This document
-defines the audit, scope, and acceptance contract for D3. It does not change
-runtime behavior, tests, or the coverage configuration.
+job/report merged via PR #75 (`ba699e2`), with progressive reintegration
+remaining the next `todo` in separate reviewable changes; D3d opt-in loopback
+lab, smoke, 4-hour soak, and manual authorized-target runbook merged via PR #76
+(`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md)). The four D3b defects
+are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and
+PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real loopback
+validation (`scripts/quasi_real_validation.py --opt-in` or
+`PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON report;
+`--loopback-only` remains the separate `pentx.py` network-isolation mode from
+PR #77). D3b and D3d are closed; `main` is at `b865414` (updated 2026-12-28).
+This document defines the audit, scope, and acceptance contract for D3. It does
+not change runtime behavior, tests, or the coverage configuration.
 
 Date: 2026-12-27.
 
@@ -23,9 +29,9 @@ real/soak validation cannot be conflated:
 | Lot | Deliverable | State |
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
-| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md) |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration pending separate changes |
-| D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Implemented on `feat/d3d-soak-validation` (in review; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) |
+| D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md); four pre-existing defects fixed by PR #77, #79, #80, #81; closed |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration remains the next `todo` in separate changes |
+| D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)); closed |
 
 D3a is complete when this contract is reviewed and linked from the testing,
 release, plan, and changelog documents. No runtime code, test code, CI workflow,
@@ -155,7 +161,9 @@ refactor must preserve behavior and pass the existing safety tests first.
 
 Any security defect found while building D3b is fixed in a separate
 commit/PR with a regression test that fails before the fix. Harness, test-seam,
-coverage, and security-fix changes are not mixed in one commit/PR.
+coverage, and security-fix changes are not mixed in one commit/PR. The four
+defects found in D3b were fixed in PR #77 (`4a93593`), PR #79 (`3a41b15`),
+PR #80 (`78c80e8`), and PR #81 (`b865414`), closing D3b.
 
 ## Coverage contract (D3c)
 
@@ -227,11 +235,16 @@ not D3a.
       after its direct contract tests).
 - [x] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
-      automated; no external target in CI. Implemented on
-      `feat/d3d-soak-validation` pending review/merge; see
+      automated; no external target in CI. Merged via PR #76 (`3414ded`; 17
+      D3d tests, 1330 tests OK at merge); D3d is closed; see
       [`d3d-validation-runbook.md`](d3d-validation-runbook.md).
-- [ ] Security fixes discovered during D3 are isolated in their own commit/PR
-      with regression tests.
+- [x] Security fixes discovered during D3 are isolated in their own commit/PR
+      with regression tests: D3b defects fixed by PR #77 (`4a93593`), PR #79
+      (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`). PR #78
+      (`4ef177e`) adds the separate opt-in quasi-real loopback validation
+      (`quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+      internal loopback guard, redacted JSON report; `--loopback-only` is the
+      distinct `pentx.py` network-isolation mode from PR #77).
 - [x] Documentation consistency and link checks pass.
 
 ## Related documents

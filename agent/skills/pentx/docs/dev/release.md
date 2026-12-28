@@ -9,7 +9,7 @@
 
 ## Gates
 
-| Gate | Required | Status (2026-12-27) |
+| Gate | Required | Status (2026-12-28) |
 |---|---|---|
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
@@ -30,7 +30,7 @@ S5 including C1–C3 is promoted to `main` via PR #62 (`66a2416`, tag
 `pentx-autonomy-s5`, synchronization commit `0d5d0f2`). The S5 release and tag
 remain without `pentx command`.
 
-## Post-S5 delivery (2026-12-26–27)
+## Post-S5 delivery (2026-12-26–28)
 
 C4 (`pentx command`) is merged into `main` via PR #63 (`44c34cb`), with the
 `pentx.py` help regression and premature `MissionController` instantiation
@@ -69,11 +69,23 @@ audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
 D3b (hermetic harness and informational baseline) is merged via PR #74
 (`239320e`), D3c (dedicated coverage job/report in
 [`d3c-coverage-report.md`](d3c-coverage-report.md)) is merged via PR #75
-(`ba699e2`) with progressive reintegration pending separate changes, and D3d
-(opt-in loopback lab/smoke/4-hour soak and manual authorized-target runbook in
-[`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is implemented on
-`feat/d3d-soak-validation` pending review/merge.
-D4–D5 and E1–E4 remain proposals only.
+(`ba699e2`) with progressive reintegration remaining the next `todo` in
+separate changes, and D3d (opt-in loopback lab/smoke/4-hour soak and manual
+authorized-target runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is merged via PR #76
+(`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four pre-existing D3b
+defects are fixed by PR #77 (`4a93593`, raw HTTP, `--skip-nuclei`, opt-in
+`--offline`/`--loopback-only` network isolation), PR #79 (`3a41b15`, gate
+profile before runtime profile), PR #80 (`78c80e8`, nmap XML `portid`), and
+PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78
+(`4ef177e`) adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or
+`PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
+redacted JSON report). `--loopback-only` remains the separate `pentx.py`
+network-isolation mode from PR #77 and is not a flag of the quasi-real runner.
+D3b and D3d are closed; D3c progressive reintegration remains the next lot.
+D4 is merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4
+remain proposals only. `main` is at `b865414`.
 
 ## S5-5 release checklist (2026-12-24)
 
@@ -205,11 +217,20 @@ completing D2 (D2c deferred).
   D3b (hermetic harness and baseline report) is merged via PR #74 (`239320e`),
   D3c (dedicated coverage job/report in
   [`d3c-coverage-report.md`](d3c-coverage-report.md)) is merged via PR #75
-  (`ba699e2`) with progressive reintegration pending separate changes, and D3d
-  (opt-in loopback lab/smoke/4-hour soak and manual authorized-target runbook in
-  [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is implemented on
-  `feat/d3d-soak-validation` pending review/merge. D4–D5 and E1–E4 remain
-  proposals only, not committed functionality.
+  (`ba699e2`) with progressive reintegration remaining the next `todo` in
+  separate changes, and D3d (opt-in loopback lab/smoke/4-hour soak and manual
+  authorized-target runbook in
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is merged via
+  PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four D3b
+  defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
+  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
+  or `PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
+  redacted JSON report). `--loopback-only` is the separate `pentx.py`
+  network-isolation mode from PR #77, not a quasi-real runner flag. D3b and
+  D3d are closed; D3c progressive reintegration remains the next lot. D4 is
+  merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4
+  remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.
@@ -221,10 +242,13 @@ completing D2 (D2c deferred).
   hermetic harness and baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md)
   via PR #74 (`239320e`); D3c merged the dedicated `coverage-legacy` job/report
   and explicit legacy floors in [`d3c-coverage-report.md`](d3c-coverage-report.md)
-  via PR #75 (`ba699e2`) without changing the main denominator; D3d adds the
-  opt-in loopback lab/smoke/soak runner and manual authorized-target runbook in
-  [`d3d-validation-runbook.md`](d3d-validation-runbook.md) on
-  `feat/d3d-soak-validation` pending review/merge.
+  via PR #75 (`ba699e2`) without changing the main denominator; D3d merged via
+  PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge) adds the opt-in
+  loopback lab/smoke/soak runner and manual authorized-target runbook in
+  [`d3d-validation-runbook.md`](d3d-validation-runbook.md); PR #78 (`4ef177e`)
+  adds the separate quasi-real loopback runner and PR #77 adds opt-in
+  `--offline`/`--loopback-only` network isolation to `pentx.py`. D3b and D3d
+  are closed; D3c progressive reintegration remains the next `todo`.
 - The CI graph-benchmark margin on Python 3.12 is a watchpoint: the first S5-5
   run measured p95 cold load+plan 896.457 ms against the 750 ms CI budget and
   passed on rerun; D4 addressed benchmark stability and snapshot performance

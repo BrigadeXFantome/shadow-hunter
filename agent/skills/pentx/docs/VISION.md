@@ -102,7 +102,7 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-27, Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete: S0, S3, and S5
+2026-12-28, Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration next: S0, S3, and S5
 (including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`,
 `pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in S3, and S4a/S4b
 were delivered on the programme branch. C4 (`pentx command`) is merged into
@@ -131,11 +131,22 @@ is merged via PR #73 (`ad35433`); D3b (hermetic harness and baseline in
 [`dev/d3b-coverage-baseline.md`](dev/d3b-coverage-baseline.md)) is merged via
 PR #74 (`239320e`); D3c (dedicated coverage job/report in
 [`dev/d3c-coverage-report.md`](dev/d3c-coverage-report.md)) is merged via PR #75
-(`ba699e2`), with progressive reintegration pending separate changes; D3d
-(opt-in loopback lab/smoke/soak and manual authorized-target runbook in
-[`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is
-implemented on `feat/d3d-soak-validation` pending review/merge.
-D4–D5 and E1–E4 remain proposals only. See
+(`ba699e2`), with progressive reintegration remaining the next `todo` in
+separate changes; D3d (opt-in loopback lab/smoke/soak and manual
+authorized-target runbook in
+[`dev/d3d-validation-runbook.md`](dev/d3d-validation-runbook.md)) is merged
+via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four pre-existing
+D3b defects are fixed by PR #77 (`4a93593`, raw HTTP, `--skip-nuclei`, opt-in
+`--offline`/`--loopback-only` network isolation), PR #79 (`3a41b15`, gate
+profile before runtime profile), PR #80 (`78c80e8`, nmap XML `portid`), and
+PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78
+(`4ef177e`) adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`)
+with an internal loopback guard and redacted JSON report, while
+`--loopback-only` remains the separate `pentx.py` network-isolation mode from
+PR #77. D3b and D3d are closed; D3c progressive reintegration remains the next
+lot. D4 is merged via PR #64 (`1819bca`) and is not a proposal; D5 and E1–E4
+remain proposals only. `main` is at `b865414` (updated 2026-12-28). See
 [`plan/README.md`](plan/README.md) for the operator-facing status and
 [`adr/README.md`](adr/README.md) for the accepted decisions.
 

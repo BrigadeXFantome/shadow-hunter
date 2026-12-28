@@ -90,8 +90,7 @@ def parse_nmap(xml_path, store):
             continue
         ip = addr_el.get("addr","unknown")
         for port_el in host_el.findall(".//port"):
-            pid = port_el.find("portid")
-            port = int(pid.text) if pid is not None else 0
+            port = int(port_el.get("portid") or 0)
             proto = port_el.get("protocol","tcp")
             svc_el = port_el.find("service")
             svc_name  = (svc_el.get("name","")      if svc_el is not None else "")

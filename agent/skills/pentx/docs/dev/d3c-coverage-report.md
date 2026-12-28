@@ -17,9 +17,12 @@ reintegration merged via PR #86 (`03f2fd7`): `lib/phase_scan.py` is removed
 from the main `omit` list using its existing direct and indirect tests. Fifth
 progressive reintegration merged via PR #87 (`7485490`): `lib/phase_recon.py`
 is removed from the main `omit` list using its existing direct and indirect
-tests. Sixth progressive reintegration (pending review): `lib/phase_exploit.py`
-is removed from the main `omit` list using its existing direct and indirect
-tests, leaving only the explicit `lib/phase_vuln.py` exclusion. The existing
+tests. Sixth progressive reintegration merged via PR #88 (`f3bdc93`):
+`lib/phase_exploit.py` is removed from the main `omit` list using its existing
+direct and indirect tests. Seventh and final progressive reintegration (pending
+review): `lib/phase_vuln.py` is removed from the main `omit` list using its
+existing direct and indirect tests, leaving no exclusions. D3c progressive
+reintegration is complete pending review of that final change. The existing
 core `>= 85%` and safety `>= 90%` thresholds remain unchanged.
 
 Date: 2026-12-27 (updated 2026-12-28).
@@ -60,11 +63,13 @@ Validation on Termux with Python 3.14.4 and coverage 7.18.0 on 2026-12-28:
 - Existing direct and indirect `phase_exploit` tests (`test_hermetic_phases.py`,
   `test_phase_exploit_profile.py`, `test_security_hygiene.py`, and callers)
   pass in the full suite.
-- Core coverage (existing `pyproject.toml` denominator plus
-  `owscan_wrapper.py`, `tool_manager.py`, `pentx_common.py`, `phase_scan.py`,
-  `phase_recon.py`, and `phase_exploit.py`): **87.5%** (37067 statements, 4644
-  missed; `>= 85%`).
+- Existing direct and indirect `phase_vuln` tests (`test_hermetic_phases.py`,
+  `test_security_hygiene.py`, and callers) pass in the full suite.
+- Core coverage (existing `pyproject.toml` denominator plus all seven legacy
+  modules, with `omit = []`): **87.3%** (37499 statements, 4746 missed;
+  `>= 85%`).
 - `lib/phase_recon.py` in the default core run: **306/366 (83.6%)**.
+- `lib/phase_vuln.py` in the default core run: **330/432 (76.4%)**.
 - `lib/phase_exploit.py` in the default core run: **218/275 (79.3%)**.
 - `lib/phase_scan.py` in the default core run: **336/379 (88.7%)**.
 - `lib/tool_manager.py` in the default core run: **126/131 (96.2%)**.
@@ -109,14 +114,18 @@ callers). The fifth module, `lib/phase_recon.py`, was merged via PR #87
 (`7485490`) and measures 306/366 statements (83.6%) in the default core run
 using existing direct and indirect tests (`test_hermetic_phases.py`,
 `test_security_hygiene.py`, and callers). The sixth module,
-`lib/phase_exploit.py`, is removed from `omit` pending review and measures
-218/275 statements (79.3%) in the default core run using existing direct and
-indirect tests (`test_hermetic_phases.py`, `test_phase_exploit_profile.py`,
+`lib/phase_exploit.py`, was merged via PR #88 (`f3bdc93`), removed from
+`omit`, and measures 218/275 statements (79.3%) in the default core run using
+existing direct and indirect tests (`test_hermetic_phases.py`,
+`test_phase_exploit_profile.py`, `test_security_hygiene.py`, and callers). The
+seventh and final module, `lib/phase_vuln.py`, is removed from `omit` pending
+review and measures 330/432 statements (76.4%) in the default core run using
+existing direct and indirect tests (`test_hermetic_phases.py`,
 `test_security_hygiene.py`, and callers). The dedicated `coverage-legacy`
 report still measures all six legacy wrappers (84.1% aggregate, unchanged) and
-separately gates `pentx_common.py` (80.9%, `>= 75%`). The remaining phase
-module (`phase_vuln.py`) stays excluded pending a separate reviewable change.
-Core `>= 85%` and safety `>= 90%` must not be lowered.
+separately gates `pentx_common.py` (80.9%, `>= 75%`). No legacy module remains
+excluded; D3c progressive reintegration is complete pending review of the final
+change. Core `>= 85%` and safety `>= 90%` must not be lowered.
 
 D3d real/soak validation is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
 tests OK at merge) with the opt-in loopback lab, smoke, simulated 4-hour soak,
@@ -124,9 +133,9 @@ and manual authorized-target runbook in
 [`d3d-validation-runbook.md`](d3d-validation-runbook.md). The four
 pre-existing production defects recorded in the D3b baseline are fixed by PR
 #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
-(`b865414`); D3b and D3d are closed, and D3c progressive reintegration
-continues with the remaining excluded phase module (`phase_vuln.py`). `main`
-is at `7485490` (updated 2026-12-28).
+(`b865414`); D3b and D3d are closed, and D3c is closed with all seven legacy
+modules reintegrated and its final `phase_vuln.py` change pending review.
+`main` is at `f3bdc93` (updated 2026-12-28).
 
 ## Related documents
 

@@ -49,22 +49,24 @@ partagés imposent un échec fermé avant tout effet de bord.
   snapshot v2/migration, compaction graphe) et D2b-2 (rotation ops, preuves, CLI
   `pentx storage`) via PR #71 (`4136d0a`) ; D2 est terminé (D2c différé). Les
   D3 est validé et scindé en D3a–D3d : D3a (PR #73), D3b (PR #74), D3c
-  job/rapport dédié (PR #75 `ba699e2`, réintégration progressive en cours :
+  job/rapport dédié (PR #75 `ba699e2`, réintégration progressive terminée :
   `owscan_wrapper.py` fusionné PR #83 `0a31a83`, `tool_manager.py` fusionné PR
   #84 `61b8834`, `pentx_common.py` fusionné PR #85 `32f3015`, `phase_scan.py`
   fusionné PR #86 `03f2fd7`, `phase_recon.py` fusionné PR #87 `7485490`,
-  `phase_exploit.py` en revue) et D3d (PR #76 `3414ded`) sont
+  `phase_exploit.py` fusionné PR #88 `f3bdc93`, dernier module `phase_vuln.py`
+  en revue) et D3d (PR #76 `3414ded`) sont
   fusionnés ; les défauts D3b
   sont corrigés par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`)
   et PR #81 (`b865414`), et la validation quasi-réelle loopback est ajoutée par
   PR #78 (`4ef177e`, `quasi_real_validation.py --opt-in` ou
   `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé ;
   `--loopback-only` reste le mode réseau distinct de `pentx.py`). D3b et D3d
-  sont clôturés ; D3 n'est plus une proposition. D4 est fusionné (PR #64) et
-  n'est plus une proposition. Seules D5 et E1–E4 (scope évolutif, proxy
-  obligatoire, sandbox, outils dynamiques, planner persistant/orchestration
-  bornée) restent à valider. `main` est à `7485490` (mis à jour le
-  2026-12-28).
+  sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés et la
+  modification finale `phase_vuln.py` en revue ; D3 n'est plus une proposition.
+  D4 est fusionné (PR #64) et n'est plus une proposition. Seules D5 et E1–E4
+  (scope évolutif, proxy obligatoire, sandbox, outils dynamiques, planner
+  persistant/orchestration bornée) restent à valider. `main` est à `f3bdc93`
+  (mis à jour le 2026-12-28).
 
 ## Points de vigilance
 

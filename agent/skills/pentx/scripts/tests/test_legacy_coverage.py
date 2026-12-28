@@ -173,18 +173,9 @@ class LegacyCoverageContractTests(unittest.TestCase):
             dedicated["report"]["exclude_lines"],
             core["report"]["exclude_lines"],
         )
-        self.assertEqual(
-            core["run"]["omit"],
-            [
-                "lib/phase_vuln.py",
-            ],
-        )
-        self.assertNotIn("lib/phase_exploit.py", core["run"]["omit"])
-        self.assertNotIn("lib/phase_recon.py", core["run"]["omit"])
-        self.assertNotIn("lib/phase_scan.py", core["run"]["omit"])
-        self.assertNotIn("lib/owscan_wrapper.py", core["run"]["omit"])
-        self.assertNotIn("lib/tool_manager.py", core["run"]["omit"])
-        self.assertNotIn("lib/pentx_common.py", core["run"]["omit"])
+        self.assertEqual(core["run"]["omit"], [])
+        for module in (*legacy_cov.LEGACY_WRAPPERS, legacy_cov.PENTX_COMMON):
+            self.assertNotIn(module, core["run"]["omit"])
         self.assertIn("lib/owscan_wrapper.py", legacy_cov.LEGACY_WRAPPERS)
         self.assertIn("lib/tool_manager.py", legacy_cov.LEGACY_WRAPPERS)
         self.assertEqual(legacy_cov.PENTX_COMMON, "lib/pentx_common.py")

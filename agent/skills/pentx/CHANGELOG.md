@@ -371,7 +371,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   OK; `ruff`, `mypy`, `bandit`, `compileall`, `test_docs_consistency.py`, and
   `benchmark_planner.py` pass. Remaining excluded modules were
   `phase_recon.py`, `phase_exploit.py`, and `phase_vuln.py`.
-- D3c fifth progressive coverage reintegration (pending review):
+- D3c fifth progressive coverage reintegration (merged via PR #87 `7485490`):
   `lib/phase_recon.py` removed from `scripts/pyproject.toml` core `omit`,
   leaving only `lib/phase_exploit.py` and `lib/phase_vuln.py` excluded;
   existing direct and indirect tests cover the module (306/366 statements,
@@ -382,7 +382,18 @@ All notable changes to the Pentx skill are documented here. The format follows
   missed), dedicated six-wrapper aggregate 84.1%, `pentx_common.py` 80.9%,
   full suite 1363 tests OK; `ruff`, `mypy`, `bandit`, `compileall`,
   `test_docs_consistency.py`, and `benchmark_planner.py` pass. Remaining
-  excluded modules are `phase_exploit.py` and `phase_vuln.py`.
+  excluded modules were `phase_exploit.py` and `phase_vuln.py`.
+- D3c sixth progressive coverage reintegration (pending review):
+  `lib/phase_exploit.py` removed from `scripts/pyproject.toml` core `omit`,
+  leaving only `lib/phase_vuln.py` excluded; existing direct and indirect tests
+  cover the module (218/275 statements, 79.3%) and
+  `scripts/tests/test_legacy_coverage.py` checks the one-module omit list
+  (including absence of `lib/phase_exploit.py`) while keeping the module in the
+  dedicated legacy report. Core coverage 87.5% (37067 statements, 4644 missed;
+  `>= 85%`), safety 93.4% (`>= 90%`, 11388 statements, 746 missed), dedicated
+  six-wrapper aggregate 84.1%, `pentx_common.py` 80.9%, full suite 1363 tests
+  OK; `ruff`, `mypy`, `bandit`, `compileall`, `test_docs_consistency.py`, and
+  `benchmark_planner.py` pass. Remaining excluded module is `phase_vuln.py`.
 - S5/C4/D4/D6/D1/D2 documentation alignment (documentation; runtime changes
   only in D1b and D2b-1): status, backlog, acceptance criteria, release
   gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
@@ -401,7 +412,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
   progressive reintegration in progress (`owscan_wrapper.py` merged via PR #83
   `0a31a83`; `tool_manager.py` merged via PR #84 `61b8834`; `pentx_common.py`
-  merged via PR #85 `32f3015`; `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` pending review), and D3d (opt-in loopback
+  merged via PR #85 `32f3015`; `phase_scan.py` merged via PR #86 `03f2fd7`,
+  `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` pending
+  review), and D3d (opt-in loopback
   lab/smoke/soak and manual
   authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests,
   1330 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
@@ -411,7 +424,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   internal loopback guard, redacted JSON report), while `--loopback-only`
   remains the separate `pentx.py` network-isolation mode from PR #77. D3b and
   D3d are closed; D3c progressive reintegration continues with the remaining
-  modules. D4 is merged via PR #64 (`1819bca`) and
+  `phase_vuln.py` module. D4 is merged via PR #64 (`1819bca`) and
   is no longer a proposal; D5 and E1–E4 are recorded only as proposals to
   validate (no implementation commitment), including the D5
   artex-phantom-inspired
@@ -598,7 +611,7 @@ All notable changes to the Pentx skill are documented here. The format follows
   merged via PR #75 (`ba699e2`) with progressive reintegration in progress
   (`owscan_wrapper.py` merged via PR #83 `0a31a83`; `tool_manager.py` merged
   via PR #84 `61b8834`; `pentx_common.py` merged via PR #85 `32f3015`;
-  `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` pending review), and D3d (opt-in
+  `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` pending review), and D3d (opt-in
   loopback lab/smoke/soak and manual authorized-target
   runbook in
   `docs/dev/d3d-validation-runbook.md`) is merged via PR #76 (`3414ded`; 17 D3d
@@ -609,11 +622,11 @@ All notable changes to the Pentx skill are documented here. The format follows
   internal loopback guard, redacted JSON report), while `--loopback-only`
   remains the separate `pentx.py` network-isolation mode from PR #77. D3b and
   D3d are closed; D3c progressive reintegration continues with the remaining
-  modules. D4 is merged via PR #64 (`1819bca`) and
+  `phase_vuln.py` module. D4 is merged via PR #64 (`1819bca`) and
   is not a proposal; D5 and E1–E4 (including D5 adaptations inspired by
   `artex-phantom`) are proposals to validate only. D6 (PR #65), D1 (ADR-0014;
   D1a PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
-  D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81, #83–#86)
-  are tracked separately; `main` is at `03f2fd7` (updated 2026-12-28). No
+  D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81, #83–#87)
+  are tracked separately; `main` is at `7485490` (updated 2026-12-28). No
   implementation, schedule, or priority is committed for proposals. No AGPL
   code is imported.

@@ -176,10 +176,10 @@ class LegacyCoverageContractTests(unittest.TestCase):
         self.assertEqual(
             core["run"]["omit"],
             [
-                "lib/phase_exploit.py",
                 "lib/phase_vuln.py",
             ],
         )
+        self.assertNotIn("lib/phase_exploit.py", core["run"]["omit"])
         self.assertNotIn("lib/phase_recon.py", core["run"]["omit"])
         self.assertNotIn("lib/phase_scan.py", core["run"]["omit"])
         self.assertNotIn("lib/owscan_wrapper.py", core["run"]["omit"])

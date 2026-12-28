@@ -329,6 +329,15 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Changed
 
+- D3c first progressive coverage reintegration (pending review):
+  `lib/owscan_wrapper.py` removed from `scripts/pyproject.toml` core `omit`;
+  `scripts/tests/test_owscan_wrapper.py` adds 4 direct contract tests and
+  `scripts/tests/test_legacy_coverage.py` checks the reduced omit list while
+  keeping the module in the dedicated legacy report. Core coverage 87.7%
+  (`>= 85%`), safety 93.4% (`>= 90%`), `owscan_wrapper.py` 91/91 (100.0%),
+  dedicated six-wrapper aggregate 84.1%, `pentx_common.py` 80.9%, full suite
+  1363 tests OK; `ruff`, `mypy`, `bandit`, `compileall`, and
+  `benchmark_planner.py` pass. Remaining excluded modules stay unchanged.
 - S5/C4/D4/D6/D1/D2 documentation alignment (documentation; runtime changes
   only in D1b and D2b-1): status, backlog, acceptance criteria, release
   gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
@@ -345,16 +354,17 @@ All notable changes to the Pentx skill are documented here. The format follows
   D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
   (hermetic harness and baseline) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
-  progressive reintegration remaining the next `todo` in separate changes, and
-  D3d (opt-in loopback lab/smoke/soak and manual authorized-target runbook) is
-  merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four
-  D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
-  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
-  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
-  or `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON
-  report), while `--loopback-only` remains the separate `pentx.py`
-  network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive
-  reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and
+  progressive reintegration in progress (first module `owscan_wrapper.py`,
+  pending review), and D3d (opt-in loopback lab/smoke/soak and manual
+  authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests,
+  1330 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
+  PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
+  (`4ef177e`) adds opt-in quasi-real loopback validation
+  (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+  internal loopback guard, redacted JSON report), while `--loopback-only`
+  remains the separate `pentx.py` network-isolation mode from PR #77. D3b and
+  D3d are closed; D3c progressive reintegration continues with the remaining
+  modules. D4 is merged via PR #64 (`1819bca`) and
   is no longer a proposal; D5 and E1–E4 are recorded only as proposals to
   validate (no implementation commitment), including the D5
   artex-phantom-inspired
@@ -538,21 +548,22 @@ All notable changes to the Pentx skill are documented here. The format follows
   test, CI, or coverage-setting changes), D3b (hermetic harness and baseline in
   `docs/dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
-  merged via PR #75 (`ba699e2`) with progressive reintegration remaining the
-  next `todo` in separate changes, and D3d (opt-in loopback lab/smoke/soak and
-  manual authorized-target runbook in `docs/dev/d3d-validation-runbook.md`) is
-  merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four
-  D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
-  (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in
-  quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in`
-  or `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON
-  report), while `--loopback-only` remains the separate `pentx.py`
-  network-isolation mode from PR #77. D3b and D3d are closed; D3c progressive
-  reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and
+  merged via PR #75 (`ba699e2`) with progressive reintegration in progress
+  (first module `owscan_wrapper.py`, pending review), and D3d (opt-in loopback
+  lab/smoke/soak and manual authorized-target runbook in
+  `docs/dev/d3d-validation-runbook.md`) is merged via PR #76 (`3414ded`; 17 D3d
+  tests, 1330 tests OK at merge). The four D3b defects are fixed by PR #77
+  (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`);
+  PR #78 (`4ef177e`) adds opt-in quasi-real loopback validation
+  (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+  internal loopback guard, redacted JSON report), while `--loopback-only`
+  remains the separate `pentx.py` network-isolation mode from PR #77. D3b and
+  D3d are closed; D3c progressive reintegration continues with the remaining
+  modules. D4 is merged via PR #64 (`1819bca`) and
   is not a proposal; D5 and E1–E4 (including D5 adaptations inspired by
   `artex-phantom`) are proposals to validate only. D6 (PR #65), D1 (ADR-0014;
   D1a PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81)
-  are tracked separately; `main` is at `b865414` (updated 2026-12-28). No
+  are tracked separately; `main` is at `320cbc2` (updated 2026-12-28). No
   implementation, schedule, or priority is committed for proposals. No AGPL
   code is imported.

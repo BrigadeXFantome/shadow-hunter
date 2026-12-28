@@ -177,11 +177,12 @@ class LegacyCoverageContractTests(unittest.TestCase):
             core["run"]["omit"],
             [
                 "lib/phase_*.py",
-                "lib/owscan_wrapper.py",
                 "lib/tool_manager.py",
                 "lib/pentx_common.py",
             ],
         )
+        self.assertNotIn("lib/owscan_wrapper.py", core["run"]["omit"])
+        self.assertIn("lib/owscan_wrapper.py", legacy_cov.LEGACY_WRAPPERS)
         self.assertGreaterEqual(core["report"]["fail_under"], 85)
         self.assertEqual(
             len(legacy_cov.LEGACY_WRAPPERS),

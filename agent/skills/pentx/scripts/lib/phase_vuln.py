@@ -589,21 +589,41 @@ def csrf_checks(base_url, store, d):
             if f["name"] == "exposed-endpoint" and "endpoint" in f["evidence"]:
                 urls_to_check.append(base_url + f["evidence"]["path"])
     
-    for url in urls_to_check[:10]:
-        req, resp, code = http_request("GET", url, timeout=8)
-        if code == 200:
-            soup = BeautifulSoup(resp, "html.parser")
-            forms = soup.find_all("form")
-            for form in forms:
-                form_url = form.get("action", url)
-                if form_url.startswith("http") or form_url.startswith("https"):
-                    action = form_url
-                elif form.get("action"):
-                    action = urljoin(url, form.get("action"))
+    if not callable(BeautifulSoup):
+        print("      -> BeautifulSoup unavailable; skipping CSRF checks")
+    else:
+        for url in urls_to_check[:10]:
+            req, resp, code = http_request("GET", url, timeout=8)
+            if code != 200:
+                continue
+            try:
+                soup = BeautifulSoup(resp, "html.parser")
+                forms = soup.find_all("form") if soup is not None else []
+                if forms is None or isinstance(forms, (str, bytes)):
+                    forms = []
                 else:
-                    action = url
-                method = form.get("method", "GET").upper()
-                csrf_tokens = form.find_all(["input"], attrs={"name": lambda x: x and ("csrf" in x.lower() or "token" in x.lower())})
+                    forms = list(forms)
+            except Exception:
+                forms = []
+            for form in forms:
+                try:
+                    raw_action = form.get("action")
+                    if isinstance(raw_action, str) and raw_action.startswith(("http://", "https://")):
+                        action = raw_action
+                    elif raw_action:
+                        action = urljoin(url, raw_action)
+                    else:
+                        action = url
+                    method = str(form.get("method") or "GET").upper()
+                    csrf_tokens = form.find_all(
+                        ["input"],
+                        attrs={"name": lambda x: x and ("csrf" in x.lower() or "token" in x.lower())},
+                    )
+                    if csrf_tokens is None or isinstance(csrf_tokens, (str, bytes)):
+                        continue
+                    csrf_tokens = list(csrf_tokens)
+                except Exception:
+                    continue
                 if method in ("POST", "PUT", "DELETE", "PATCH") and not csrf_tokens:
                     csrf_forms.append({
                         "url": action,

@@ -289,8 +289,8 @@ All notable changes to the Pentx skill are documented here. The format follows
   and `scripts/tests/test_legacy_coverage.py` enforce `>= 70%` aggregate and
   `>= 60%` per legacy wrapper, `>= 75%` separately for `pentx_common.py`, and a
   fail-closed report; core `>= 85%`, safety `>= 90%`, `pyproject.toml`, and the
-  `shell=True` guard remain unchanged; progressive reintegration remains the
-  next `todo` in separate reviewable changes. Local validation: 1313 tests OK, dedicated report
+  `shell=True` guard remain unchanged; progressive reintegration continues in
+  separate reviewable changes. Local validation: 1313 tests OK, dedicated report
   six wrappers 84.0% aggregate (minimum 76.3%), `pentx_common.py` 80.3%, core
   coverage 87.6%, safety coverage 93.4%; `test_legacy_coverage` 10 tests OK.
   Report in `docs/dev/d3c-coverage-report.md`.
@@ -329,7 +329,7 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Changed
 
-- D3c first progressive coverage reintegration (pending review):
+- D3c first progressive coverage reintegration (merged via PR #83 `0a31a83`):
   `lib/owscan_wrapper.py` removed from `scripts/pyproject.toml` core `omit`;
   `scripts/tests/test_owscan_wrapper.py` adds 4 direct contract tests and
   `scripts/tests/test_legacy_coverage.py` checks the reduced omit list while
@@ -338,6 +338,16 @@ All notable changes to the Pentx skill are documented here. The format follows
   dedicated six-wrapper aggregate 84.1%, `pentx_common.py` 80.9%, full suite
   1363 tests OK; `ruff`, `mypy`, `bandit`, `compileall`, and
   `benchmark_planner.py` pass. Remaining excluded modules stay unchanged.
+- D3c second progressive coverage reintegration (pending review):
+  `lib/tool_manager.py` removed from `scripts/pyproject.toml` core `omit`;
+  existing direct `ToolManagerHermeticTests` and `test_security_hygiene.py`
+  checks cover the wrapper and `scripts/tests/test_legacy_coverage.py` checks
+  the reduced omit list while keeping the module in the dedicated legacy
+  report. Core coverage 87.8% (35049 statements, 4293 missed; `>= 85%`), safety
+  93.4% (`>= 90%`), `tool_manager.py` 126/131 (96.2%), dedicated six-wrapper
+  aggregate 84.1%, `pentx_common.py` 80.9%, full suite 1363 tests OK; `ruff`,
+  `mypy`, `bandit`, `compileall`, and `benchmark_planner.py` pass. Remaining
+  excluded modules stay unchanged.
 - S5/C4/D4/D6/D1/D2 documentation alignment (documentation; runtime changes
   only in D1b and D2b-1): status, backlog, acceptance criteria, release
   gate/checklist, implementation plan, architecture, interfaces, ADR-0013,
@@ -354,8 +364,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   D3a is the docs-only audit/contract above (merged via PR #73 `ad35433`), D3b
   (hermetic harness and baseline) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report) is merged via PR #75 (`ba699e2`) with
-  progressive reintegration in progress (first module `owscan_wrapper.py`,
-  pending review), and D3d (opt-in loopback lab/smoke/soak and manual
+  progressive reintegration in progress (`owscan_wrapper.py` merged via PR #83
+  `0a31a83`; `tool_manager.py` pending review), and D3d (opt-in loopback
+  lab/smoke/soak and manual
   authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests,
   1330 tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
   PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
@@ -549,8 +560,9 @@ All notable changes to the Pentx skill are documented here. The format follows
   `docs/dev/d3b-coverage-baseline.md`) is merged via PR #74 (`239320e`), D3c
   (dedicated coverage job/report in `docs/dev/d3c-coverage-report.md`) is
   merged via PR #75 (`ba699e2`) with progressive reintegration in progress
-  (first module `owscan_wrapper.py`, pending review), and D3d (opt-in loopback
-  lab/smoke/soak and manual authorized-target runbook in
+  (`owscan_wrapper.py` merged via PR #83 `0a31a83`; `tool_manager.py` pending
+  review), and D3d (opt-in loopback lab/smoke/soak and manual authorized-target
+  runbook in
   `docs/dev/d3d-validation-runbook.md`) is merged via PR #76 (`3414ded`; 17 D3d
   tests, 1330 tests OK at merge). The four D3b defects are fixed by PR #77
   (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`);
@@ -564,6 +576,6 @@ All notable changes to the Pentx skill are documented here. The format follows
   `artex-phantom`) are proposals to validate only. D6 (PR #65), D1 (ADR-0014;
   D1a PR #66, D1b PR #67, closeout PR #68), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70, merged), D2b-2 (PR #71, merged), and D3a–D3d (PRs #73–#81)
-  are tracked separately; `main` is at `320cbc2` (updated 2026-12-28). No
+  are tracked separately; `main` is at `0a31a83` (updated 2026-12-28). No
   implementation, schedule, or priority is committed for proposals. No AGPL
   code is imported.

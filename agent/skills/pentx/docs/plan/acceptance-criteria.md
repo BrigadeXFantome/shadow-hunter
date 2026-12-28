@@ -35,8 +35,9 @@
   [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est
   fusionné via PR #74 (`239320e`) ; D3c (job/rapport de couverture dédié,
   [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
-  via PR #75 (`ba699e2`) avec réintégration progressive restant le prochain
-  `todo` en changements séparés ; D3d (lab loopback, smoke, soak 4 h et runbook
+  via PR #75 (`ba699e2`) avec réintégration progressive en changements séparés
+  (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` en
+  revue) ; D3d (lab loopback, smoke, soak 4 h et runbook
   cible réelle,
   [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
   fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion).
@@ -47,9 +48,10 @@
   quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
   `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
   désactivée par défaut. D3b et D3d sont clôturés ; D3c réintégration
-  progressive reste le prochain lot. D4 est fusionné (PR #64) et ne fait plus
-  partie des propositions ; D5 et E1–E4 restent à valider, sans engagement
-  d'implémentation. `main` est à `b865414` (mis à jour le 2026-12-28).
+  progressive se poursuit avec les modules restants. D4 est fusionné (PR #64)
+  et ne fait plus partie des propositions ; D5 et E1–E4 restent à valider, sans
+  engagement d'implémentation. `main` est à `0a31a83` (mis à jour le
+  2026-12-28).
 
 ## Definition of Done d'une tâche
 
@@ -230,7 +232,7 @@ Critères complets dans
   D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
   fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)),
   D3b (harnais hermétique et baseline fusionnés via PR #74, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)),
-  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)),
+  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md), `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` en revue),
   D3d (fusionné via PR #76 `3414ded`, [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)),
   correctifs D3b (PR #77, #79, #80, #81) et validation quasi-réelle loopback
   opt-in (PR #78, `quasi_real_validation.py --opt-in` ou
@@ -336,8 +338,11 @@ Critères complets dans
   Validation locale : 1313 tests OK, six wrappers 84,0 % (minimum 76,3 %),
   `pentx_common.py` 80,3 %, cœur 87,6 %, sûreté 93,4 %, `pyproject.toml` et
   garde-fou `shell=True` inchangés. La réintégration progressive des modules
-  dans `omit` reste `todo` en changements séparés, sans abaisser cœur
-  `>= 85 %` ni sûreté `>= 90 %`.
+  dans `omit` se poursuit en changements séparés : `owscan_wrapper.py` est
+  fusionné via PR #83 (`0a31a83`, 91/91 statements, 100,0 %, cœur 87,7 %),
+  `tool_manager.py` est en revue (126/131 statements, 96,2 %, cœur 87,8 %,
+  sûreté 93,4 %, 1363 tests OK) ; les modules `phase_*` et `pentx_common.py`
+  restent exclus sans abaisser cœur `>= 85 %` ni sûreté `>= 90 %`.
 - D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) : fusionné dans
   `main` via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion),
   critères de sortie couverts par `scripts/d3d_validation.py`,
@@ -360,7 +365,8 @@ Critères complets dans
   (désactivé par défaut via `--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
   `--report`, garde loopback interne, rapport JSON rédigé) ; il n'accepte pas
   `--loopback-only`, qui appartient au mode réseau de `pentx.py`. D3b et D3d
-  sont clôturés ; D3c réintégration progressive reste le prochain lot.
+  sont clôturés ; D3c réintégration progressive se poursuit avec les modules
+  restants.
 - D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. D4 est fusionné (PR #64, `1819bca`) et ne fait plus

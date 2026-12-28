@@ -19,7 +19,7 @@
 
 </div>
 
-> **Status: alpha / Sprints 0–5, C1–C4, D1, D2, D4, and D6 complete; D2a merged (PR #69, docs-only, ADR-0015); D2b-1 merged (PR #70); D2b-2 merged (PR #71); D3a–D3d merged (D3d PR #76; D3b/D3d closed, D3c progressive reintegration next); S0, S3, S5 promoted to `main` (2026-12-28).**
+> **Status: alpha / Sprints 0–5, C1–C4, D1, D2, D4, and D6 complete; D2a merged (PR #69, docs-only, ADR-0015); D2b-1 merged (PR #70); D2b-2 merged (PR #71); D3a–D3d merged (D3d PR #76; D3b/D3d closed; D3c progressive reintegration in progress, `owscan_wrapper.py` merged PR #83, `tool_manager.py` pending review); S0, S3, S5 promoted to `main` (2026-12-28).**
 > S0 (`a1df4e7`, PR #20) and S3 (`d08bfbd`, PR #40) are on `main` under tags
 > `pentx-autonomy-s0` and `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32)
 > shipped in the S3 milestone. S4a/S4b (AssetGraph, confidence/invalidation,
@@ -54,8 +54,9 @@
 > [`docs/dev/d3b-coverage-baseline.md`](docs/dev/d3b-coverage-baseline.md)) is
 > merged via PR #74 (`239320e`); D3c (dedicated coverage job/report in
 > [`docs/dev/d3c-coverage-report.md`](docs/dev/d3c-coverage-report.md)) is
-> merged via PR #75 (`ba699e2`), with progressive reintegration remaining the
-> next documented `todo` in separate changes; D3d (opt-in loopback lab, short
+> merged via PR #75 (`ba699e2`), with progressive reintegration in separate
+> changes (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py`
+> pending review); D3d (opt-in loopback lab, short
 > smoke, 4-hour soak, and manual runbook in
 > [`docs/dev/d3d-validation-runbook.md`](docs/dev/d3d-validation-runbook.md))
 > is merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four
@@ -68,9 +69,10 @@
 > `PENTX_QUASI_REAL_OPT_IN=1`), disabled by default, with an internal loopback
 > guard and redacted JSON report; `--loopback-only` remains the separate
 > opt-in `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
-> D3c progressive reintegration remains the next lot. D4 is merged via PR #64
-> (`1819bca`) and is no longer a proposal; D5 and E1–E4 remain proposals only,
-> not committed functionality. `main` is at `b865414` (updated 2026-12-28).
+> D3c progressive reintegration continues with the remaining modules. D4 is
+> merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4
+> remain proposals only, not committed functionality. `main` is at `0a31a83`
+> (updated 2026-12-28).
 > The runtime
 > enforces fail-closed scope, signed HMAC-SHA256 mandates at every
 > gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3

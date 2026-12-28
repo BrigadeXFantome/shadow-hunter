@@ -2,21 +2,23 @@
 
 Status: D3a contract merged via PR #73 (`ad35433`); D3b hermetic harness and
 coverage baseline merged via PR #74 (`239320e`); D3c dedicated coverage
-job/report merged via PR #75 (`ba699e2`), with progressive reintegration
-remaining the next `todo` in separate reviewable changes; D3d opt-in loopback
-lab, smoke, 4-hour soak, and manual authorized-target runbook merged via PR #76
-(`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in
-[`d3d-validation-runbook.md`](d3d-validation-runbook.md)). The four D3b defects
-are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and
-PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real loopback
-validation (`scripts/quasi_real_validation.py --opt-in` or
-`PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON report;
-`--loopback-only` remains the separate `pentx.py` network-isolation mode from
-PR #77). D3b and D3d are closed; `main` is at `b865414` (updated 2026-12-28).
-This document defines the audit, scope, and acceptance contract for D3. It does
-not change runtime behavior, tests, or the coverage configuration.
+job/report merged via PR #75 (`ba699e2`), with progressive reintegration in
+separate reviewable changes; D3d opt-in loopback lab, smoke, 4-hour soak, and
+manual authorized-target runbook merged via PR #76 (`3414ded`; 17 D3d tests,
+1330 tests OK at merge; runbook in
+[`d3d-validation-runbook.md`](d3d-validation-runbook.md)). First progressive
+D3c module (pending review): `lib/owscan_wrapper.py` is removed from the main
+coverage `omit` list with direct contract tests. The four D3b defects are fixed
+by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
+(`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
+internal loopback guard, redacted JSON report; `--loopback-only` remains the
+separate `pentx.py` network-isolation mode from PR #77). D3b and D3d are
+closed; `main` is at `320cbc2` (updated 2026-12-28). This document defines the
+audit, scope, and acceptance contract for D3. It does not change runtime
+behavior, tests, or the coverage configuration.
 
-Date: 2026-12-27.
+Date: 2026-12-27 (updated 2026-12-28).
 
 ## Purpose and scope
 
@@ -30,7 +32,7 @@ real/soak validation cannot be conflated:
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
 | D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md); four pre-existing defects fixed by PR #77, #79, #80, #81; closed |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); progressive reintegration remains the next `todo` in separate changes |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); first progressive module `owscan_wrapper.py` reintegrated (pending review); remaining modules in separate changes |
 | D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)); closed |
 
 D3a is complete when this contract is reviewed and linked from the testing,
@@ -191,11 +193,20 @@ PR #80 (`78c80e8`), and PR #81 (`b865414`), closing D3b.
 D3c implements the first stage as the `coverage-legacy` job in
 `.github/workflows/tests.yml`, running on Python 3.11–3.14 with
 `scripts/coverage-legacy.toml` and `scripts/check_legacy_coverage.py`. It
-measures the seven excluded modules without changing `pyproject.toml`: the six
-legacy wrappers are reported individually and in aggregate, and
-`pentx_common.py` is gated separately. The existing core `>= 85%` and safety
-`>= 90%` checks remain unchanged, and the full suite continues to include the
-production `shell=True` guard. See [`d3c-coverage-report.md`](d3c-coverage-report.md).
+measures the seven excluded modules: the six legacy wrappers are reported
+individually and in aggregate, and `pentx_common.py` is gated separately. The
+existing core `>= 85%` and safety `>= 90%` checks remain unchanged, and the full
+suite continues to include the production `shell=True` guard. See
+[`d3c-coverage-report.md`](d3c-coverage-report.md).
+
+The first progressive reintegration step removes `lib/owscan_wrapper.py` from
+the main `pyproject.toml` `omit` list and adds direct contract tests in
+`scripts/tests/test_owscan_wrapper.py` (91/91 statements, 100.0%); core coverage
+remains 87.7% (`>= 85%`) and safety coverage 93.4% (`>= 90%`). The dedicated
+legacy report now measures 100.0% for this module and 84.1% for the six-wrapper
+aggregate. The remaining modules (`phase_recon.py`, `phase_scan.py`,
+`phase_vuln.py`, `phase_exploit.py`, `tool_manager.py`) and `pentx_common.py`
+stay excluded pending separate reviewable changes.
 
 Exact job names and coverage command flags are implementation details of D3c,
 not D3a.
@@ -232,7 +243,9 @@ not D3a.
 - [ ] D3c (progressive reintegration): each module is removed from the main
       `pyproject.toml` exclusions in a separate reviewable change only with
       core `>= 85%` and safety `>= 90%` preserved (`pentx_common.py` separately
-      after its direct contract tests).
+      after its direct contract tests). First module `owscan_wrapper.py`
+      reintegrated (pending review) with direct tests and no threshold change;
+      remaining modules stay excluded.
 - [x] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
       automated; no external target in CI. Merged via PR #76 (`3414ded`; 17

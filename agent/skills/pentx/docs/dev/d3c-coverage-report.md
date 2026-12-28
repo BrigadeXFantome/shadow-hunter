@@ -6,11 +6,13 @@ is merged via PR #76 (`3414ded`), the four D3b defects are fixed by PR #77,
 (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
 disabled by default, internal loopback guard, redacted JSON report;
 `--loopback-only` remains the separate `pentx.py` network-isolation mode from
-PR #77). The main coverage denominator in `scripts/pyproject.toml` is
-unchanged; progressive removal of the excluded modules remains the next `todo`
-in separate reviewable changes after the dedicated floors hold in CI.
+PR #77). First D3c progressive reintegration (pending review):
+`lib/owscan_wrapper.py` is removed from the main `scripts/pyproject.toml`
+`omit` list with direct contract tests, while the existing core `>= 85%` and
+safety `>= 90%` thresholds remain unchanged and the other excluded modules stay
+excluded.
 
-Date: 2026-12-27.
+Date: 2026-12-27 (updated 2026-12-28).
 
 ## Dedicated job and report
 
@@ -38,43 +40,57 @@ suite and runs in every matrix entry.
 
 ## Local validation
 
-Validation on Termux with Python 3.14.4 and coverage 7.18.0 on 2026-12-27:
+Validation on Termux with Python 3.14.4 and coverage 7.18.0 on 2026-12-28:
 
-- Dedicated legacy coverage run: **1313 tests OK** in 221.390 s.
+- Dedicated legacy coverage run: **1363 tests OK** in 208.126 s.
 - `scripts/tests/test_legacy_coverage.py`: **10 tests OK** (floor boundaries,
   separate `pentx_common.py` floor, failure exit codes, missing/malformed data,
-  workflow matrix/config contract and unchanged core/safety thresholds).
-- Core coverage (existing `pyproject.toml` denominator): **87.6%** (`>= 85%`).
+  workflow matrix/config contract, reduced core `omit` list, and unchanged
+  core/safety thresholds).
+- `scripts/tests/test_owscan_wrapper.py`: **4 tests OK** (availability,
+  unexpected subprocess failure, parser, remediation/CVSS mappings).
+- Core coverage (existing `pyproject.toml` denominator plus
+  `owscan_wrapper.py`): **87.7%** (34918 statements, 4288 missed; `>= 85%`).
 - Safety-module coverage: **93.4%** (`>= 90%`).
 - `test_security_hygiene.py`: production `shell=True` check passes.
+- `ruff check lib tests`, `mypy lib` (73 files), `bandit -q -r lib -lll -c
+  pyproject.toml`, `compileall`, and `benchmark_planner.py` pass (planner saved
+  2 actions).
 
 Dedicated report from the local run:
 
 | Scope | Covered | Statements | Coverage | Floor | Status |
 |---|---:|---:|---:|---:|---|
-| `lib/phase_recon.py` | 302 | 362 | 83.4% | >= 60% | PASS |
-| `lib/phase_scan.py` | 336 | 380 | 88.4% | >= 60% | PASS |
-| `lib/phase_vuln.py` | 318 | 417 | 76.3% | >= 60% | PASS |
-| `lib/phase_exploit.py` | 219 | 274 | 79.9% | >= 60% | PASS |
-| `lib/owscan_wrapper.py` | 89 | 91 | 97.8% | >= 60% | PASS |
+| `lib/phase_recon.py` | 306 | 366 | 83.6% | >= 60% | PASS |
+| `lib/phase_scan.py` | 336 | 379 | 88.7% | >= 60% | PASS |
+| `lib/phase_vuln.py` | 330 | 432 | 76.4% | >= 60% | PASS |
+| `lib/phase_exploit.py` | 218 | 275 | 79.3% | >= 60% | PASS |
+| `lib/owscan_wrapper.py` | 91 | 91 | 100.0% | >= 60% | PASS |
 | `lib/tool_manager.py` | 126 | 131 | 96.2% | >= 60% | PASS |
-| Six legacy wrappers aggregate | 1390 | 1655 | 84.0% | >= 70% | PASS |
-| `lib/pentx_common.py` (separate report) | 792 | 986 | 80.3% | >= 75% | PASS |
+| Six legacy wrappers aggregate | 1407 | 1674 | 84.1% | >= 70% | PASS |
+| `lib/pentx_common.py` (separate report) | 807 | 998 | 80.9% | >= 75% | PASS |
 
-## Next steps
+## Progressive reintegration
 
-Progressive reintegration into the main coverage denominator is intentionally
-not part of this dedicated job/report change. Each module removal remains a
-separate reviewable change, preserving core `>= 85%` and safety `>= 90%`;
-`pentx_common.py` is considered separately after its direct contract tests.
+The first module, `lib/owscan_wrapper.py`, is removed from the main
+`scripts/pyproject.toml` `omit` list and now measures 91/91 statements
+(100.0%) in the default core run, with direct contract tests added in
+`scripts/tests/test_owscan_wrapper.py`. The dedicated `coverage-legacy` report
+still measures all six legacy wrappers, including this module. The remaining
+modules (`phase_recon.py`, `phase_scan.py`, `phase_vuln.py`,
+`phase_exploit.py`, `tool_manager.py`) stay excluded pending separate
+reviewable changes; `pentx_common.py` remains separate until its direct
+contract tests pass. Core `>= 85%` and safety `>= 90%` must not be lowered.
+
 D3d real/soak validation is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
 tests OK at merge) with the opt-in loopback lab, smoke, simulated 4-hour soak,
 and manual authorized-target runbook in
 [`d3d-validation-runbook.md`](d3d-validation-runbook.md). The four
 pre-existing production defects recorded in the D3b baseline are fixed by PR
 #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
-(`b865414`); D3b and D3d are closed, and D3c progressive reintegration remains
-the next lot. `main` is at `b865414` (updated 2026-12-28).
+(`b865414`); D3b and D3d are closed, and D3c progressive reintegration
+continues with the remaining excluded modules. `main` is at `320cbc2` (updated
+2026-12-28).
 
 ## Related documents
 

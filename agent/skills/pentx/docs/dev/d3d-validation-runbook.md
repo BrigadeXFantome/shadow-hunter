@@ -1,10 +1,15 @@
 # D3d Validation Runbook
 
-Status: D3d implemented on `feat/d3d-soak-validation` (pending review and
-merge), built on the merged D3a contract, D3b hermetic harness, and D3c
-dedicated legacy coverage gate. This runbook covers the opt-in loopback lab
-smoke run, the 4-hour manual/nightly soak, and the manual authorized live-target
-procedure. Automated D3d validation never contacts an external target.
+Status: D3d merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at
+merge) and closed. It is built on the merged D3a contract, D3b hermetic
+harness, and D3c dedicated legacy coverage gate. D3b's four pre-existing
+defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`),
+and PR #81 (`b865414`); PR #78 (`4ef177e`) adds the separate opt-in quasi-real
+loopback runner. D3b and D3d are closed, and D3c progressive reintegration
+remains the next `todo`. This runbook covers the opt-in loopback lab smoke run,
+the 4-hour manual/nightly soak, the manual authorized live-target procedure,
+and the related quasi-real/network opt-ins. Automated validation never
+contacts an external target (updated 2026-12-28).
 
 ## Safety boundary
 
@@ -113,11 +118,32 @@ has a 290-minute job timeout, and uploads that JSON report artifact even on
 failure. It has read-only contents permission and no external target
 configuration.
 
+## Related opt-ins: quasi-real validation and `--loopback-only`
+
+Two additional opt-ins are separate from the D3d runner and do not replace the
+manual procedure below:
+
+- **Quasi-real loopback validation (PR #78):**
+  `python scripts/quasi_real_validation.py --opt-in` (or
+  `PENTX_QUASI_REAL_OPT_IN=1 python scripts/quasi_real_validation.py`) runs
+  against its own local loopback lab only. It is disabled by default, enforces
+  an internal loopback guard, writes a redacted JSON report (for example with
+  `--report`), and never targets an external host. It does not accept
+  `--loopback-only`. D3d itself remains disabled without `--opt-in` or
+  `PENTX_D3D_OPT_IN=1`.
+- **`pentx.py` network isolation (PR #77):** `--offline` blocks all network
+  access, including loopback, and all subprocess execution. `--loopback-only`
+  permits Python networking only to literal loopback hosts (`localhost`,
+  `127.0.0.0/8`, `::1`), blocks external DNS/connections/redirects, and blocks
+  all subprocesses. The flags are mutually exclusive, opt-in, process-wide for
+  the CLI run, and restored on exit; they do not authorize any live target.
+
 ## Manual authorized live-target procedure
 
-The automated D3d runner is loopback-only; live targets are strictly manual and
-never run in CI or the nightly soak. Any live target requires explicit written authorization;
-the operator follows the normal Pentx mission flow:
+The automated D3d runner and quasi-real runner are loopback-only; live targets
+are strictly manual and never run in CI or the nightly soak. Any live target
+requires explicit written authorization; the operator follows the normal Pentx
+mission flow:
 
 1. **Written authorization and scope:** obtain and archive explicit written
    authorization from the target owner covering the in-scope assets, actions,

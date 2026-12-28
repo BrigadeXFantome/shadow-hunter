@@ -3,7 +3,7 @@
 Statuts : `todo`, `in-progress`, `review`, `done`, `blocked`. Chaque PR référence
 un ID et l'ADR associé.
 
-Dernière mise à jour : 2026-12-27.
+Dernière mise à jour : 2026-12-28.
 
 **État global :** Phase 0 et Sprints 0 à 3 `done`. S0 et S3 sont promus dans
 `main` sous les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1 et S2 sont
@@ -30,9 +30,17 @@ et D1b via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`). D2a
 (`4136d0a`) ; D2 est terminé et D2c est différé. D3 est validé et scindé en
 D3a–D3d : D3a (audit/contrat docs-only) est `done` (PR #73), D3b (harnais
 hermétique et baseline) est `done` (PR #74), D3c job/rapport dédié est `done`
-(PR #75 `ba699e2`, réintégration progressive `todo`) et D3d (lab
-loopback/smoke/soak/runbook) est en revue sur `feat/d3d-soak-validation` ;
-D4–D5 et E1–E4 restent des propositions.
+(PR #75 `ba699e2`, réintégration progressive `todo`) et D3d
+(lab loopback/smoke/soak/runbook) est `done` (PR #76 `3414ded`, 17 tests D3d,
+1330 tests OK à la fusion). Les quatre défauts préexistants D3b sont corrigés
+par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`) et PR #81
+(`b865414`) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback
+opt-in (`scripts/quasi_real_validation.py --opt-in` ou
+`PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
+tandis que `--loopback-only` reste le mode réseau distinct de `pentx.py`
+(PR #77). D3b et D3d sont clôturés ; D3c réintégration progressive reste le
+prochain `todo`. D4 est fusionné (PR #64) et n'est plus une proposition ; D5 et
+E1–E4 restent des propositions. `main` est à `b865414`.
 
 ## Phase 0 — Documentation bootstrap
 
@@ -251,7 +259,7 @@ D2 terminé, D2c différé.**
 
 ## D3 — Harnais wrappers legacy et validation réelle/soak
 
-D3 est validé le 2026-12-27 et scindé en D3a–D3d. Contrat de référence :
+D3 est validé le 2026-12-27 et scindé en D3a–D3d ; D3b et D3d sont clôturés. Contrat de référence :
 [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
 
 Décisions acceptées : les 7 fichiers exclus sont dans le périmètre avec un
@@ -267,18 +275,22 @@ manuel/nightly, jamais dans la CI PR par défaut.
 | ID | Tâche | Statut | Notes |
 |---|---|---|---|
 | D3a | Audit/contrat docs-only du harnais wrappers legacy | done | Fusionné dans `main` via PR [#73](https://github.com/BrigadeXFantome/shadow-hunter/pull/73) (`ad35433`) : inventaire des 7 modules exclus (4 853 lignes), tests existants, limites de sûreté/contexte, décisions D3, modes de validation, planchers de couverture dédiés (`>= 70 %` agrégé et `>= 60 %` par wrapper legacy ; `>= 75 %` séparé pour `pentx_common.py`), seams et critères d'acceptation ; aucun changement runtime/test/CI/couverture |
-| D3b | Harnais hermétique wrappers + baseline de couverture | done | Fusionné dans `main` via PR [#74](https://github.com/BrigadeXFantome/shadow-hunter/pull/74) (`239320e`) : faux binaires temporaires, fixtures HTTP loopback, vrais `RunContext`/gate/scope, 23 tests hermétiques phases/wrappers/`pentx_common`, parsing/erreurs/timeouts, baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) (1303 tests OK ; six wrappers legacy 84,1 %, `pentx_common.py` 80,3 %, total 82,7 %) sans modifier `pyproject.toml` ni les seuils ; correctifs sécurité préexistants séparés |
+| D3b | Harnais hermétique wrappers + baseline de couverture | done | Fusionné dans `main` via PR [#74](https://github.com/BrigadeXFantome/shadow-hunter/pull/74) (`239320e`) : faux binaires temporaires, fixtures HTTP loopback, vrais `RunContext`/gate/scope, 23 tests hermétiques phases/wrappers/`pentx_common`, parsing/erreurs/timeouts, baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) (1303 tests OK ; six wrappers legacy 84,1 %, `pentx_common.py` 80,3 %, total 82,7 %) sans modifier `pyproject.toml` ni les seuils ; les quatre défauts préexistants sont corrigés par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`) et PR #81 (`b865414`) ; D3b clôturé |
 | D3c | Job/rapport de couverture dédié puis réintégration progressive | done (job/rapport dédié) ; réintégration progressive `todo` | Job/rapport dédié fusionné dans `main` via PR #75 (`ba699e2`) : `coverage-legacy` Python 3.11–3.14, planchers `>= 70 %` agrégé / `>= 60 %` par wrapper / `>= 75 %` séparé `pentx_common.py`, échec fermé, rapport [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md) ; validation locale 1313 tests OK, six wrappers 84,0 %, `pentx_common.py` 80,3 %, cœur 87,6 %, sûreté 93,4 %, `pyproject.toml` inchangé. Réintégration progressive des modules dans `omit` restant `todo` en changements séparés avec cœur `>= 85 %` et sûreté `>= 90 %` ; `pentx_common.py` après ses tests directs |
-| D3d | Lab loopback, smoke, soak 4 h et runbook cible réelle | review | Implémenté sur `feat/d3d-soak-validation` (en attente de revue/merge) : `scripts/d3d_validation.py` opt-in désactivé par défaut, lab loopback avec garde réseau et vrais contextes mandat/gate/safe-mode/scope (refus externe, refus Tier 3), smoke 2 s par défaut, soak 4 h simulé/configurable manuel ou nightly via `.github/workflows/d3d-soak.yml` (jamais PR), résistance `ok`/`403`/`429`/`503`/`rate_limit`/`reset` avec 2 tentatives max et backoff plafonné, bornes durée/timeout/espace/mémoire/nettoyage/fuites, checkpoints et rapports JSON atomiques rédigés, rétention explicite `--keep-artifacts`, `scripts/tests/test_d3d_validation.py` (17 tests dont soak 4 h à horloge simulée), runbook [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md) ; validation locale 1330 tests OK, seuils cœur/sûreté inchangés ; aucun réseau externe en CI |
+| D3d | Lab loopback, smoke, soak 4 h et runbook cible réelle | done | Fusionné dans `main` via PR [#76](https://github.com/BrigadeXFantome/shadow-hunter/pull/76) (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion) : `scripts/d3d_validation.py` opt-in désactivé par défaut, lab loopback avec garde réseau et vrais contextes mandat/gate/safe-mode/scope (refus externe, refus Tier 3), smoke 2 s par défaut, soak 4 h simulé/configurable manuel ou nightly via `.github/workflows/d3d-soak.yml` (jamais PR), résistance `ok`/`403`/`429`/`503`/`rate_limit`/`reset` avec 2 tentatives max et backoff plafonné, bornes durée/timeout/espace/mémoire/nettoyage/fuites, checkpoints et rapports JSON atomiques rédigés, rétention explicite `--keep-artifacts`, `scripts/tests/test_d3d_validation.py` (17 tests dont soak 4 h à horloge simulée), runbook [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md) ; seuils cœur/sûreté inchangés, aucun réseau externe en CI ; D3d clôturé |
+| D3b/D3d follow-ups | Correctifs des défauts préexistants D3b | done | PR #77 (`4a93593`, HTTP brut, `--skip-nuclei`, isolation réseau opt-in `--offline`/`--loopback-only`), PR #79 (`3a41b15`, profil de gate avant profil runtime), PR #80 (`78c80e8`, `portid` XML nmap) et PR #81 (`b865414`, garde CSRF/import BeautifulSoup) fusionnées dans `main` ; D3b et D3d clôturés |
+| Quasi-réel loopback | Validation quasi-réelle opt-in | done | PR #78 (`4ef177e`) : `scripts/quasi_real_validation.py` désactivé par défaut (`--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`, `--report`), garde loopback interne, rapport JSON rédigé ; n'accepte pas `--loopback-only` (mode réseau distinct de `pentx.py`, PR #77) |
 
-## Propositions post-D4 (à valider — sans engagement)
+## Propositions D5 et E1–E4 (à valider — sans engagement)
 
 Ces éléments sont des **propositions à valider** et non des tâches planifiées :
 aucun engagement d'implémentation, de calendrier ou de priorité n'est pris. Ils
 ne modifient pas le périmètre de S5. D2a (ADR-0015), D2b-1 (PR #70) et D2b-2
-(PR #71) sont fusionnés ; D2 est terminé et D2c est différé. D3 est validé et
-suivi séparément ci-dessus (D3a/D3b/D3c job/rapport dédié `done`, D3c
-réintégration progressive `todo` et D3d en revue).
+(PR #71) sont fusionnés ; D2 est terminé et D2c est différé. D4 est fusionné
+(PR #64) et ne fait plus partie des propositions. D3 est validé et suivi
+séparément ci-dessus (D3a–D3d fusionnés, D3b/D3d clôturés, D3c réintégration
+progressive `todo` ; correctifs PR #77/#79/#80/#81 et quasi-réel PR #78
+fusionnés).
 
 | ID | Proposition | Dépendances / notes |
 |---|---|---|

@@ -35,12 +35,21 @@
   [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est
   fusionné via PR #74 (`239320e`) ; D3c (job/rapport de couverture dédié,
   [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné
-  via PR #75 (`ba699e2`) avec réintégration progressive en changements
-  séparés ; D3d (lab loopback, smoke, soak 4 h et runbook cible réelle,
+  via PR #75 (`ba699e2`) avec réintégration progressive restant le prochain
+  `todo` en changements séparés ; D3d (lab loopback, smoke, soak 4 h et runbook
+  cible réelle,
   [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
-  implémenté sur `feat/d3d-soak-validation` en attente de revue/merge. Les
-  propositions D4–D5 et E1–E4 restent à valider, sans engagement
-  d'implémentation.
+  fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion).
+  Les quatre défauts préexistants D3b sont corrigés par PR #77 (`4a93593`, HTTP
+  brut, `--skip-nuclei`, isolation réseau opt-in `--offline`/`--loopback-only`),
+  PR #79 (`3a41b15`, gate), PR #80 (`78c80e8`, `portid` XML) et PR #81
+  (`b865414`, CSRF/BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation
+  quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
+  `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
+  désactivée par défaut. D3b et D3d sont clôturés ; D3c réintégration
+  progressive reste le prochain lot. D4 est fusionné (PR #64) et ne fait plus
+  partie des propositions ; D5 et E1–E4 restent à valider, sans engagement
+  d'implémentation. `main` est à `b865414` (mis à jour le 2026-12-28).
 
 ## Definition of Done d'une tâche
 
@@ -217,16 +226,20 @@ Critères complets dans
 - `pentx command` (C4) n'est pas inclus dans le tag S5 ; il est fusionné
   séparément dans `main` via PR #63 (`44c34cb`).
 - README/SKILL/docs de statut, backlog, acceptance, release et plan alignés sur
-  PR #54–#71, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
+  PR #54–#81, C4, D4, D6, D1 (D1a et D1b), D2a (ADR-0015, docs-only, PR #69),
   D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
   fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)),
   D3b (harnais hermétique et baseline fusionnés via PR #74, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)),
-  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md))
-  et D3d (implémenté sur `feat/d3d-soak-validation`, [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)).
+  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)),
+  D3d (fusionné via PR #76 `3414ded`, [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)),
+  correctifs D3b (PR #77, #79, #80, #81) et validation quasi-réelle loopback
+  opt-in (PR #78, `quasi_real_validation.py --opt-in` ou
+  `PENTX_QUASI_REAL_OPT_IN=1` ; `--loopback-only` reste le mode réseau distinct
+  de `pentx.py`).
 - Revue sécurité et démo contrôlée effectuées ; merge dans `main` via PR #62 et
   tag `pentx-autonomy-s5` publié.
 
-### C4, D4, D6, D1, D2a, D2b-1, D2b-2, D3a, D3b, D3c, D3d et propositions post-S5
+### C4, D4, D6, D1, D2, D3, correctifs D3b/quasi-réel et propositions post-S5
 
 - C4 (`pentx command`) : fusionné dans `main` via PR #63 (`44c34cb`) ; régression
   d'aide `pentx.py` et instanciation prématurée de `MissionController`
@@ -311,8 +324,10 @@ Critères complets dans
   réseau externe ni binaire hôte. Baseline informative dans
   [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md) :
   1303 tests OK, six wrappers legacy 84,1 % (minimum 76,3 %), `pentx_common.py`
-  80,3 %, total 82,7 % ; `pyproject.toml` et seuils inchangés. Les défauts
-  préexistants découverts sont documentés pour un correctif isolé.
+  80,3 %, total 82,7 % ; `pyproject.toml` et seuils inchangés. Les quatre
+  défauts préexistants découverts sont corrigés dans des PR séparées : PR #77
+  (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`) et PR #81 (`b865414`).
+  D3b est clôturé.
 - D3c (job/rapport de couverture dédié puis réintégration progressive) : le
   job/rapport dédié est fusionné dans `main` via PR #75 (`ba699e2`) :
   `coverage-legacy` sur Python 3.11–3.14, planchers `>= 70 %` agrégé et
@@ -323,9 +338,9 @@ Critères complets dans
   garde-fou `shell=True` inchangés. La réintégration progressive des modules
   dans `omit` reste `todo` en changements séparés, sans abaisser cœur
   `>= 85 %` ni sûreté `>= 90 %`.
-- D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) : implémenté sur
-  `feat/d3d-soak-validation` (en attente de revue/merge), critères de sortie
-  couverts par `scripts/d3d_validation.py`,
+- D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) : fusionné dans
+  `main` via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion),
+  critères de sortie couverts par `scripts/d3d_validation.py`,
   `scripts/tests/test_d3d_validation.py` (17 tests dont soak 4 h à horloge
   simulée), `.github/workflows/d3d-soak.yml` (schedule/workflow_dispatch
   uniquement, jamais PR) et
@@ -334,11 +349,22 @@ Critères complets dans
   mandat/gate safe-mode/scope avec refus externe et Tier 3, smoke borné 2 s,
   soak 4 h avec résistance simulée, 2 tentatives max, backoff plafonné, bornes
   ressources/nettoyage/fuites, checkpoints et rapports JSON atomiques rédigés,
-  rétention explicite. Validation locale : 1330 tests OK, seuils cœur/sûreté
-  inchangés ; D3b n'a modifié aucun job CI ni seuil de couverture.
-- D4–D5 et E1–E4 : propositions à valider uniquement, sans engagement
+  rétention explicite. Seuils cœur/sûreté inchangés ; D3d est clôturé.
+- Correctifs D3b et validation quasi-réelle : PR #77 (`4a93593`) corrige le
+  HTTP brut et honore `--skip-nuclei`, et ajoute l'isolation réseau opt-in
+  `--offline`/`--loopback-only` de `pentx.py` (mutuellement exclusifs,
+  processus CLI, restaurés à la sortie) ; PR #79 (`3a41b15`) applique les gates
+  avant le profil runtime en cache ; PR #80 (`78c80e8`) parse le `portid` XML
+  nmap ; PR #81 (`b865414`) garde l'import `BeautifulSoup` avec protection
+  CSRF. PR #78 (`4ef177e`) ajoute `scripts/quasi_real_validation.py`
+  (désactivé par défaut via `--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
+  `--report`, garde loopback interne, rapport JSON rédigé) ; il n'accepte pas
+  `--loopback-only`, qui appartient au mode réseau de `pentx.py`. D3b et D3d
+  sont clôturés ; D3c réintégration progressive reste le prochain lot.
+- D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
-  critères de sortie S5. Les adaptations D5 inspirées d'artex-phantom (scope
+  critères de sortie S5. D4 est fusionné (PR #64, `1819bca`) et ne fait plus
+  partie des propositions. Les adaptations D5 inspirées d'artex-phantom (scope
   évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox
   shell/Kali, outils/skills/MCP dynamiques en deux temps via `tool.propose`,
   planificateur événementiel persistant et orchestration hiérarchique bornée

@@ -1,10 +1,14 @@
 # D3b Hermetic Harness Coverage Baseline
 
 Status: D3b implementation baseline (informational), merged via PR #74
-(`239320e`). This report does not change the core coverage denominator,
-`pyproject.toml`, CI thresholds, or safety floors. D3c enforces the dedicated
-floors in [`d3c-coverage-report.md`](d3c-coverage-report.md). It is linked from
-the D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
+(`239320e`) and closed on 2026-12-28. The four pre-existing production defects
+found during D3b are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
+(`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real
+loopback validation. This report does not change the core coverage
+denominator, `pyproject.toml`, CI thresholds, or safety floors. D3c enforces
+the dedicated floors in [`d3c-coverage-report.md`](d3c-coverage-report.md) and
+its progressive reintegration remains the next `todo`. It is linked from the
+D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 
 Date: 2026-12-27.
 
@@ -74,21 +78,33 @@ core `>= 85%` and safety `>= 90%` preserved.
   phase 4 denied gate blocks `PROBE`/`CRED_BRUTE`/`DATA_ACCESS`/`EXPLOIT_OTHER`
   actions and produces no requests or findings; the phase 4 directory may still
   contain empty post-exploitation JSON reports.
-- Existing production defects observed while building D3b are intentionally not
-  fixed in this harness change (security fixes must be isolated in their own
-  commit/PR with regression tests):
-  - `pentx_common._http_raw` omits the final blank line for bodyless requests
-    and hardcodes status `200`, so the raw fallback times out against a
-    conforming server and misreports status. D3b uses a fake socket for the raw
-    success/error contract and loopback timeout coverage, and injects its own
-    HTTP transport for fixture-backed phases.
-  - `phase_vuln.csrf_checks` uses `BeautifulSoup` without guarding the optional
-    dependency; D3b uses a test-scoped stub so CI without `bs4` can run.
-  - `phase_scan.parse_nmap` looks up a `portid` child element instead of the
+- Four pre-existing production defects were observed while building D3b and
+  were intentionally left to separate fix PRs; they are now fixed with
+  regression tests and D3b is closed:
+  - `pentx_common._http_raw` omitted the final blank line for bodyless requests
+    and hardcoded status `200`, so the raw fallback timed out against a
+    conforming server and misreported status. Fixed by PR #77 (`4a93593`),
+    which also honors `--skip-nuclei` and adds opt-in `--offline` /
+    `--loopback-only` network isolation in `pentx.py`. D3b used a fake socket
+    for the raw success/error contract and loopback timeout coverage, and
+    injected its own HTTP transport for fixture-backed phases.
+  - `phase_vuln.csrf_checks` used `BeautifulSoup` without guarding the optional
+    dependency. Fixed by PR #81 (`b865414`) with a guarded import and CSRF
+    protection when `bs4` is unavailable; D3b used a test-scoped stub so CI
+    without `bs4` could run.
+  - `phase_scan.parse_nmap` looked up a `portid` child element instead of the
     XML attribute, yielding `port=0` for nmap open-port/vulnerability findings.
-  - `phase_exploit._gate_profile` returns a cached runtime profile before
-    calling `gate.require` when a runtime directive applies; D3b exercises
-    fresh contexts and real gate denials, and does not change that behavior.
+    Fixed by PR #80 (`78c80e8`) to parse the `portid` XML attribute.
+  - `phase_exploit._gate_profile` returned a cached runtime profile before
+    calling `gate.require` when a runtime directive applied. Fixed by PR #79
+    (`3a41b15`) to apply gate checks before the cached runtime profile.
+
+PR #78 (`4ef177e`) adds opt-in quasi-real loopback validation
+(`scripts/quasi_real_validation.py --opt-in` or
+`PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
+redacted JSON report). It does not accept `--loopback-only`; that flag is the
+separate opt-in `pentx.py` network-isolation mode from PR #77, which permits
+only literal loopback hosts and blocks subprocesses.
 
 ## Related documents
 

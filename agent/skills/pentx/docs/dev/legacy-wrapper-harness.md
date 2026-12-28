@@ -15,15 +15,17 @@ Third progressive D3c module merged via PR #85 (`32f3015`):
 `lib/pentx_common.py` is removed from the main `omit` list using its existing
 direct and indirect tests. Fourth progressive D3c module merged via PR #86
 (`03f2fd7`): `lib/phase_scan.py` is removed from the main `omit` list using its
-existing direct and indirect tests. Fifth progressive D3c module (pending
-review): `lib/phase_recon.py` is removed from the main `omit` list using its
-existing direct and indirect tests. The
+existing direct and indirect tests. Fifth progressive D3c module merged via
+PR #87 (`7485490`): `lib/phase_recon.py` is removed from the main `omit` list
+using its existing direct and indirect tests. Sixth progressive D3c module
+(pending review): `lib/phase_exploit.py` is removed from the main `omit` list
+using its existing direct and indirect tests. The
 four D3b defects are fixed by PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80
 (`78c80e8`), and PR #81 (`b865414`); PR #78 (`4ef177e`) adds opt-in quasi-real
 loopback validation (`scripts/quasi_real_validation.py --opt-in` or
 `PENTX_QUASI_REAL_OPT_IN=1`, internal loopback guard, redacted JSON report;
 `--loopback-only` remains the separate `pentx.py` network-isolation mode from
-PR #77). D3b and D3d are closed; `main` is at `03f2fd7` (updated 2026-12-28).
+PR #77). D3b and D3d are closed; `main` is at `7485490` (updated 2026-12-28).
 This document defines the
 audit, scope, and acceptance contract for D3. It does not change runtime
 behavior, tests, or the coverage configuration.
@@ -42,7 +44,7 @@ real/soak validation cannot be conflated:
 |---|---|---|
 | D3a | Audit, contract, coverage floors, validation boundaries, and acceptance criteria | Merged via PR #73 (`ad35433`, docs-only) |
 | D3b | Hermetic wrapper harness with fake binaries, loopback HTTP fixtures, and real gate/scope/run contexts | Merged via PR #74 (`239320e`); baseline in [`d3b-coverage-baseline.md`](d3b-coverage-baseline.md); four pre-existing defects fixed by PR #77, #79, #80, #81; closed |
-| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); `owscan_wrapper.py` reintegrated via PR #83 (`0a31a83`), `tool_manager.py` merged via PR #84 (`61b8834`), `pentx_common.py` merged via PR #85 (`32f3015`), `phase_scan.py` merged via PR #86 (`03f2fd7`), `phase_recon.py` pending review; remaining `phase_vuln.py` and `phase_exploit.py` in separate changes |
+| D3c | Dedicated coverage job/report with explicit floors, then progressive reintegration into the main denominator | Dedicated job/report merged via PR #75 (`ba699e2`; report in [`d3c-coverage-report.md`](d3c-coverage-report.md)); `owscan_wrapper.py` reintegrated via PR #83 (`0a31a83`), `tool_manager.py` merged via PR #84 (`61b8834`), `pentx_common.py` merged via PR #85 (`32f3015`), `phase_scan.py` merged via PR #86 (`03f2fd7`), `phase_recon.py` merged via PR #87 (`7485490`), `phase_exploit.py` pending review; remaining `phase_vuln.py` in a separate change |
 | D3d | Opt-in loopback lab validation, smoke run, 4-hour soak runbook, and manual authorized-target runbook | Merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge; runbook in [`d3d-validation-runbook.md`](d3d-validation-runbook.md)); closed |
 
 D3a is complete when this contract is reviewed and linked from the testing,
@@ -79,9 +81,9 @@ excluded the following patterns from the core coverage denominator:
 - `lib/tool_manager.py`
 - `lib/pentx_common.py`
 
-Progressive reintegration (PR #83, PR #84, PR #85, PR #86, and the pending
-`phase_recon.py` change) has since left only `lib/phase_vuln.py` and
-`lib/phase_exploit.py` in that list; the audit table
+Progressive reintegration (PR #83, PR #84, PR #85, PR #86, PR #87, and the
+pending `phase_exploit.py` change) has since left only `lib/phase_vuln.py` in
+that list; the audit table
 below remains the historical D3a baseline. The excluded perimeter contains **4,853
 lines** across seven files:
 
@@ -227,14 +229,16 @@ indirect tests (807/998 statements, 80.9%). The fourth step merged via PR #86
 (`03f2fd7`) removes `lib/phase_scan.py` from the main `omit` list using its
 existing direct and indirect tests (336/379 statements, 88.7%); core coverage
 was 87.6% (36426 statements, 4527 missed; `>= 85%`) and safety coverage 93.4%
-(11388 statements, 746 missed; `>= 90%`). The fifth step (pending review)
-removes `lib/phase_recon.py` from the main `omit` list using its existing direct
-and indirect tests (306/366 statements, 83.6%); core coverage is 87.5% (36792
-statements, 4585 missed; `>= 85%`) and safety coverage 93.4% (11388 statements,
-746 missed; `>= 90%`). The dedicated legacy report still measures all six
-wrappers (84.1% aggregate) and separately gates `pentx_common.py` (80.9%,
-`>= 75%`). The remaining phase modules (`phase_vuln.py`, `phase_exploit.py`)
-stay excluded pending separate reviewable changes.
+(11388 statements, 746 missed; `>= 90%`). The fifth step merged via PR #87
+(`7485490`) removes `lib/phase_recon.py` from the main `omit` list using its
+existing direct and indirect tests (306/366 statements, 83.6%). The sixth step
+(pending review) removes `lib/phase_exploit.py` from the main `omit` list using
+its existing direct and indirect tests (218/275 statements, 79.3%); core
+coverage is 87.5% (37067 statements, 4644 missed; `>= 85%`) and safety coverage
+93.4% (11388 statements, 746 missed; `>= 90%`). The dedicated legacy report
+still measures all six wrappers (84.1% aggregate) and separately gates
+`pentx_common.py` (80.9%, `>= 75%`). The remaining phase module
+(`phase_vuln.py`) stays excluded pending a separate reviewable change.
 
 Exact job names and coverage command flags are implementation details of D3c,
 not D3a.
@@ -278,9 +282,11 @@ not D3a.
       `pentx_common.py` merged via PR #85 (`32f3015`) with existing direct and
       indirect tests and no threshold change; fourth module `phase_scan.py`
       merged via PR #86 (`03f2fd7`) with existing direct and indirect tests and
-      no threshold change; fifth module `phase_recon.py` pending review with
-      existing direct and indirect tests and no threshold change; remaining
-      `phase_vuln.py` and `phase_exploit.py` modules stay excluded.
+      no threshold change; fifth module `phase_recon.py` merged via PR #87
+      (`7485490`) with existing direct and indirect tests and no threshold
+      change; sixth module `phase_exploit.py` pending review with existing
+      direct and indirect tests and no threshold change; remaining
+      `phase_vuln.py` module stays excluded.
 - [x] D3d: opt-in loopback lab, short smoke, 4-hour manual/nightly soak, and
       explicit-authorization manual runbook are documented and tested where
       automated; no external target in CI. Merged via PR #76 (`3414ded`; 17

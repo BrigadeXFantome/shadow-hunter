@@ -774,20 +774,31 @@ def make_evidence_artifact(
     captured = timestamp or utc_now()
     safe_command: Any
     if isinstance(command, str):
-        safe_command = redact_text(command, extra_patterns=extra_patterns)
+        safe_command, command_patterns = redact_text_with_metadata(
+            command, extra_patterns=extra_patterns
+        )
+        applied.extend(command_patterns)
     elif isinstance(command, (list, tuple)):
-        safe_command = [
-            redact_text(part, extra_patterns=extra_patterns) for part in command
-        ]
+        safe_command = []
+        for part in command:
+            redacted_part, part_patterns = redact_text_with_metadata(
+                part, extra_patterns=extra_patterns
+            )
+            safe_command.append(redacted_part)
+            applied.extend(part_patterns)
     else:
         safe_command = []
+    safe_target, target_patterns = redact_text_with_metadata(
+        target, extra_patterns=extra_patterns
+    )
+    applied.extend(target_patterns)
     artifact: Dict[str, Any] = {
         "artifact_sha256": f"sha256:{digest}",
         "sha256": digest,
         "tool": str(tool),
         "tool_version": str(tool_version),
         "command": safe_command,
-        "target": redact_text(target, extra_patterns=extra_patterns),
+        "target": safe_target,
         "timestamp": captured,
         "captured_at": captured,
         "redaction": {"applied": True, "patterns": sorted(set(applied))},

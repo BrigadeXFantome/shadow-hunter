@@ -226,6 +226,20 @@ def resolve_session(args, store):
     return record
 
 
+def _parse_engagement_mode(value):
+    from compensation import ENGAGEMENT_MODES, normalize_engagement_mode
+
+    try:
+        normalized = normalize_engagement_mode(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    if normalized is None:
+        raise argparse.ArgumentTypeError(
+            "engagement_mode must be one of: " + ", ".join(ENGAGEMENT_MODES)
+        )
+    return normalized
+
+
 def load_compensation_plan_file(path):
     """Load a compensation plan or action-id -> plan mapping from JSON."""
     import json
@@ -1375,10 +1389,16 @@ def _main_impl():
                         help="Resume the mission with a specific approved approval ID")
     parser.add_argument("--compensation-plan", metavar="FILE",
                         help="JSON compensation plan file or action-id -> plan mapping")
-    parser.add_argument("--engagement-mode", "--impact-profile",
-                        dest="engagement_mode",
-                        choices=["client", "internal", "adhoc", "lab", "ctf"],
-                        help="Explicit engagement mode; lab/ctf are the temporary Lot 0 compensation exception profile")
+    parser.add_argument(
+        "--engagement-mode",
+        dest="engagement_mode",
+        type=_parse_engagement_mode,
+        metavar="MODE",
+        help=(
+            "Explicit engagement mode (client, lab, ctf); lab/ctf are the "
+            "temporary Lot 0 compensation exception profile"
+        ),
+    )
     parser.add_argument("--super-audit", action="store_true",
                         help="Advanced mode: require explicit operator scope instead of auto-inference")
     parser.add_argument("--exclude", action="append", default=[],

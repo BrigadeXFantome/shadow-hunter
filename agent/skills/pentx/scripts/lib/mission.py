@@ -25,6 +25,7 @@ import autonomy_mode
 import notifications
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from baseline_calibration import CalibrationResult
+from compensation import CompensationError, normalize_engagement_mode
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from confidence import (
@@ -146,6 +147,7 @@ class MissionState:
     budget_seconds: int = DEFAULT_BUDGET_SECONDS
     safe_mode: bool = False
     no_exploit: bool = False
+    engagement_mode: Optional[str] = None
     target_profile: Dict[str, Any] = field(default_factory=dict)
     coverage: Dict[str, Any] = field(default_factory=dict)
     calibration: Dict[str, Any] = field(default_factory=dict)
@@ -195,6 +197,7 @@ class MissionState:
             "budget_seconds": self.budget_seconds,
             "safe_mode": self.safe_mode,
             "no_exploit": self.no_exploit,
+            "engagement_mode": self.engagement_mode,
             "target_profile": dict(self.target_profile),
             "coverage": dict(self.coverage),
             "calibration": dict(self.calibration),
@@ -246,6 +249,9 @@ class MissionState:
             budget_seconds=int(raw.get("budget_seconds", DEFAULT_BUDGET_SECONDS)),
             safe_mode=bool(raw.get("safe_mode", False)),
             no_exploit=bool(raw.get("no_exploit", False)),
+            engagement_mode=normalize_engagement_mode(
+                raw.get("engagement_mode")
+            ),
             target_profile=dict(raw.get("target_profile", {}) or {}),
             coverage=dict(raw.get("coverage", {}) or {}),
             calibration=dict(raw.get("calibration", {}) or {}),
@@ -326,6 +332,10 @@ class MissionController:
         config_path: Optional[Any] = None,
     ):
         self.target = str(target)
+        self._requested_engagement_mode = normalize_engagement_mode(
+            engagement_mode
+        )
+        self.engagement_mode = self._requested_engagement_mode
         if retention_config is None:
             self.retention_config = resolve_storage_retention_config(
                 config_path=config_path
@@ -438,13 +448,12 @@ class MissionController:
             self.planner = Planner(self.registry, cards=self.cards)
         self.profile: Optional[TargetProfile] = None
         self.coverage: Optional[CoverageMatrix] = None
-        self.engagement_mode = engagement_mode
         if executor is not None:
             self.executor = executor
-            if engagement_mode is not None:
+            if self.engagement_mode is not None:
                 setter = getattr(self.executor, "set_engagement_mode", None)
                 if callable(setter):
-                    setter(engagement_mode)
+                    setter(self.engagement_mode)
         else:
             self.executor = ActionExecutor(
                 self.target,
@@ -461,7 +470,7 @@ class MissionController:
                 no_rea=no_rea,
                 compensation_controller=compensation_controller,
                 compensation_plans=compensation_plans,
-                engagement_mode=engagement_mode,
+                engagement_mode=self.engagement_mode,
             )
         self.max_iterations = int(max_iterations)
         self.stop_after_no_new = int(stop_after_no_new)
@@ -1517,11 +1526,60 @@ class MissionController:
             actionable = set(self._pack_actions)
         self.executor.set_technique_actions(actionable)
 
+    def _apply_engagement_mode(
+        self,
+        engagement_mode: Optional[str],
+        state: Optional[MissionState] = None,
+    ) -> None:
+        normalized = normalize_engagement_mode(engagement_mode)
+        self.engagement_mode = normalized
+        if state is not None:
+            state.engagement_mode = normalized
+        setter = getattr(self.executor, "set_engagement_mode", None)
+        if callable(setter):
+            setter(normalized)
+        metadata_setter = getattr(self.context, "set_execution_metadata", None)
+        if callable(metadata_setter):
+            metadata_setter(engagement_mode=str(normalized or ""))
+
+    def _validate_state_engagement_mode(
+        self, state: MissionState
+    ) -> Optional[str]:
+        persisted = normalize_engagement_mode(state.engagement_mode)
+        requested = self._requested_engagement_mode
+        if (
+            requested is not None
+            and persisted is not None
+            and requested != persisted
+        ):
+            raise ValueError(
+                "engagement_mode conflict: persisted mission state uses "
+                f"{persisted!r} but the requested mode is {requested!r}; "
+                "refusing to overwrite it"
+            )
+        return persisted if persisted is not None else requested
+
+    def _restore_state_engagement_mode(self, state: MissionState) -> None:
+        resolved = self._validate_state_engagement_mode(state)
+        self._apply_engagement_mode(resolved, state)
+
     def _load_state(self) -> MissionState:
         if not self.fresh and self.resume and self.state_path.exists():
+            loaded = None
+            state = None
             try:
                 state = MissionState.load(self.state_path)
-                if state.target == self.target and state.goal == self.goal:
+            except CompensationError:
+                raise
+            except Exception:
+                state = None
+            if (
+                state is not None
+                and state.target == self.target
+                and state.goal == self.goal
+            ):
+                self._validate_state_engagement_mode(state)
+                try:
                     state.session_id = self.session.session_id
                     state.out_dir = str(self.out_dir)
                     if state.target_profile:
@@ -1537,9 +1595,14 @@ class MissionController:
                             state.skill_packs = list(self.skill_packs)
                     else:
                         state.skill_packs = list(self.skill_packs)
-                    return state
-            except Exception:
-                pass
+                    loaded = state
+                except CompensationError:
+                    raise
+                except Exception:
+                    loaded = None
+            if loaded is not None:
+                self._restore_state_engagement_mode(loaded)
+                return loaded
         verified = getattr(self.gate, "mandate", None) if self.gate is not None else None
         state = MissionState(
             mission_id=(
@@ -1556,8 +1619,10 @@ class MissionController:
             budget_seconds=self.budget_seconds,
             safe_mode=self.safe_mode,
             no_exploit=self.no_exploit,
+            engagement_mode=self.engagement_mode,
             skill_packs=list(self.skill_packs),
         )
+        self._apply_engagement_mode(self.engagement_mode, state)
         self._sync_mandate_state(state)
         return state
 
@@ -2751,9 +2816,12 @@ class MissionController:
     ) -> MissionState:
         if self.gate is None:
             raise ValueError("branch resume requires a risk gate")
-        current = state if state is not None else self._load_state()
         if state is None:
+            current = self._load_state()
             self._ensure_session_scope(current)
+        else:
+            current = state
+            self._restore_state_engagement_mode(current)
         status = self.gate.resume_branch(
             operator_id=operator_id,
             reason=reason,

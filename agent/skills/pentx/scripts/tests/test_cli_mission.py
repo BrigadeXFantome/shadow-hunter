@@ -72,6 +72,71 @@ class CliMissionTests(unittest.TestCase):
 
         self.assertTrue(run_mission.call_args.kwargs["skip_nuclei"])
 
+    def test_engagement_mode_cli_normalizes_case_and_forwards(self):
+        fake_session = SimpleNamespace(
+            session_id="session-1", workspace=str(self.out)
+        )
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "pentx.py",
+                "https://example.com",
+                str(self.out),
+                "--engagement-mode",
+                "LaB",
+            ],
+        ), mock.patch.object(
+            pentx, "resolve_session", return_value=fake_session
+        ), mock.patch.object(pentx, "build_gate", return_value=object()), \
+             mock.patch.object(pentx, "run_mission") as run_mission:
+            pentx.main()
+
+        self.assertEqual(run_mission.call_args.kwargs["engagement_mode"], "lab")
+
+    def test_engagement_mode_cli_rejects_invalid_and_removed_modes(self):
+        for mode in ("internal", "adhoc", "bogus", ""):
+            with self.subTest(mode=mode):
+                stderr = io.StringIO()
+                with mock.patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "pentx.py",
+                        "https://example.com",
+                        str(self.out),
+                        "--engagement-mode",
+                        mode,
+                    ],
+                ), redirect_stderr(stderr), mock.patch.object(
+                    pentx, "run_mission"
+                ) as run_mission:
+                    with self.assertRaises(SystemExit) as caught:
+                        pentx.main()
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("client, lab, ctf", stderr.getvalue())
+                run_mission.assert_not_called()
+
+    def test_impact_profile_alias_is_rejected(self):
+        stderr = io.StringIO()
+        with mock.patch.object(
+            sys,
+            "argv",
+            [
+                "pentx.py",
+                "https://example.com",
+                str(self.out),
+                "--impact-profile",
+                "CTF",
+            ],
+        ), redirect_stderr(stderr), mock.patch.object(pentx, "run_mission") as run_mission:
+            with self.assertRaises(SystemExit) as caught:
+                pentx.main()
+
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--impact-profile", stderr.getvalue())
+        run_mission.assert_not_called()
+
     def test_run_mission_forwards_scope_and_approval_options(self):
         fake_controller = mock.Mock()
         fake_controller.run.return_value = "state"

@@ -679,6 +679,8 @@ def _generate_attack_surface_report(d, base_url, assets, live_hosts):
     Path(d/"attack-surface-report.md").write_text("\n".join(report))
 
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2] if len(sys.argv)>2 else ".",
-        sys.argv[3] if len(sys.argv)>3 else None,
-        sys.argv[4] if len(sys.argv)>4 else None)
+    print(
+        "phase_recon.py cannot be run directly; use pentx.py so the mission gate is enforced",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)

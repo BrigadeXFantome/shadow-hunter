@@ -157,6 +157,15 @@ class ActionExecutor:
     def set_engagement_mode(self, engagement_mode: Optional[str]) -> None:
         self.engagement_mode = engagement_mode
 
+    def _audit_engagement_mode(self) -> str:
+        from compensation import normalize_engagement_mode
+
+        try:
+            normalized = normalize_engagement_mode(self.engagement_mode)
+        except Exception:
+            return str(self.engagement_mode or "")
+        return str(normalized or "")
+
     def set_technique_actions(self, action_ids: Any = None) -> None:
         self.technique_actions = {
             str(item).strip()
@@ -632,7 +641,7 @@ class ActionExecutor:
                 metadata_setter(
                     mission_id=mission_id,
                     action_id=spec.action_id,
-                    engagement_mode=str(self.engagement_mode or ""),
+                    engagement_mode=self._audit_engagement_mode(),
                     target=self.target,
                     scope=audit_scope,
                 )
@@ -727,10 +736,11 @@ class ActionExecutor:
                 "reason_code": reason_code,
                 "compensation_refused": True,
             }
-            if self.engagement_mode:
+            audit_engagement_mode = self._audit_engagement_mode()
+            if audit_engagement_mode:
                 refusal_details.update(
                     {
-                        "engagement_mode": str(self.engagement_mode or ""),
+                        "engagement_mode": audit_engagement_mode,
                         "mission_id": mission_id,
                         "action_id": spec.action_id,
                         "scope": audit_scope,

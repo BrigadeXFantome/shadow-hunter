@@ -7,7 +7,20 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Added
 
-- Pentx Autonomy documentation under `docs/`: vision, glossary, 12 ADRs, design
+- Lot 2B evidence packaging contracts (ADR-0016):
+  `FindingsStore._store_artifact()` verifies every declared SHA-256 alias
+  (`artifact_sha256`, `sha256`, legacy `hash`) against persisted bytes before
+  writing, raises `EvidenceArtifactError` on malformed or divergent values, and
+  stores canonical `artifact_sha256`/`sha256`/`artifact_path` metadata; public
+  ingestion keeps the fail-closed `Confirmed` → `Suspected` downgrade without
+  repair or raw persistence. `set_poc()` is idempotent for unchanged content
+  and metadata (preserves timestamps, skips evidence rewrite and `_save()`),
+  preserves timestamps on metadata-only changes, and refreshes coherent UTC
+  `timestamp`/`captured_at` on content changes without adding chain/compaction
+  fields. `make_evidence_artifact()` records the sorted unique redaction pattern
+  union across raw output, command, and target, while existing
+  `redaction.applied = false` markers remain fail-closed.
+- Pentx Autonomy documentation under `docs/`: vision, glossary, ADRs, design
   documents, sprint plans, runbooks, engineering rules, JSON schemas, and Mermaid
   diagrams.
 - French operator-facing plan and ADR summaries.

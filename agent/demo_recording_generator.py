@@ -1,60 +1,104 @@
 #!/usr/bin/env python3
-import sys
+import argparse
 import os
-import time
 import shlex
+import shutil
 import subprocess
-import datetime
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def output_dir(override=None):
+    return Path(
+        override or os.environ.get("TERMUX_RECORDINGS_DIR", "~/termux-recordings")
+    ).expanduser()
+
+
+def _ensure_private_dir(path):
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
+def _atomic_write(path, content, mode=0o600):
+    path = Path(path)
+    _ensure_private_dir(path.parent)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return path
+
 
 def simulate_session(commands):
-    timing = []  # List of (relative_time, text_chunk)
+    timing = []
     current_time = 0.0
-    
     prompt = "~/ $ "
-    
-    # Init screen
+
     timing.append((current_time, "Termux Terminal Session Started\n\n"))
     current_time += 1.0
-    
-    for cmd in commands:
-        # Show prompt
+
+    for command in commands:
         timing.append((current_time, prompt))
         current_time += 0.5
-        
-        # Type command char by char
-        for char in cmd:
+
+        for char in command:
             timing.append((current_time, char))
-            current_time += 0.1  # 100ms per keystroke
-            
+            current_time += 0.1
+
         timing.append((current_time, "\n"))
         current_time += 0.2
-        
-        # Run command and capture output
+
         try:
             start_run = time.time()
-            res = subprocess.run(
-                shlex.split(os.path.expanduser(cmd)),
+            result = subprocess.run(
+                shlex.split(command),
                 shell=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                timeout=30,
             )
             elapsed = time.time() - start_run
-            output = res.stdout
-        except Exception as e:
-            output = f"Error running command: {e}\n"
+            output = result.stdout
+            if result.returncode != 0:
+                output = f"{output}[exit status {result.returncode}]\n"
+        except Exception as exc:
+            output = f"Error running command: {exc}\n"
             elapsed = 0.1
-            
-        # Add output
+
         timing.append((current_time, output))
-        current_time += max(elapsed, 0.5) # Minimum 0.5s pause after output
+        current_time += max(elapsed, 0.5)
         timing.append((current_time, "\n"))
         current_time += 0.2
-        
+
     return timing
 
+
+def _fmt_time(seconds):
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    remaining = seconds % 60
+    return f"{hours}:{minutes:02d}:{remaining:05.2f}"
+
+
 def render_ass_subtitles(timing_events, output_ass):
-    # ASS Header
     ass_content = """[Script Info]
 Title: Terminal Session Demo
 ScriptType: v4.00+
@@ -70,94 +114,132 @@ Style: Terminal,Courier New,26,&H0000FF00,&H000000FF,&H00000000,&H00000000,1,0,0
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    
     current_screen = [""]
     max_lines = 22
-    
-    # Process the text stream into events
-    for idx, (event_time, chunk) in enumerate(timing_events):
-        # Determine duration
-        if idx + 1 < len(timing_events):
-            next_time = timing_events[idx + 1][0]
+    next_time = 0.0
+
+    for index, (event_time, chunk) in enumerate(timing_events):
+        if index + 1 < len(timing_events):
+            next_time = timing_events[index + 1][0]
         else:
-            next_time = event_time + 3.0 # Linger final frame for 3s
-            
-        # Parse chunk into lines
-        for ch in chunk:
-            if ch == '\n':
+            next_time = event_time + 3.0
+
+        for char in chunk:
+            if char == "\n":
                 current_screen.append("")
                 if len(current_screen) > max_lines:
                     current_screen.pop(0)
-            elif ch == '\r':
+            elif char == "\r":
                 current_screen[-1] = ""
             else:
-                current_screen[-1] += ch
-                if len(current_screen[-1]) > 80: # wrap
+                current_screen[-1] += char
+                if len(current_screen[-1]) > 80:
                     current_screen.append("")
                     if len(current_screen) > max_lines:
                         current_screen.pop(0)
-                    current_screen[-1] += ch
-                    
-        # Format time strings
-        def fmt_time(seconds):
-            h = int(seconds // 3600)
-            m = int((seconds % 3600) // 60)
-            s = seconds % 60
-            return f"{h}:{m:02d}:{s:05.2f}"
-            
-        start_str = fmt_time(event_time)
-        end_str = fmt_time(next_time)
-        
-        # Prepare text content (escape ASS format characters)
-        screen_text = "\\N".join(current_screen)
-        screen_text = screen_text.replace('\\', '\\\\').replace('{', '\\{').replace('}', '\\}')
-        
-        ass_line = f"Dialogue: 0,{start_str},{end_str},Terminal,,0,0,0,,{screen_text}"
-        ass_content += ass_line + "\n"
-        
-    with open(output_ass, 'w') as f:
-        f.write(ass_content)
-        
+                    current_screen[-1] += char
+
+        screen_text = "\\N".join(
+            line.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+            for line in current_screen
+        )
+        ass_content += (
+            f"Dialogue: 0,{_fmt_time(event_time)},{_fmt_time(next_time)},"
+            f"Terminal,,0,0,0,,{screen_text}\n"
+        )
+
+    _atomic_write(output_ass, ass_content)
     return next_time
 
-def main():
+
+def _render_video(ffmpeg, ass_file, duration, mp4_file):
+    ass_path = Path(ass_file).resolve()
+    output = Path(mp4_file)
+    temporary = output.with_name(f".{output.name}.{os.getpid()}.tmp.mp4")
+    command = [
+        ffmpeg,
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c=black:s=1280x720:d={duration}:r=25",
+        "-vf",
+        f"ass={ass_path.name}",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(temporary),
+    ]
+    try:
+        subprocess.run(command, check=True, cwd=str(ass_path.parent))
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise RuntimeError("ffmpeg did not produce a video file")
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, output)
+    except FileNotFoundError as exc:
+        raise RuntimeError("ffmpeg not found on PATH") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"ffmpeg failed with status {exc.returncode}") from exc
+    finally:
+        if temporary.exists():
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+
+
+def check_environment():
+    if not shutil.which("ffmpeg"):
+        print("error: ffmpeg not found on PATH", file=sys.stderr)
+        return 1
+    print(f"output directory: {output_dir()}")
+    print("check OK")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", help="Recordings/output directory")
+    parser.add_argument("--check", action="store_true", help="Check required tools without writing")
+    args = parser.parse_args(argv)
+
+    if args.check:
+        return check_environment()
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        print("error: ffmpeg not found on PATH", file=sys.stderr)
+        return 1
+
     commands = [
         "pwd",
-        "ls -la --color=never ~/termux-recordings",
+        "ls -la --color=never .",
         "uname -a",
         "whoami",
         "free -h",
-        "uptime"
+        "uptime",
     ]
-    
     print("Simulating command session...")
     events = simulate_session(commands)
-    
-    output_dir = os.path.expanduser("~/termux-recordings")
-    os.makedirs(output_dir, exist_ok=True)
-    
-    ass_file = os.path.join(output_dir, "demo_session.ass")
-    mp4_file = os.path.join(output_dir, "termux_session_record.mp4")
-    
+    out_dir = _ensure_private_dir(output_dir(args.output_dir))
+    ass_file = out_dir / "demo_session.ass"
+    mp4_file = out_dir / "termux_session_record.mp4"
+
     print(f"Generating ASS subtitle file: {ass_file}")
     total_duration = render_ass_subtitles(events, ass_file)
-    
     print(f"Rendering MP4 using FFmpeg (duration: {total_duration:.2f}s)...")
-    ffmpeg_cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", f"color=c=black:s=1280x720:d={total_duration}:r=25",
-        "-vf", f"ass={ass_file}",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
-        mp4_file
-    ]
-    
     try:
-        subprocess.run(ffmpeg_cmd, check=True)
-        print(f"Success! Video recorded at: {mp4_file}")
-        print(f"File size: {os.path.getsize(mp4_file) / 1024 / 1024:.2f} MB")
-    except subprocess.CalledProcessError as e:
-        print(f"FFmpeg error: {e}", file=sys.stderr)
-        sys.exit(1)
+        _render_video(ffmpeg, ass_file, total_duration, mp4_file)
+    except (RuntimeError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Video recorded at: {mp4_file}")
+    print(f"File size: {mp4_file.stat().st_size / 1024 / 1024:.2f} MB")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

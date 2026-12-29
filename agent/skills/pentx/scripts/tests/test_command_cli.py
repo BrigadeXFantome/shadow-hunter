@@ -633,12 +633,11 @@ class CommandCliTests(unittest.TestCase):
             ],
         ), redirect_stdout(stdout), mock.patch.object(
             pentx, "run_mission"
-        ) as run_mission, mock.patch.object(pentx, "run_pentx") as run_pentx:
+        ) as run_mission:
             pentx.main()
         payload = json.loads(stdout.getvalue())
         self.assertEqual(payload["commands"][0]["name"], "branch.resume")
         run_mission.assert_not_called()
-        run_pentx.assert_not_called()
 
         stdout = io.StringIO()
         with mock.patch.object(sys, "argv", ["pentx.py", "--help"]), redirect_stdout(

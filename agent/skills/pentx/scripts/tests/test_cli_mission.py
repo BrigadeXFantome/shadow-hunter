@@ -25,12 +25,10 @@ class CliMissionTests(unittest.TestCase):
     def test_default_cli_routes_to_mission_with_session(self):
         with mock.patch.object(sys, "argv", ["pentx.py", "https://example.com", str(self.out)]), \
              mock.patch.object(pentx, "build_gate", return_value=object()), \
-             mock.patch.object(pentx, "run_mission", return_value="state") as run_mission, \
-             mock.patch.object(pentx, "run_pentx") as run_pentx:
+             mock.patch.object(pentx, "run_mission", return_value="state") as run_mission:
             pentx.main()
 
         run_mission.assert_called_once()
-        run_pentx.assert_not_called()
         kwargs = run_mission.call_args.kwargs
         self.assertEqual(kwargs["approve_plan"], None)
         self.assertFalse(kwargs["wait_approval"])
@@ -42,26 +40,21 @@ class CliMissionTests(unittest.TestCase):
             Path(kwargs["session"].workspace).is_dir()
         )
 
-    def test_legacy_pipeline_keeps_phase_runner(self):
-        with mock.patch.object(
-            sys,
-            "argv",
-            [
-                "pentx.py",
-                "https://example.com",
-                str(self.out),
-                "--phase",
-                "1",
-                "--skip-nuclei",
-            ],
-        ), mock.patch.object(pentx, "build_gate", return_value=object()), \
-             mock.patch.object(pentx, "run_mission") as run_mission, \
-             mock.patch.object(pentx, "run_pentx") as run_pentx:
-            pentx.main()
-
-        run_pentx.assert_called_once()
-        run_mission.assert_not_called()
-        self.assertTrue(run_pentx.call_args.kwargs["skip_nuclei"])
+    def test_legacy_pipeline_flags_are_rejected(self):
+        for extra in (["--phase", "1"], ["--legacy-pipeline"]):
+            with self.subTest(extra=extra):
+                stderr = io.StringIO()
+                with mock.patch.object(
+                    sys,
+                    "argv",
+                    ["pentx.py", "https://example.com", str(self.out), *extra],
+                ), redirect_stderr(stderr), mock.patch.object(
+                    pentx, "run_mission"
+                ) as run_mission:
+                    with self.assertRaises(SystemExit) as caught:
+                        pentx.main()
+                self.assertEqual(caught.exception.code, 2)
+                run_mission.assert_not_called()
 
     def test_mission_cli_forwards_skip_nuclei(self):
         fake_session = SimpleNamespace(

@@ -220,12 +220,11 @@ class ObservationCliTests(unittest.TestCase):
             ["pentx.py", "observe", "--mission-dir", str(self.out), "--json"],
         ), redirect_stdout(stdout), mock.patch.object(
             pentx, "run_mission"
-        ) as run_mission, mock.patch.object(pentx, "run_pentx") as run_pentx:
+        ) as run_mission:
             pentx.main()
         payload = json.loads(stdout.getvalue())
         self.assertEqual(payload["mission"]["mission_id"], "mission-cli")
         run_mission.assert_not_called()
-        run_pentx.assert_not_called()
 
     def test_pentx_help_mentions_observe(self):
         stdout = io.StringIO()

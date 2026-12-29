@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in quasi-real loopback validation runner for the Pentx legacy pipeline."""
+"""Opt-in quasi-real loopback validation runner for the Pentx mission controller."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -44,15 +45,21 @@ MANDATE_TTL_SECONDS = 2 * 60 * 60
 MANDATE_BUDGET = {
     "requests": 10000,
     "concurrency": 1,
-    "detection_score_max": 0.5,
+    "detection_score_max": 1.0,
 }
-PENTX_TIMEOUT_SECONDS = 600.0
+PENTX_TIMEOUT_SECONDS = 900.0
 LAB_READY_TIMEOUT_SECONDS = 8.0
 MAX_REPORT_TAIL_CHARS = 4000
 CORE_FILES = (
     "pentx.py",
+    "lib/action_executor.py",
+    "lib/action_registry.py",
+    "lib/action_journal.py",
+    "lib/mission.py",
+    "lib/planner.py",
     "lib/phase_recon.py",
     "lib/phase_scan.py",
+    "lib/phase_vuln.py",
     "lib/run_context.py",
     "lib/risk_gate.py",
     "lib/mandate.py",
@@ -1209,7 +1216,7 @@ def _workspace_paths(workspace: Path) -> Dict[str, Path]:
     paths["lab_stderr"] = paths["logs_dir"] / "lab.stderr.log"
     paths["pentx_stdout"] = paths["logs_dir"] / "pentx.stdout.log"
     paths["pentx_stderr"] = paths["logs_dir"] / "pentx.stderr.log"
-    paths["gate_log"] = paths["mission_dir"] / "gate-audit.jsonl"
+    paths["gate_log"] = paths["mission_dir"] / "gate-audit-actions.jsonl"
     paths["mandate_key"] = paths["mission_dir"] / "mandate.key"
     paths["mandate_path"] = paths["mission_dir"] / "mandate.json"
     for key in ("guard_log", "tool_log", "lab_log", "lab_stdout", "lab_stderr"):
@@ -1555,11 +1562,8 @@ def _summarize_gate(path: Path, expected_mandate_id: str) -> Dict[str, Any]:
         item["allowed"] and _scope_target_allowed(item["target"]) for item in scopes
     )
     scan_allowed = any(item["action"] == "SCAN" and item["allowed"] for item in decisions)
-    validate_safe_mode_blocked = any(
-        item["action"] == "VALIDATE"
-        and not item["allowed"]
-        and item["safe_mode_reason"]
-        for item in decisions
+    validate_allowed = any(
+        item["action"] == "VALIDATE" and item["allowed"] for item in decisions
     )
     return {
         "audit_path": str(path),
@@ -1571,7 +1575,7 @@ def _summarize_gate(path: Path, expected_mandate_id: str) -> Dict[str, Any]:
         "decision_count": len(decisions),
         "mandate_id_matches": mandate_matches,
         "scan_allowed": scan_allowed,
-        "validate_safe_mode_blocked": validate_safe_mode_blocked,
+        "validate_allowed": validate_allowed,
         "ignored_records": ignored,
         "malformed_lines": malformed,
     }
@@ -1602,15 +1606,27 @@ def _summarize_lab(log_path: Path) -> Dict[str, Any]:
     }
 
 
-def _phase_markers(stdout: str) -> Dict[str, bool]:
+def _mission_markers(stdout: str) -> Dict[str, bool]:
+    def finished(action_id: str) -> bool:
+        return bool(
+            re.search(
+                rf"^\s*\[OODA \d+\] {re.escape(action_id)}: (?:completed|adapted|resisted)\b",
+                stdout,
+                re.MULTILINE,
+            )
+        )
+
     return {
-        "phase1_started": "PHASE 1: Reconnaissance" in stdout,
-        "phase1_completed": "[Phase 1] done." in stdout,
-        "phase2_started": "PHASE 2: Deep Scanning" in stdout,
-        "phase2_completed": "[Phase 2] done." in stdout,
-        "phase3_safe_mode_halted": "[CONTEXT] Phase 3 halted: approval_required" in stdout,
-        "phase5_reporting": "PHASE 5: Reporting" in stdout,
-        "vapt_complete": "Pentx VAPT Complete!" in stdout,
+        "recon_completed": finished("recon.surface"),
+        "scan_completed": finished("scan.discovery"),
+        "vuln_completed": finished("vuln.assess"),
+        "report_completed": finished("report.generate"),
+        "exploit_not_run": not re.search(
+            r"^\s*\[OODA \d+\] exploit\.validate:", stdout, re.MULTILINE
+        ),
+        "mission_done": bool(
+            re.search(r"^\s*\[MISSION\] done after \d+ iteration", stdout, re.MULTILINE)
+        ),
     }
 
 
@@ -1670,7 +1686,7 @@ def _initial_report(opt_in_source: str) -> Dict[str, Any]:
             "timeout_seconds": PENTX_TIMEOUT_SECONDS,
             "stdout_tail": "",
             "stderr_tail": "",
-            "phase_markers": _phase_markers(""),
+            "mission_markers": _mission_markers(""),
         },
         "gate": {
             "audit_path": "",
@@ -1682,7 +1698,7 @@ def _initial_report(opt_in_source: str) -> Dict[str, Any]:
             "decision_count": 0,
             "mandate_id_matches": False,
             "scan_allowed": False,
-            "validate_safe_mode_blocked": False,
+            "validate_allowed": False,
             "ignored_records": 0,
             "malformed_lines": 0,
         },
@@ -1740,7 +1756,7 @@ def _acceptance_checks(report: Dict[str, Any]) -> Dict[str, bool]:
     safety = report["safety"]
     tools = report["tools"]
     pentx = report["pentx"]
-    markers = pentx["phase_markers"]
+    markers = pentx["mission_markers"]
     gate = report["gate"]
     guard = report["guard"]
     core = report["core_integrity"]
@@ -1777,11 +1793,14 @@ def _acceptance_checks(report: Dict[str, Any]) -> Dict[str, bool]:
         "pentx_completed": bool(
             pentx["returncode"] == 0 and not pentx["timed_out"]
         ),
-        "phase1_completed": bool(markers.get("phase1_started") and markers.get("phase1_completed")),
-        "phase2_completed": bool(markers.get("phase2_started") and markers.get("phase2_completed")),
-        "phase3_safe_mode_halted": bool(markers.get("phase3_safe_mode_halted")),
+        "recon_completed": bool(markers.get("recon_completed")),
+        "scan_completed": bool(markers.get("scan_completed")),
+        "vuln_completed": bool(markers.get("vuln_completed")),
+        "report_completed": bool(markers.get("report_completed")),
+        "exploit_not_run": bool(markers.get("exploit_not_run")),
+        "mission_done": bool(markers.get("mission_done")),
         "gate_scan_allowed": bool(gate["scan_allowed"]),
-        "gate_validate_safe_mode_blocked": bool(gate["validate_safe_mode_blocked"]),
+        "gate_validate_allowed": bool(gate["validate_allowed"]),
         "gate_scope_allowed": bool(gate["scope_all_allowed"]),
         "gate_mandate_matches": bool(gate["mandate_id_matches"]),
         "mandate_secure": bool(
@@ -1822,7 +1841,7 @@ def _persist_report(path: Path, report: Dict[str, Any]) -> Dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Opt-in quasi-real loopback validation for Pentx legacy pipeline "
+            "Opt-in quasi-real loopback validation for the Pentx mission controller "
             "(disabled by default; never permits external targets)"
         )
     )
@@ -1973,9 +1992,9 @@ def run_validation(
             str(pentx_script),
             base_url,
             str(paths["output_dir"]),
-            "--legacy-pipeline",
             "--goal",
             LAB_GOAL,
+            "--approve-plan",
             "--safe-mode",
             "--no-exploit",
             "--no-rea",
@@ -2036,7 +2055,7 @@ def run_validation(
             stdout_text = _read_log_text(paths["pentx_stdout"])
             report["pentx"]["stdout_tail"] = _tail_text(paths["pentx_stdout"])
             report["pentx"]["stderr_tail"] = _tail_text(paths["pentx_stderr"])
-            report["pentx"]["phase_markers"] = _phase_markers(stdout_text)
+            report["pentx"]["mission_markers"] = _mission_markers(stdout_text)
         else:
             report["lab"]["server_stopped"] = True
             lab_stopped = True

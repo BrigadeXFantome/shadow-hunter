@@ -648,11 +648,18 @@ class FindingsStore:
                     or bool(metadata.get("mission_id") and finding.get("source_action"))
                 )
                 if raw_content and all(value not in (None, "", []) for value in required) and has_identity:
+                    raw_command = metadata.get("command")
+                    if isinstance(raw_command, (list, tuple)):
+                        evidence_command: Union[str, List[str]] = [
+                            str(part) for part in raw_command
+                        ]
+                    else:
+                        evidence_command = str(raw_command or "")
                     refreshed = findings_schema.make_evidence_artifact(
                         raw_content,
                         tool=metadata.get("tool", ""),
                         tool_version=metadata.get("tool_version", ""),
-                        command=metadata.get("command"),
+                        command=evidence_command,
                         target=metadata.get("target", ""),
                         mission_id=metadata.get("mission_id", ""),
                         action_id=metadata.get("action_id", ""),

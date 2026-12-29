@@ -21,10 +21,12 @@ from action_journal import (
 )
 from action_registry import ActionRegistry
 from compensation import (
+    ENGAGEMENT_MODES,
     CompensationController,
     CompensationPlan,
     CompensationPlanInvalid,
     CompensationPlanRequired,
+    normalize_engagement_mode,
 )
 from destruction_policy import default_destruction_policy
 from execution_policy import AdaptiveDirective, ExecutionMode, ImpactClass
@@ -396,6 +398,36 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         self.assertEqual(called, [])
         self.assertEqual(result.status, "blocked")
         self.assertEqual(result.reason_code, "engagement_mode_invalid")
+
+    def test_engagement_mode_vocabulary_is_client_lab_ctf(self):
+        self.assertEqual(ENGAGEMENT_MODES, ("client", "lab", "ctf"))
+        self.assertEqual(normalize_engagement_mode(" LAB "), "lab")
+        for removed in ("internal", "adhoc", "bogus"):
+            with self.subTest(mode=removed):
+                with self.assertRaises(CompensationPlanInvalid):
+                    normalize_engagement_mode(removed)
+
+    def test_uppercase_engagement_mode_is_normalized_in_audit_and_grant(self):
+        adapter = FakeAdapter()
+        controller = CompensationController(adapter, journal=self.journal)
+        executor = self._executor(
+            plans={}, controller=controller, engagement_mode=" LAB "
+        )
+        seen = []
+        executor._run_phase = lambda spec: seen.append(
+            executor.context.intrusive_authorization()
+        )
+
+        result = executor.execute(self.spec)
+
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(seen[0]["engagement_mode"], "lab")
+        self.assertEqual(
+            executor.context.execution_metadata()["engagement_mode"], "lab"
+        )
+        self.assertEqual(
+            self.journal.replay()[0]["details"]["engagement_mode"], "lab"
+        )
 
     def test_plan_with_engagement_mode_audits_and_grants_intrusive(self):
         adapter = FakeAdapter()

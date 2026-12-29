@@ -853,5 +853,8 @@ def _correlate(store, d):
                     store.set_status(f["key"],"Confirmed")
 
 if __name__=="__main__":
-    run(sys.argv[1], sys.argv[2] if len(sys.argv)>2 else ".",
-        sys.argv[3] if len(sys.argv)>3 else None)
+    print(
+        "phase_vuln.py cannot be run directly; use pentx.py so the mission gate is enforced",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)

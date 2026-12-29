@@ -36,7 +36,7 @@ from compensation_runner import (
 
 SCHEMA_VERSION = 1
 MAX_TIMEOUT_SECONDS = 3600.0
-ENGAGEMENT_MODES = ("client", "internal", "adhoc", "lab", "ctf")
+ENGAGEMENT_MODES = ("client", "lab", "ctf")
 COMPENSATION_EXCEPTION_ENGAGEMENT_MODES = frozenset({"lab", "ctf"})
 NOT_RESTORABLE = "Not-Restorable"
 NON_RESTORABLE_STRATEGIES = frozenset({"none", "unavailable", "non_restorable"})

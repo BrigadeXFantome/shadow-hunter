@@ -190,6 +190,7 @@ def _controller(
         budget_seconds=state.budget_seconds,
         safe_mode=state.safe_mode,
         no_exploit=state.no_exploit,
+        engagement_mode=state.engagement_mode,
         interactive=False,
         skill_packs=list(state.skill_packs) if state.skill_packs else None,
     )

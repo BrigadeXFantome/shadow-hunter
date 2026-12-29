@@ -18,6 +18,7 @@ from action_registry import ActionRegistry, ActionSpec
 from approval_api import ApprovalApiServer, init_token
 from approval_client import ApprovalApiClient
 from approvals import ApprovalIntegrityError, ApprovalLedger
+from compensation import CompensationError
 from coverage_matrix import CoverageEntry, CoverageMatrix
 from graph_loader import GraphLoader
 from baseline_calibration import (
@@ -86,6 +87,15 @@ class FakeExecutor:
             findings_after=len(self.rows),
             new_findings=1 if spec.action_id == "vuln.assess" and self.add_finding else 0,
         )
+
+
+class ModeRecordingExecutor(FakeExecutor):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.engagement_modes = []
+
+    def set_engagement_mode(self, engagement_mode):
+        self.engagement_modes.append(engagement_mode)
 
 
 class ActionGateExecutor(FakeExecutor):
@@ -1068,6 +1078,96 @@ class MissionTests(unittest.TestCase):
         summary = (controller.mission_dir / "summary.md").read_text()
         self.assertIn("| Export status | `written` |", summary)
         self.assertIn(str(export_path), summary)
+
+    def test_resume_branch_restores_persisted_engagement_mode(self):
+        controller = self.controller(engagement_mode="lab")
+        saved = controller.run()
+        self.assertEqual(saved.engagement_mode, "lab")
+        raw = json.loads(controller.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(raw["engagement_mode"], "lab")
+
+        executor = ModeRecordingExecutor()
+        resumed = self.controller(session=controller.session, executor=executor)
+        state = resumed.resume_branch("alice", "reviewed suspension")
+
+        self.assertEqual(state.engagement_mode, "lab")
+        self.assertEqual(resumed.engagement_mode, "lab")
+        self.assertEqual(executor.engagement_modes, ["lab"])
+        self.assertEqual(
+            resumed.context.execution_metadata()["engagement_mode"], "lab"
+        )
+        persisted = MissionState.load(controller.state_path)
+        self.assertEqual(persisted.engagement_mode, "lab")
+
+    def test_legacy_state_without_engagement_mode_stays_unset(self):
+        controller = self.controller()
+        controller.run()
+        raw = json.loads(controller.state_path.read_text(encoding="utf-8"))
+        raw.pop("engagement_mode", None)
+        controller.state_path.write_text(json.dumps(raw), encoding="utf-8")
+
+        executor = ModeRecordingExecutor()
+        resumed = self.controller(session=controller.session, executor=executor)
+        loaded = resumed._load_state()
+
+        self.assertIsNone(loaded.engagement_mode)
+        self.assertIsNone(resumed.engagement_mode)
+        self.assertEqual(executor.engagement_modes, [None])
+        self.assertEqual(
+            resumed.context.execution_metadata()["engagement_mode"], ""
+        )
+
+    def test_explicit_engagement_mode_is_adopted_for_legacy_state(self):
+        controller = self.controller()
+        controller.run()
+        raw = json.loads(controller.state_path.read_text(encoding="utf-8"))
+        raw.pop("engagement_mode", None)
+        controller.state_path.write_text(json.dumps(raw), encoding="utf-8")
+
+        executor = ModeRecordingExecutor()
+        resumed = self.controller(
+            session=controller.session, executor=executor, engagement_mode="client"
+        )
+        loaded = resumed._load_state()
+        resumed._save_state(loaded)
+
+        self.assertEqual(loaded.engagement_mode, "client")
+        self.assertEqual(resumed.engagement_mode, "client")
+        self.assertEqual(executor.engagement_modes[-1], "client")
+        self.assertEqual(
+            MissionState.load(controller.state_path).engagement_mode, "client"
+        )
+
+    def test_resume_branch_refuses_conflicting_engagement_mode(self):
+        controller = self.controller(engagement_mode="lab")
+        controller.run()
+        original = controller.state_path.read_text(encoding="utf-8")
+        executor = ModeRecordingExecutor()
+        conflicting = self.controller(
+            session=controller.session, executor=executor, engagement_mode="client"
+        )
+        executor.engagement_modes.clear()
+
+        with self.assertRaisesRegex(ValueError, "engagement_mode conflict"):
+            conflicting.resume_branch("alice", "reviewed suspension")
+
+        self.assertEqual(controller.state_path.read_text(encoding="utf-8"), original)
+        self.assertEqual(executor.engagement_modes, [])
+        self.assertEqual(
+            conflicting.context.execution_metadata().get("engagement_mode", ""), ""
+        )
+
+    def test_invalid_stored_engagement_mode_fails_closed(self):
+        controller = self.controller(engagement_mode="lab")
+        controller.run()
+        raw = json.loads(controller.state_path.read_text(encoding="utf-8"))
+        raw["engagement_mode"] = "internal"
+        controller.state_path.write_text(json.dumps(raw), encoding="utf-8")
+
+        resumed = self.controller(session=controller.session)
+
+        with self.assertRaises(CompensationError):
+            resumed._load_state()
 
     def test_graph_export_failure_degrades_and_notifies(self):
         with mock.patch.object(

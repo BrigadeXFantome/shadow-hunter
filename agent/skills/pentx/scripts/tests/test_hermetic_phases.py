@@ -4,7 +4,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -558,6 +560,35 @@ class HermeticPhaseRunTests(unittest.TestCase):
                     json.loads((phase3_dir / "csrf-forms.json").read_text(encoding="utf-8")),
                     [],
                 )
+
+    def test_direct_phase_scripts_fail_closed_without_side_effects(self):
+        scripts_dir = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tempdir:
+            out_dir = Path(tempdir) / "should-not-exist"
+            for script_name in (
+                "phase_recon.py",
+                "phase_scan.py",
+                "phase_vuln.py",
+                "phase_exploit.py",
+            ):
+                with self.subTest(script=script_name):
+                    process = subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            str(scripts_dir / "lib" / script_name),
+                            "https://example.com",
+                            str(out_dir),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                        check=False,
+                    )
+                    self.assertEqual(process.returncode, 2)
+                    self.assertIn("cannot be run directly", process.stderr)
+                    self.assertIn("pentx.py", process.stderr)
+                    self.assertFalse(out_dir.exists())
 
     def test_real_gate_budget_and_tier_denials(self):
         with HermeticHarness() as harness:

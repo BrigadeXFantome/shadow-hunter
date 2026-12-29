@@ -409,6 +409,33 @@ class CommandCliTests(unittest.TestCase):
         self.assertIn("Command branch.resume succeeded", stdout)
         self.assertIn("circuit_state=closed", stdout)
 
+    def test_run_branch_resume_preserves_persisted_engagement_mode(self):
+        initial = MissionState.load(self.mission_dir / "state.json")
+        initial.engagement_mode = "lab"
+        initial.save(self.mission_dir / "state.json")
+
+        code, _, stderr = self.invoke(self.run_resume_args(request_id="resume-mode"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        persisted = MissionState.load(self.mission_dir / "state.json")
+        self.assertEqual(persisted.engagement_mode, "lab")
+
+    def test_run_branch_resume_does_not_promote_legacy_engagement_mode(self):
+        path = self.mission_dir / "state.json"
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw.pop("engagement_mode", None)
+        path.write_text(json.dumps(raw), encoding="utf-8")
+
+        code, _, stderr = self.invoke(
+            self.run_resume_args(request_id="resume-legacy-mode")
+        )
+
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        persisted = MissionState.load(path)
+        self.assertIsNone(persisted.engagement_mode)
+
     def test_replay_does_not_construct_controller_or_mutate_mission_files(self):
         argv = self.run_resume_args(request_id="resume-replay-regression")
         code, _, stderr = self.invoke(argv)

@@ -281,11 +281,38 @@ class FindingsStore:
                     records.append(prepared)
                 self._atomic_write(records)
 
+    @staticmethod
+    def _artifact_metadata_equal(
+        existing: Dict[str, Any], refreshed: Dict[str, Any]
+    ) -> bool:
+        ignored = (
+            set(findings_schema._HASH_KEYS)
+            | set(findings_schema._ARTIFACT_PATH_KEYS)
+            | set(findings_schema._RAW_ARTIFACT_KEYS)
+            | set(findings_schema._TIMESTAMP_KEYS)
+        )
+        existing_meta = {
+            key: value for key, value in existing.items() if key not in ignored
+        }
+        refreshed_meta = {
+            key: value for key, value in refreshed.items() if key not in ignored
+        }
+        return existing_meta == refreshed_meta
+
     def _store_artifact(self, artifact: Dict[str, Any]) -> Dict[str, Any]:
         raw = findings_schema.artifact_raw_content(artifact)
         if raw is None:
             return artifact
         digest = findings_schema.sha256_hex(raw)
+        for key in findings_schema._HASH_KEYS:
+            value = artifact.get(key)
+            if value in (None, ""):
+                continue
+            declared = findings_schema._normalize_hash(value)
+            if not declared or declared != digest:
+                raise findings_schema.EvidenceArtifactError(
+                    "declared evidence artifact hash does not match content"
+                )
         self.evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             os.chmod(self.evidence_dir, 0o700)
@@ -333,13 +360,8 @@ class FindingsStore:
                     except OSError:
                         pass
         clean = findings_schema.strip_artifact_raw(artifact)
-        checksum = (
-            clean.get("artifact_sha256")
-            or clean.get("sha256")
-            or clean.get("hash")
-            or digest
-        )
-        clean["artifact_sha256"] = checksum
+        clean["artifact_sha256"] = f"sha256:{digest}"
+        clean["sha256"] = digest
         clean["artifact_path"] = f"evidence/{digest}.txt"
         return clean
 
@@ -627,10 +649,14 @@ class FindingsStore:
                     existing_patterns = [
                         str(item) for item in existing["patterns"]
                     ]
-                fields["redaction"] = {
-                    "applied": True,
-                    "patterns": sorted(set(existing_patterns + applied_patterns)),
-                }
+                updated_redaction = dict(existing) if isinstance(existing, dict) else {}
+                updated_redaction["patterns"] = sorted(
+                    set(existing_patterns + applied_patterns)
+                )
+                if updated_redaction.get("applied") is not False:
+                    updated_redaction["applied"] = True
+                if updated_redaction != existing:
+                    fields["redaction"] = updated_redaction
             if finding.get("status") == findings_schema.CONFIRMED:
                 _, artifact = findings_schema.locate_evidence_artifact(finding)
                 metadata = artifact if isinstance(artifact, dict) else {}
@@ -670,28 +696,77 @@ class FindingsStore:
                     for flag in ("simulated", "placeholder"):
                         if metadata.get(flag) is True:
                             refreshed[flag] = True
-                    candidate = dict(finding)
-                    candidate.update(fields)
-                    candidate["evidence_artifact"] = refreshed
-                    errors = findings_schema.validate_evidence_artifact(
-                        refreshed, candidate, base_dir=self.out_dir
+                    existing_artifact = artifact if isinstance(artifact, dict) else {}
+                    existing_valid = bool(existing_artifact) and (
+                        findings_schema.evidence_artifact_valid(
+                            existing_artifact, finding, base_dir=self.out_dir
+                        )
                     )
-                    if errors:
-                        fields["status"] = findings_schema.SUSPECTED
-                        fields["confidence"] = float(
-                            findings_schema.CONFIDENCE_BY_STATUS[
-                                findings_schema.SUSPECTED
-                            ]
+                    refreshed_digest = findings_schema._normalize_hash(
+                        refreshed.get("sha256")
+                    )
+                    existing_digest = ""
+                    if existing_valid:
+                        existing_digest = (
+                            findings_schema._normalize_hash(
+                                existing_artifact.get("sha256")
+                            )
+                            or findings_schema._normalize_hash(
+                                existing_artifact.get("artifact_sha256")
+                            )
+                            or findings_schema._normalize_hash(
+                                existing_artifact.get("hash")
+                            )
                         )
-                        fields["status_reason"] = (
-                            findings_schema.STATUS_REASON_ARTIFACT_INVALID
-                        )
-                        self._clear_artifact_fields(finding, fields)
+                    content_same = bool(
+                        existing_valid
+                        and refreshed_digest
+                        and existing_digest == refreshed_digest
+                    )
+                    metadata_same = content_same and self._artifact_metadata_equal(
+                        existing_artifact, refreshed
+                    )
+                    if metadata_same:
+                        if finding.get("status_reason") is not None:
+                            fields["status_reason"] = None
+                        if finding.get("artifact") is not None:
+                            fields["artifact"] = None
                     else:
-                        finding.pop("artifact", None)
-                        fields["evidence_artifact"] = refreshed
-                        fields["artifact"] = None
-                        fields["status_reason"] = None
+                        if content_same:
+                            for timestamp_key in findings_schema._TIMESTAMP_KEYS:
+                                if timestamp_key in existing_artifact:
+                                    refreshed[timestamp_key] = existing_artifact[
+                                        timestamp_key
+                                    ]
+                                else:
+                                    refreshed.pop(timestamp_key, None)
+                        else:
+                            new_timestamp = findings_schema.utc_now()
+                            for timestamp_key in findings_schema._TIMESTAMP_KEYS:
+                                refreshed.pop(timestamp_key, None)
+                            refreshed["timestamp"] = new_timestamp
+                            refreshed["captured_at"] = new_timestamp
+                        candidate = dict(finding)
+                        candidate.update(fields)
+                        candidate["evidence_artifact"] = refreshed
+                        errors = findings_schema.validate_evidence_artifact(
+                            refreshed, candidate, base_dir=self.out_dir
+                        )
+                        if errors:
+                            fields["status"] = findings_schema.SUSPECTED
+                            fields["confidence"] = float(
+                                findings_schema.CONFIDENCE_BY_STATUS[
+                                    findings_schema.SUSPECTED
+                                ]
+                            )
+                            fields["status_reason"] = (
+                                findings_schema.STATUS_REASON_ARTIFACT_INVALID
+                            )
+                            self._clear_artifact_fields(finding, fields)
+                        else:
+                            fields["evidence_artifact"] = refreshed
+                            fields["artifact"] = None
+                            fields["status_reason"] = None
                 else:
                     fields["status"] = findings_schema.SUSPECTED
                     fields["confidence"] = float(
@@ -703,6 +778,17 @@ class FindingsStore:
                         findings_schema.STATUS_REASON_ARTIFACT_MISSING
                     )
                     self._clear_artifact_fields(finding, fields)
+            changed = False
+            for field_name, value in fields.items():
+                if value is None:
+                    if field_name in finding and finding.get(field_name) is not None:
+                        changed = True
+                        break
+                elif finding.get(field_name) != value or field_name not in finding:
+                    changed = True
+                    break
+            if not changed:
+                return
             finding.update(fields)
             self._save({key: fields})
 

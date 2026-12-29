@@ -1,6 +1,6 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-28
+Dernière mise à jour : 2026-12-29
 
 ## État courant
 
@@ -369,6 +369,7 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 | 2026-12-25 | Contrats runtime partagés, service de commandes, registre modules et bindings inclus dans la porte S5 | ADR-0013 |
 | 2026-12-26 | Runner de compensation borné, allowlist, opt-in in-process explicite, simulation `noop` subprocess et câblage contrôleur fail-closed | ADR-0014 |
 | 2026-12-26 | Contrat unique de configuration rétention/compaction, valeurs par défaut sans purge automatique, snapshot SQLite v2, migration explicite et audit de rétention | ADR-0015 |
+| 2026-12-29 | Vérification des hashes déclarés à l'écriture des preuves, rafraîchissement PoC idempotent et provenance de redaction complète | ADR-0016 |
 | 2026-12-27 | D3 validé et scindé en D3a–D3d : 7 modules exclus en périmètre avec `pentx_common.py` séparé, job/rapport de couverture dédié avec planchers explicites puis réintégration progressive sans abaisser cœur 85 %/sûreté 90 %, lab loopback automatisé et cible réelle manuelle autorisée, seams de test acceptés et correctifs sécurité isolés, smoke opt-in et soak 4 h manuel/nightly | [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) |
 
 ## Blocages
@@ -587,3 +588,4 @@ dans S5) :
 | 2026-12-28 | D3c réintégration progressive, sixième module `phase_exploit.py` implémenté sur `feat/d3c-reintegrate-phase-exploit` (en attente de revue) : retrait de `omit` dans `pyproject.toml` (seul `phase_vuln.py` reste exclu), `test_legacy_coverage.py` aligné (liste à un module et absence de `phase_exploit.py`), tests directs et indirects existants (`test_hermetic_phases.py`, `test_phase_exploit_profile.py`, `test_security_hygiene.py` et appelants) ; validation locale 1363 tests OK, cœur 87,5 % (37 067 statements, 4 644 manqués), sûreté 93,4 % (11 388 statements, 746 manqués), `phase_exploit.py` 218/275 = 79,3 %, rapport dédié six wrappers 84,1 % / `pentx_common.py` 80,9 %, `ruff`/`mypy` (73 fichiers)/`bandit`/`compileall`/`benchmark_planner.py`/`test_docs_consistency.py` OK ; seuils inchangés |
 | 2026-12-28 | PR [#88](https://github.com/BrigadeXFantome/shadow-hunter/pull/88) fusionnée dans `main` (`f3bdc93`) ; sixième module D3c `phase_exploit.py` `done`, cœur 87,5 % (37 067 statements, 4 644 manqués), sûreté 93,4 % (11 388 statements, 746 manqués) |
 | 2026-12-28 | D3c réintégration progressive, septième et dernier module `phase_vuln.py` implémenté sur `feat/d3c-reintegrate-phase-vuln` (en attente de revue) : retrait de `omit` dans `pyproject.toml` (`omit = []`), `test_legacy_coverage.py` aligné (liste vide et absence de `phase_vuln.py`), tests directs et indirects existants (`test_hermetic_phases.py`, `test_security_hygiene.py` et appelants) ; validation locale 1363 tests OK, cœur 87,3 % (37 499 statements, 4 746 manqués), sûreté 93,4 % (11 388 statements, 746 manqués), `phase_vuln.py` 330/432 = 76,4 %, rapport dédié six wrappers 84,1 % / `pentx_common.py` 80,9 %, `ruff`/`mypy` (73 fichiers)/`bandit`/`compileall`/`benchmark_planner.py`/`test_docs_consistency.py` OK ; seuils inchangés ; D3c clôturé |
+| 2026-12-29 | Lot 2B contrats packaging sur `feat/lot2-packaging-contracts` : vérification stricte des hashes déclarés avant écriture, canonicalisation `artifact_sha256`/`sha256`/`artifact_path`, downgrade public `Confirmed` → `Suspected` conservé, `set_poc()` idempotent (timestamps et preuve conservés à l'identique, timestamps UTC rafraîchis sur changement de contenu, aucun champ de chaînage/compaction), provenance de redaction unie sur brut/commande/cible et `redaction.applied=false` fail-closed ; ADR-0016 et résumé FR, data-model, reporting, README/SKILL/CHANGELOG alignés ; tests ciblés ajoutés | ADR-0016 |

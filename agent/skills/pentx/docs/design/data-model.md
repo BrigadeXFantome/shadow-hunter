@@ -211,26 +211,73 @@ new events.
 
 ## Evidence
 
+Finding evidence artifact metadata stored in `findings.jsonl` (raw content is
+written separately to `evidence/<sha256>.txt`, mode `0600`):
+
 ```json
 {
-  "evidence_id": "evd_01",
-  "finding_id": "fnd_01",
-  "artifact_path": "evidence/evd_01/http.txt",
   "artifact_sha256": "sha256:...",
+  "sha256": "....",
+  "artifact_path": "evidence/<sha256>.txt",
   "tool": "nuclei",
   "tool_version": "3.x",
   "command": ["nuclei", "-u", "https://app.example.test"],
   "target": "https://app.example.test",
+  "timestamp": "2026-12-15T00:05:00Z",
   "captured_at": "2026-12-15T00:05:00Z",
-  "status": "Executed",
-  "redaction": {"applied": true, "patterns": ["authorization", "cookie"]}
+  "mission_id": "msn_01",
+  "action_id": "act_01",
+  "redaction": {
+    "applied": true,
+    "patterns": ["authorization_header", "cookie_header"]
+  },
+  "output_truncated": false,
+  "output_original_length": 128,
+  "output_max_chars": 8192
 }
 ```
 
-Invariants: content-addressed; no raw secrets in the report; missing artifact
-cannot be `Confirmed`; default retention is keep all; deletion is only explicit,
-audited, SHA-256 verified, and downgrades affected referenced confirmations
-(ADR-0015).
+Invariants:
+
+- Content-addressed and immutable: the persisted artifact omits `raw_output`;
+  the file path is derived from the SHA-256 of the bytes. Default retention is
+  keep all; deletion is only explicit, audited, SHA-256 verified, and downgrades
+  affected referenced confirmations (ADR-0015).
+- Write verification (ADR-0016): before creating the evidence directory or
+  writing bytes, every present non-empty declared hash (`artifact_sha256`,
+  `sha256`, or legacy `hash`, normalized for the `sha256:` prefix and hex case)
+  MUST equal the SHA-256 recomputed over the persisted content. Malformed or
+  divergent declarations raise `EvidenceArtifactError` with no file or finding
+  mutation. Stored artifacts use canonical `artifact_sha256 = sha256:<digest>`,
+  `sha256 = <digest>`, and `artifact_path = evidence/<digest>.txt`; legacy
+  hash-only artifacts remain readable and validated through the same rules.
+- Fail-closed ingestion: `FindingsStore.add()` preserves the public downgrade
+  contract. An invalid, missing, tampered, or hash-divergent artifact never
+  yields `Confirmed`: the finding becomes `Suspected` with
+  `status_reason = artifact_invalid`, raw output is stripped, no evidence file
+  is written, and a bad declared hash is not silently repaired.
+- Idempotent PoC refresh (ADR-0016): `set_poc()` compares the stored artifact
+  digest with the refreshed canonical digest (after default truncation at
+  `output_max_chars = 8192` and redaction) and compares non-derived metadata,
+  ignoring hash fields, artifact paths, raw payloads, and timestamps. Identical
+  valid content and metadata preserve the artifact, `timestamp`, and
+  `captured_at`, avoid rewriting the evidence file, and skip `_save()` when no
+  field changed. Identical content with different metadata preserves existing
+  timestamps (including their absence). Changed content refreshes
+  `timestamp` and `captured_at` from one current UTC clock value and removes
+  stale alternate timestamp keys. Invalid candidates downgrade to `Suspected`
+  (`artifact_invalid`) and are never promoted. Refresh adds no
+  chain/compaction fields (`previous_digest`, `previous_sha256`, `chain`,
+  `chain_truncated`, `pruned_count`); `SCHEMA_VERSION` remains `2` and
+  `engagement_mode` is not required in artifacts.
+- Redaction: `make_evidence_artifact()` applies the centralized redaction pass
+  to raw output, `command` (string or each list/tuple element), and `target`
+  before hashing and persistence. `redaction.patterns` is the sorted unique
+  union of applied patterns across all three fields (including configured extra
+  patterns). `redaction.applied = true` means the pass ran; an existing
+  `redaction.applied = false` marker MUST be preserved and never promoted to
+  `true`, and reports remain fail-closed when redaction is unverified. No raw
+  secrets appear in reports.
 
 ## Storage retention and snapshot schema
 

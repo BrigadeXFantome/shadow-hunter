@@ -197,6 +197,151 @@ class EvidencedStoreContractTests(unittest.TestCase):
         )
         self.assertIsNone(finding.get("evidence_artifact"))
 
+    def test_set_poc_is_idempotent_for_unchanged_content(self):
+        self._use_http_defaults()
+        key = self.store.add(
+            "example.com", 443, "web", "xss", "High", "Confirmed",
+            {"parameter": "q"}, "xss",
+            poc_request="GET /?q=stable HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            poc_response="stable body",
+        )
+        artifact = dict(self.store._by_key[key]["evidence_artifact"])
+        artifact["timestamp"] = "2020-01-01T00:00:00Z"
+        artifact["captured_at"] = "2020-01-01T00:00:00Z"
+        self.store._save({key: {"evidence_artifact": artifact}})
+        with patch.object(self.store, "_save", wraps=self.store._save) as save:
+            self.store.set_poc(
+                key,
+                "GET /?q=stable HTTP/1.1\r\nHost: example.com\r\n\r\n",
+                "stable body",
+            )
+        save.assert_not_called()
+        current = self.store.get_all()[0]["evidence_artifact"]
+        self.assertEqual(current, artifact)
+
+    def test_set_poc_regenerates_timestamps_when_content_changes(self):
+        self._use_http_defaults()
+        key = self.store.add(
+            "example.com", 443, "web", "xss", "High", "Confirmed",
+            {"parameter": "q"}, "xss",
+            poc_request="GET /?q=old HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            poc_response="old body",
+        )
+        artifact = self.store._by_key[key]["evidence_artifact"]
+        artifact["timestamp"] = "2020-01-01T00:00:00Z"
+        artifact["captured_at"] = "2020-01-01T00:00:00Z"
+        self.store._save({key: {"evidence_artifact": artifact}})
+        old_hash = artifact["sha256"]
+        with patch.object(
+            findings_schema,
+            "utc_now",
+            return_value="2026-12-29T12:34:56Z",
+        ):
+            self.store.set_poc(
+                key,
+                "GET /?q=new HTTP/1.1\r\nHost: example.com\r\n\r\n",
+                "new body",
+            )
+        refreshed = self.store.get_all()[0]["evidence_artifact"]
+        self.assertNotEqual(refreshed["sha256"], old_hash)
+        self.assertEqual(refreshed["timestamp"], "2026-12-29T12:34:56Z")
+        self.assertEqual(refreshed["captured_at"], "2026-12-29T12:34:56Z")
+        self.assertTrue(
+            findings_schema._is_utc_timestamp(refreshed["timestamp"])
+        )
+        for forbidden in (
+            "previous_digest",
+            "previous_sha256",
+            "chain",
+            "chain_truncated",
+            "pruned_count",
+        ):
+            self.assertNotIn(forbidden, refreshed)
+
+    def test_set_poc_compares_truncated_stored_content(self):
+        self._use_http_defaults()
+        common_http = "GET /?q=stable HTTP/1.1\r\nHost: example.com\r\n\r\n"
+        common_body = "A" * 9000
+        key = self.store.add(
+            "example.com", 443, "web", "xss", "High", "Confirmed",
+            {"parameter": "q"}, "xss",
+            poc_request=common_http,
+            poc_response=common_body + "tail-one",
+        )
+        artifact = self.store._by_key[key]["evidence_artifact"]
+        artifact["timestamp"] = "2020-01-01T00:00:00Z"
+        artifact["captured_at"] = "2020-01-01T00:00:00Z"
+        self.store._save({key: {"evidence_artifact": artifact}})
+        before_hash = artifact["sha256"]
+        with patch.object(
+            self.store, "_store_artifact", wraps=self.store._store_artifact
+        ) as store_artifact:
+            self.store.set_poc(key, common_http, common_body + "tail-two")
+        store_artifact.assert_not_called()
+        stored = self.store.get_all()[0]
+        self.assertEqual(stored["evidence_artifact"]["sha256"], before_hash)
+        self.assertEqual(
+            stored["evidence_artifact"]["timestamp"], "2020-01-01T00:00:00Z"
+        )
+        self.assertEqual(
+            stored["evidence_artifact"]["captured_at"], "2020-01-01T00:00:00Z"
+        )
+        self.assertTrue(stored["poc_response"].endswith("tail-two"))
+
+    def test_set_poc_preserves_timestamps_on_metadata_only_change(self):
+        self._use_http_defaults()
+        key = self.store.add(
+            "example.com", 443, "web", "xss", "High", "Confirmed",
+            {"parameter": "q"}, "xss",
+            poc_request="GET /?q=stable HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            poc_response="stable body",
+        )
+        artifact = self.store._by_key[key]["evidence_artifact"]
+        artifact["timestamp"] = "2020-01-01T00:00:00Z"
+        artifact["captured_at"] = "2020-01-01T00:00:00Z"
+        artifact["redaction"]["patterns"] = ["obsolete_pattern"]
+        self.store._save({key: {"evidence_artifact": artifact}})
+        with patch.object(
+            findings_schema,
+            "utc_now",
+            side_effect=AssertionError("timestamp must be preserved"),
+        ):
+            self.store.set_poc(
+                key,
+                "GET /?q=stable HTTP/1.1\r\nHost: example.com\r\n\r\n",
+                "stable body",
+            )
+        refreshed = self.store.get_all()[0]["evidence_artifact"]
+        self.assertEqual(refreshed["timestamp"], "2020-01-01T00:00:00Z")
+        self.assertEqual(refreshed["captured_at"], "2020-01-01T00:00:00Z")
+        self.assertEqual(refreshed["redaction"]["patterns"], [])
+
+    def test_set_poc_preserves_unverified_redaction_marker(self):
+        self._use_http_defaults()
+        key = self.store.add(
+            "example.com", 443, "web", "xss", "High", "Confirmed",
+            {"parameter": "q"}, "xss",
+            poc_request="GET /?q=old HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            poc_response="old body",
+        )
+        self.store._by_key[key]["redaction"] = {
+            "applied": False,
+            "patterns": [],
+        }
+        self.store.set_poc(
+            key,
+            "GET /?token=secretvalue123 HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            "password=hunter2",
+        )
+        finding = self.store.get_all()[0]
+        self.assertIs(finding["redaction"]["applied"], False)
+        patterns = finding["redaction"]["patterns"]
+        self.assertEqual(patterns, sorted(set(patterns)))
+        self.assertIn("secret_assignment", patterns)
+        persisted = self.store.path.read_text()
+        self.assertNotIn("secretvalue123", persisted)
+        self.assertNotIn("hunter2", persisted)
+
     def test_placeholder_and_simulated_status_reasons(self):
         artifact = findings_schema.make_evidence_artifact(
             "body", tool="curl", tool_version="8",

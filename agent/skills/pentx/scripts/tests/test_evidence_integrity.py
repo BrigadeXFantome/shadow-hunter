@@ -123,6 +123,113 @@ class EvidenceIntegrityTests(unittest.TestCase):
         self.assertLessEqual(finding["confidence"], 0.5)
         self.assertTrue(reloaded.validate())
 
+    def test_store_artifact_canonicalizes_hashes(self):
+        raw = b"canonical evidence"
+        digest = schema.sha256_hex(raw)
+        artifact = {
+            "hash": f"sha256:{digest.upper()}",
+            "tool": "fixture",
+            "tool_version": "1",
+            "command": "fixture command",
+            "target": "https://example.test",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "captured_at": "2026-01-01T00:00:00Z",
+            "mission_id": "m-1",
+            "action_id": "a-1",
+            "redaction": {"applied": True, "patterns": []},
+            "raw_output": raw.decode(),
+        }
+        stored = self.store._store_artifact(artifact)
+        self.assertEqual(stored["artifact_sha256"], f"sha256:{digest}")
+        self.assertEqual(stored["sha256"], digest)
+        self.assertEqual(stored["artifact_path"], f"evidence/{digest}.txt")
+        self.assertNotIn("raw_output", stored)
+        self.assertEqual((self.root / stored["artifact_path"]).read_bytes(), raw)
+
+    def test_store_artifact_rejects_divergent_declared_hash(self):
+        for key in schema._HASH_KEYS:
+            with self.subTest(key=key):
+                raw = f"divergent-{key}".encode()
+                artifact = schema.make_evidence_artifact(
+                    raw,
+                    tool="fixture",
+                    tool_version="1",
+                    command="fixture command",
+                    target="https://example.test",
+                    mission_id="m-1",
+                    action_id="a-1",
+                )
+                artifact[key] = "0" * 64
+                store_dir = Path(self.tempdir.name) / f"reject-{key}"
+                store = FindingsStore(store_dir)
+                with self.assertRaises(schema.EvidenceArtifactError):
+                    store._store_artifact(artifact)
+                digest = schema.sha256_hex(raw)
+                self.assertFalse(
+                    (store_dir / "evidence" / f"{digest}.txt").exists()
+                )
+
+    def test_store_downgrades_divergent_artifact_without_repair(self):
+        artifact = make_artifact()
+        artifact["sha256"] = "0" * 64
+        self.store.add(
+            "example.com", 443, "sqli", "SQLi", "High", "Confirmed", {},
+            evidence_artifact=artifact,
+        )
+        finding = self.store.get_all()[0]
+        self.assertEqual(finding["status"], "Suspected")
+        self.assertEqual(
+            finding["status_reason"],
+            schema.STATUS_REASON_ARTIFACT_INVALID,
+        )
+        stored = finding["evidence_artifact"]
+        self.assertNotIn("raw_output", stored)
+        self.assertEqual(stored["sha256"], "0" * 64)
+        self.assertFalse(self.store.evidence_dir.exists())
+
+    def test_artifact_redaction_patterns_union_raw_command_target(self):
+        artifact = schema.make_evidence_artifact(
+            "rawpassword=rawsecret123",
+            tool="curl",
+            tool_version="8.0",
+            command=(
+                "curl -H 'Authorization: Bearer commandtoken123' "
+                "https://example.test"
+            ),
+            target="https://user:targetpass@example.test/path",
+            mission_id="m-1",
+            action_id="a-1",
+        )
+        self.assertIs(artifact["redaction"]["applied"], True)
+        patterns = artifact["redaction"]["patterns"]
+        self.assertEqual(patterns, sorted(set(patterns)))
+        self.assertTrue(
+            {"secret_assignment", "bearer_token", "url_credentials"}.issubset(
+                set(patterns)
+            )
+        )
+        self.assertNotIn("rawsecret123", artifact["raw_output"])
+        self.assertNotIn("commandtoken123", artifact["command"])
+        self.assertNotIn("targetpass", artifact["target"])
+
+    def test_migration_preserves_unverified_redaction_marker(self):
+        artifact = make_artifact()
+        artifact["redaction"] = {"applied": False, "patterns": []}
+        migrated = schema.migrate_finding(
+            make_finding(evidence_artifact=artifact)
+        )
+        self.assertEqual(migrated["status"], "Suspected")
+        self.assertIs(
+            migrated["evidence_artifact"]["redaction"]["applied"], False
+        )
+        marked = schema.migrate_finding(
+            make_finding(
+                redaction={"applied": False, "patterns": []},
+                evidence_artifact=make_artifact(),
+            )
+        )
+        self.assertIs(marked["redaction"]["applied"], False)
+
     def test_simulated_placeholder_and_status_validation(self):
         simulated = schema.migrate_finding(
             make_finding(status="Executed", simulated=True, evidence_artifact=make_artifact())

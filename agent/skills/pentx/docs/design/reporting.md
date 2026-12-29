@@ -18,6 +18,14 @@ A `Confirmed` finding requires:
 - redaction metadata.
 
 Artifacts are content-addressed and stored with restricted permissions.
+Artifact writes verify every declared hash alias against the persisted bytes
+before mutation and store canonical `artifact_sha256`/`sha256`/`artifact_path`;
+malformed or divergent declarations fail closed on direct storage and preserve
+the public `Confirmed` → `Suspected` downgrade on ingestion without repair
+(ADR-0016). Unchanged PoC refreshes preserve timestamps and avoid rewriting
+evidence; changed content refreshes coherent UTC `timestamp`/`captured_at`.
+`redaction.patterns` is the sorted union across raw output, command, and target,
+and `redaction.applied = false` is preserved as fail-closed.
 
 On load, `findings_schema.migrate_finding()` normalizes findings: a `Confirmed`
 finding without a valid replayable artifact is downgraded to `Suspected`, so

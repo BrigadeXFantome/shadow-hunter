@@ -93,6 +93,14 @@ finding requires a replayable Proof-of-Concept (PoC) artifact; heuristic
 Phase 4 outputs and findings without valid replayable evidence remain
 `Suspected`.
 
+Evidence handling is fail-closed (ADR-0016): artifact writes verify every
+declared SHA-256 alias against the persisted bytes and reject mismatches; invalid
+ingested artifacts stay `Suspected` without repair or raw persistence; unchanged
+PoC refreshes preserve timestamps and evidence files, while changed content
+refreshes coherent UTC timestamps; `redaction.patterns` covers raw output,
+command, and target, and `redaction.applied = false` MUST never be promoted to
+`true`.
+
 ---
 
 ## Execution-Centric Mission Mode (default-first)

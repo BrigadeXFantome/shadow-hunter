@@ -161,6 +161,7 @@ d'implémentation. `main` est à `f3bdc93` (mis à jour le 2026-12-28).
 | [0013](../adr/0013-runtime-contracts.md) | Contrats d'exécution partagés | [Résumé](adr-0013-summary.md) |
 | [0014](../adr/0014-compensation-runner-isolation.md) | Runner de compensation borné et fail-closed | [Résumé](adr-0014-summary.md) |
 | [0015](../adr/0015-storage-retention-compaction-and-config.md) | Rétention, compaction et contrat de configuration | [Résumé](adr-0015-summary.md) |
+| [0016](../adr/0016-evidence-artifact-write-integrity-and-poc-refresh.md) | Intégrité d'écriture des preuves et rafraîchissement PoC idempotent | [Résumé](adr-0016-summary.md) |
 
 ## Documents de pilotage
 

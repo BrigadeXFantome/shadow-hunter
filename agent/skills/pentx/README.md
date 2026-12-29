@@ -12,7 +12,7 @@
 ![Tools](https://img.shields.io/badge/Tools-30+-red.svg)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen.svg)
 
-**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes penetration testing and produces evidence-backed reports. `Confirmed` findings require a replayable Proof-of-Concept (PoC) artifact; heuristic Phase 4 outputs and findings without valid replayable evidence remain `Suspected`.
+**Pentx** is an advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) skill that executes penetration testing and produces evidence-backed reports. `Confirmed` findings require a replayable Proof-of-Concept (PoC) artifact; heuristic Phase 4 outputs and findings without valid replayable evidence remain `Suspected`. Evidence writes verify declared SHA-256 hashes against persisted bytes and reject mismatches, while unchanged PoC refreshes preserve timestamps and evidence files; redaction metadata covers raw output, command, and target ([ADR-0016](docs/adr/0016-evidence-artifact-write-integrity-and-poc-refresh.md)).
 
 [![GitHub Stars](https://img.shields.io/github/stars/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)
 [![GitHub Forks](https://img.shields.io/github/forks/yashas-13/pentx-vapt-skill?style=social)](https://github.com/yashas-13/pentx-vapt-skill)

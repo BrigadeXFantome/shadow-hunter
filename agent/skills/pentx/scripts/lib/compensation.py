@@ -36,6 +36,8 @@ from compensation_runner import (
 
 SCHEMA_VERSION = 1
 MAX_TIMEOUT_SECONDS = 3600.0
+ENGAGEMENT_MODES = ("client", "internal", "adhoc", "lab", "ctf")
+COMPENSATION_EXCEPTION_ENGAGEMENT_MODES = frozenset({"lab", "ctf"})
 NOT_RESTORABLE = "Not-Restorable"
 NON_RESTORABLE_STRATEGIES = frozenset({"none", "unavailable", "non_restorable"})
 _MISSING = object()
@@ -64,7 +66,7 @@ class CompensationPlanError(CompensationError, ValueError):
 class CompensationPlanRequired(CompensationPlanError):
     """Raised when a Tier 2/3 action has no compensation plan."""
 
-    error_code = "compensation_required"
+    error_code = "compensation_plan_required"
 
 
 class CompensationPlanInvalid(CompensationPlanError):
@@ -312,6 +314,30 @@ class CompensationPlan:
     from_dict = from_mapping
 
 
+def normalize_engagement_mode(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise CompensationPlanInvalid(
+            "engagement_mode must be a string",
+            reason_code="engagement_mode_invalid",
+        )
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in ENGAGEMENT_MODES:
+        raise CompensationPlanInvalid(
+            "engagement_mode must be one of: " + ", ".join(ENGAGEMENT_MODES),
+            reason_code="engagement_mode_invalid",
+        )
+    return normalized
+
+
+def compensation_exception_allowed(engagement_mode: Any) -> bool:
+    mode = normalize_engagement_mode(engagement_mode)
+    return mode in COMPENSATION_EXCEPTION_ENGAGEMENT_MODES
+
+
 def coerce_compensation_plan(value: Any) -> CompensationPlan:
     if isinstance(value, CompensationPlan):
         return value
@@ -441,13 +467,15 @@ def require_compensation_plan(
     action_id: Optional[str] = None,
     profile: Any = None,
     policy: Any = None,
+    engagement_mode: Any = None,
 ) -> Optional[CompensationPlan]:
     resolved_profile = _profile_for(action_id, profile, policy)
+    mode = normalize_engagement_mode(engagement_mode)
     required = False
     if resolved_profile is not None:
         required = bool(getattr(resolved_profile, "compensation_required"))
     if plan is None:
-        if required:
+        if required and mode not in COMPENSATION_EXCEPTION_ENGAGEMENT_MODES:
             label = str(action_id or "action").strip().upper() or "action"
             raise CompensationPlanRequired(
                 f"action {label} requires a compensation plan"

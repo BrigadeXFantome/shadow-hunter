@@ -20,7 +20,14 @@ try:
     from bs4 import BeautifulSoup
 except ImportError:
     BeautifulSoup = None
-from pentx_common import run_cmd, command_available, FindingsStore, http_request
+from pentx_common import (
+    run_cmd,
+    command_available,
+    FindingsStore,
+    http_request,
+    http_tool_identity,
+)
+from findings_schema import validate_evidence_artifact
 from run_context import ensure_context
 
 def have(t):
@@ -36,8 +43,19 @@ def _parse_target(target):
         return target, f"http://{target}"
 
 # ── SQLi via sqlmap ──
-def sqli_check(base_url, d, profile=None):
+def sqli_check(base_url, d, profile=None, context=None, store=None):
     print(f"  3a. SQLi detection (sqlmap, safe --batch --level 2)...")
+    if store is None:
+        store = FindingsStore(d)
+    if context is not None:
+        http_tool, http_version = http_tool_identity()
+        store.set_evidence_context(
+            context,
+            target=base_url,
+            tool=http_tool,
+            tool_version=http_version,
+            auto_command_from_poc=True,
+        )
     sqlmap_dir = d/"sqlmap"; sqlmap_dir.mkdir(exist_ok=True)
     log = sqlmap_dir/"console.txt"
     if not have("sqlmap"):
@@ -58,7 +76,9 @@ def sqli_check(base_url, d, profile=None):
     param_match = re.search(r'Parameter:\s+\((\w+)\)', out+err)
     payload_match = re.findall(r'\[Place\]\s*.*?(\[Parameter\].*)', out+err, re.S)
     host = urlparse(base_url).hostname or "unknown"
-    store = FindingsStore(d)
+    version_match = re.search(r"(?i)sqlmap[^\n]*?(\d+\.\d+(?:\.\d+)?)", out + err)
+    sqlmap_version = version_match.group(1) if version_match else "unknown"
+    raw_sqlmap = (out + err)[-3000:]
     if inj_match and param_match:
         param = param_match.group(1)
         payload = "1' AND 1=1--"
@@ -70,7 +90,9 @@ def sqli_check(base_url, d, profile=None):
                   f"SQL Injection on '{param}' confirmed by sqlmap",
                   "Use parameterized queries / prepared statements.",9.8,
                   ["https://owasp.org/www-community/attacks/SQL_Injection"],
-                  poc_request=poc_req, poc_response=poc_resp)
+                  poc_request=poc_req, poc_response=raw_sqlmap,
+                  tool="sqlmap", tool_version=sqlmap_version,
+                  command=" ".join(cmd), target=base_url)
         poc_file = sqlmap_dir/f"sqli-poc-{param}.txt"
         poc_file.write_text(
             f"=== SQLi PoC ===\nParameter: {param}\nEndpoint: {base_url}\n\n"
@@ -226,18 +248,28 @@ def tls_check(base_url, store):
         s = socket.create_connection((host,port),timeout=10); ss = ctx.wrap_socket(s,server_hostname=host)
         cert = ss.getpeercert() or {}
         proto = ss.version(); cipher = ss.cipher(); ss.close()
+        tls_request = f"TLS handshake {host}:{port}\r\n"
+        tls_version = str(getattr(ssl, "OPENSSL_VERSION", "python-ssl"))[:120]
+        tls_command = f"python3 ssl_client_handshake {host}:{port}"
         if proto in ("TLSv1","TLSv1.1","SSLv3"):
             store.add(host,port,"tls","weak-protocol",
                     "High","Confirmed",{"protocol":proto},
                     f"Weak TLS protocol: {proto}","Enforce TLS 1.2+ (disable old).",7.4,
-                    [],poc_response=f"Protocol: {proto}")
+                    [],poc_request=tls_request,
+                    poc_response=f"Protocol: {proto}\nCipher: {cipher}",
+                    tool="python-ssl", tool_version=tls_version,
+                    command=tls_command, target=base_url)
         if cipher:
             cname = cipher[0]
             weak=["RC4","DES","NULL","EXPORT","MD5","ANON","3DES"]
             if any(w in cname.upper() for w in weak):
                 store.add(host,port,"tls","weak-cipher",
                           "High","Confirmed",{"cipher":cname},
-                          f"Weak cipher: {cname}","Disable weak ciphers.",7.4,[],poc_response=f"Cipher: {cname}")
+                          f"Weak cipher: {cname}","Disable weak ciphers.",7.4,[],
+                          poc_request=tls_request,
+                          poc_response=f"Protocol: {proto}\nCipher: {cname}",
+                          tool="python-ssl", tool_version=tls_version,
+                          command=tls_command, target=base_url)
         na = dict(cert).get("notAfter","")
         if na:
             exp = datetime.datetime.strptime(na,"%b %d %H:%M:%S %Y %Z")
@@ -247,7 +279,10 @@ def tls_check(base_url, store):
                           "High" if days<7 else "Medium","Confirmed",
                           {"expiry":na,"days":days},
                           f"Cert expires in {days} days","Renew certificate.",6.0,[],
-                          poc_response=f"notAfter: {na}")
+                          poc_request=tls_request,
+                          poc_response=f"Certificate notAfter: {na}\nProtocol: {proto}",
+                          tool="python-ssl", tool_version=tls_version,
+                          command=tls_command, target=base_url)
     except Exception as e:
         pass
 
@@ -268,6 +303,7 @@ def _weak_auth_checks(base_url, store):
     host = urlparse(base_url).hostname or "unknown"
     # 1) Cookie flags
     _,resp,_ = http_request("GET", base_url, timeout=10)
+    cookie_request = f"GET {base_url} HTTP/1.1\r\nHost: {host}\r\n\r\n"
     hdrs = {}
     if resp.startswith("HTTP/"):
         for l in resp.split("\r\n"):
@@ -280,18 +316,21 @@ def _weak_auth_checks(base_url, store):
                               "Medium","Confirmed", {"cookie":l},
                               "Cookie without Secure flag (HTTPS)",
                               "Set Secure on cookies.",5.0,[],
+                              poc_request=cookie_request,
                               poc_response=f"Set-Cookie: {l}")
                 if "httponly" not in cookie_line:
                     store.add(host,80,"web","cookie-no-httponly",
                               "Medium","Confirmed", {"cookie":l},
                               "Cookie without HttpOnly",
                               "Set HttpOnly on cookies.",5.0,[],
+                              poc_request=cookie_request,
                               poc_response=f"Set-Cookie: {l}")
                 if "samesite" not in cookie_line:
                     store.add(host,80,"web","cookie-no-samesite",
                               "Low","Confirmed", {"cookie":l},
                               "Cookie without SameSite",
                               "Set SameSite=Lax or Strict.",3.0,[],
+                              poc_request=cookie_request,
                               poc_response=f"Set-Cookie: {l}")
     # 2) Endpoints exposed without auth — try /admin, /api/users, /swagger
     for path in ["/admin","/api/users","/swagger","/openapi.json","/.env","/backup.sql","/dump.sql","/config.js","/actuator/health","/v1/health"]:
@@ -694,11 +733,19 @@ def run(target, out_dir=".", base_url=None, phase1_live=None, context=None,
     store = FindingsStore(d)
     host, base = _parse_target(target)
     base_url = base_url or context.base_url or base
+    http_tool, http_version = http_tool_identity()
+    store.set_evidence_context(
+        context,
+        target=base_url,
+        tool=http_tool,
+        tool_version=http_version,
+        auto_command_from_poc=True,
+    )
     print(f"[Phase 3] Vuln Assessment + PoC — {base_url}")
 
     skipped = {str(item) for item in (skip_checks or ())}
     # pre-load existing findings to correlate (dedup via shared key)
-    sqli_check(base_url, d, profile=profile)
+    sqli_check(base_url, d, profile=profile, context=context, store=store)
     lfi_check(base_url, store)
     xss_check(base_url, store)
     ssrf_check(base_url, store)
@@ -794,11 +841,16 @@ def _correlate(store, d):
     """Mark Potential findings Confirmed when evidence is concrete, or escalate."""
     for f in store.get_all():
         ev = f.get("evidence",{})
-        # if evidence contains matched markers, treat as confirmed
+        # if evidence contains matched markers, treat as confirmed only with
+        # a valid evidence artifact (fail-closed otherwise)
         if any(isinstance(v,str) and v and k in ("matched","payload","exposed")
                for k,v in ev.items()):
             if f["status"]=="Potential":
-                store.set_status(f["key"],"Confirmed")
+                artifact_errors = validate_evidence_artifact(
+                    f.get("evidence_artifact"), base_dir=Path(d)
+                )
+                if not artifact_errors:
+                    store.set_status(f["key"],"Confirmed")
 
 if __name__=="__main__":
     run(sys.argv[1], sys.argv[2] if len(sys.argv)>2 else ".",

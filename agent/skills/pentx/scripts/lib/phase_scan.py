@@ -22,7 +22,15 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse, quote
 
-from pentx_common import run_cmd, command_available, FindingsStore, http_request, port_scan, dir_brute
+from pentx_common import (
+    run_cmd,
+    command_available,
+    FindingsStore,
+    http_request,
+    http_tool_identity,
+    port_scan,
+    dir_brute,
+)
 from run_context import ensure_context
 
 DEFAULT_PORT_RANGE = (
@@ -83,6 +91,7 @@ def parse_nmap(xml_path, store):
         print(f"  [!] nmap parse error: {e}")
         return
     root = tree.getroot()
+    nmap_version = str(root.get("version") or "unknown")
     count = 0
     for host_el in root.findall(".//host"):
         addr_el = host_el.find("address")
@@ -111,13 +120,29 @@ def parse_nmap(xml_path, store):
                           "Confirmed" if sev != "Info" else "Potential",
                           {"nmap_script": sid, "output": output, "service": svc_name, "version": f"{svc_ver} {svc_extra}".strip()},
                           f"Nmap NSE: {sid} on {proto}/{port} ({svc_name})",
-                          poc_response=output)
+                          poc_request=f"nmap script {sid} {ip}:{port}/{proto}",
+                          poc_response=output,
+                          tool="nmap",
+                          tool_version=nmap_version,
+                          command=f"nmap -sV -p {port} --script {sid} {ip}",
+                          target=f"{ip}:{port}/{proto}")
                 count += 1
             # informational port
+            port_evidence = {
+                "service": svc_name,
+                "version": f"{svc_ver} {svc_extra}".strip(),
+                "protocol": proto,
+            }
             store.add(ip, port, "service", "open-port",
                       "Info", "Confirmed",
-                      {"service": svc_name, "version": f"{svc_ver} {svc_extra}".strip(), "protocol": proto},
-                      f"{proto}/{port} open — {svc_name} {svc_ver}".strip())
+                      port_evidence,
+                      f"{proto}/{port} open — {svc_name} {svc_ver}".strip(),
+                      poc_request=f"nmap service probe {ip}:{port}/{proto}",
+                      poc_response=json.dumps(port_evidence, sort_keys=True),
+                      tool="nmap",
+                      tool_version=nmap_version,
+                      command=f"nmap -sV -p {port} {ip}",
+                      target=f"{ip}:{port}/{proto}")
     print(f"      -> {count} nmap script findings parsed")
 
 # ── ffuf / dir brute ──
@@ -297,6 +322,14 @@ def run(target, out_dir=".", base_url=None, phase1_live=None, context=None,
         f"https://{host}" if str(target).startswith("https") else f"http://{host}"
     )
     print(f"[Phase 2] Scan — host={host}")
+    http_tool, http_version = http_tool_identity()
+    store.set_evidence_context(
+        context,
+        target=base_url,
+        tool=http_tool,
+        tool_version=http_version,
+        auto_command_from_poc=True,
+    )
 
     if not skip_nmap:
         xml_path = nmap_scan(host, DEFAULT_PORT_RANGE, d)

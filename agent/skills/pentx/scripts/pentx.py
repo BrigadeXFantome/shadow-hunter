@@ -354,6 +354,29 @@ def resolve_session(args, store):
     return record
 
 
+def load_compensation_plan_file(path):
+    """Load a compensation plan or action-id -> plan mapping from JSON."""
+    import json
+
+    plan_path = Path(path)
+    if not plan_path.exists():
+        raise FileNotFoundError(f"compensation plan not found: {plan_path}")
+    try:
+        data = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid compensation plan file: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("compensation plan file must contain a JSON object")
+    if isinstance(data.get("plans"), dict):
+        return data["plans"]
+    if "compensation_id" in data and "action_id" in data:
+        action_id = str(data.get("action_id", "")).strip().upper()
+        if not action_id:
+            raise ValueError("compensation plan action_id must be non-empty")
+        return {action_id: data}
+    return data
+
+
 def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 max_iterations=5, stop_after_no_new=2, budget_seconds=1800,
                 fresh=False, approve_plan=None, approve_actions=None,
@@ -365,10 +388,23 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 interactive=None, scope=None, excluded=None, ports=None,
                 target_port=None, wait_approval=False, approval_timeout=300,
                 approval_id=None, skill_packs=None, retention_config=None,
-                config_path=None):
+                config_path=None, compensation_controller=None,
+                compensation_plans=None, compensation_plan=None,
+                engagement_mode=None):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
+    if compensation_plan is not None and compensation_plans is not None:
+        raise ValueError(
+            "compensation_plan and compensation_plans are mutually exclusive"
+        )
+    resolved_plans = (
+        compensation_plans
+        if compensation_plans is not None
+        else compensation_plan
+    )
+    if isinstance(resolved_plans, (str, Path)):
+        resolved_plans = load_compensation_plan_file(resolved_plans)
     controller = MissionController(
         target,
         out_dir=out_dir,
@@ -403,6 +439,9 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         skill_packs=skill_packs,
         retention_config=retention_config,
         config_path=config_path,
+        compensation_controller=compensation_controller,
+        compensation_plans=resolved_plans,
+        engagement_mode=engagement_mode,
     )
     return controller.run()
 
@@ -1588,6 +1627,12 @@ def _main_impl():
                         help="Seconds to wait for approval (default: 300)")
     parser.add_argument("--approval-id",
                         help="Resume the mission with a specific approved approval ID")
+    parser.add_argument("--compensation-plan", metavar="FILE",
+                        help="JSON compensation plan file or action-id -> plan mapping")
+    parser.add_argument("--engagement-mode", "--impact-profile",
+                        dest="engagement_mode",
+                        choices=["client", "internal", "adhoc", "lab", "ctf"],
+                        help="Explicit engagement mode; lab/ctf are the temporary Lot 0 compensation exception profile")
     parser.add_argument("--super-audit", action="store_true",
                         help="Advanced mode: require explicit operator scope instead of auto-inference")
     parser.add_argument("--exclude", action="append", default=[],
@@ -1786,6 +1831,11 @@ def _main_impl():
         session = resolve_session(args, store)
         workspace = Path(session.workspace)
         gate = build_gate(args, workspace)
+        compensation_plans = (
+            load_compensation_plan_file(args.compensation_plan)
+            if args.compensation_plan
+            else None
+        )
         print(f"  [SESSION] {session.session_id} -> {workspace}")
         run_mission(
             args.target,
@@ -1817,6 +1867,8 @@ def _main_impl():
             approval_timeout=args.approval_timeout,
             approval_id=args.approval_id,
             skill_packs=args.skill_pack,
+            compensation_plans=compensation_plans,
+            engagement_mode=args.engagement_mode,
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))

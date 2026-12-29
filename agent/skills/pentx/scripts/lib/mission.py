@@ -320,6 +320,7 @@ class MissionController:
         calibrator: Optional[Any] = None,
         compensation_controller: Optional[Any] = None,
         compensation_plans: Optional[Any] = None,
+        engagement_mode: Optional[str] = None,
         confidence_policy: Optional[Any] = None,
         retention_config: Optional[StorageRetentionConfig] = None,
         config_path: Optional[Any] = None,
@@ -437,8 +438,13 @@ class MissionController:
             self.planner = Planner(self.registry, cards=self.cards)
         self.profile: Optional[TargetProfile] = None
         self.coverage: Optional[CoverageMatrix] = None
+        self.engagement_mode = engagement_mode
         if executor is not None:
             self.executor = executor
+            if engagement_mode is not None:
+                setter = getattr(self.executor, "set_engagement_mode", None)
+                if callable(setter):
+                    setter(engagement_mode)
         else:
             self.executor = ActionExecutor(
                 self.target,
@@ -455,6 +461,7 @@ class MissionController:
                 no_rea=no_rea,
                 compensation_controller=compensation_controller,
                 compensation_plans=compensation_plans,
+                engagement_mode=engagement_mode,
             )
         self.max_iterations = int(max_iterations)
         self.stop_after_no_new = int(stop_after_no_new)
@@ -2997,6 +3004,14 @@ class MissionController:
     def run(self) -> MissionState:
         state = self._load_state()
         self._ensure_session_scope(state)
+        metadata_setter = getattr(self.context, "set_execution_metadata", None)
+        if callable(metadata_setter):
+            metadata_setter(
+                mission_id=state.mission_id,
+                engagement_mode=str(self.engagement_mode or ""),
+                target=self.target,
+                scope=self.context.scope or self.scope or [self.target],
+            )
         if not self._open_journal(state):
             self._write_summary(state)
             return state

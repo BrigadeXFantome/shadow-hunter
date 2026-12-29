@@ -195,6 +195,63 @@ class RunContext:
     def set_directive(self, directive: Any) -> None:
         self._runtime["directive"] = directive
 
+    def set_execution_metadata(
+        self,
+        *,
+        mission_id: Optional[str] = None,
+        action_id: Optional[str] = None,
+        engagement_mode: Optional[str] = None,
+        target: Optional[str] = None,
+        scope: Optional[Iterable[Any]] = None,
+    ) -> None:
+        metadata = self._runtime.setdefault("execution_metadata", {})
+        for key, value in (
+            ("mission_id", mission_id),
+            ("action_id", action_id),
+            ("engagement_mode", engagement_mode),
+            ("target", target),
+        ):
+            if value is not None:
+                metadata[key] = str(value or "")
+        if scope is not None:
+            metadata["scope"] = _scope_items(scope)
+
+    def execution_metadata(self) -> Dict[str, Any]:
+        metadata = self._runtime.get("execution_metadata", {})
+        return dict(metadata) if isinstance(metadata, dict) else {}
+
+    def grant_intrusive_authorization(
+        self,
+        *,
+        action_id: str = "",
+        mode: str = "",
+        engagement_mode: str = "",
+        plan_hash: str = "",
+        mission_id: str = "",
+        target: str = "",
+        scope: Optional[Iterable[Any]] = None,
+    ) -> None:
+        metadata = self.execution_metadata()
+        self._runtime["intrusive_authorization"] = {
+            "granted": True,
+            "action_id": str(action_id or ""),
+            "mode": str(mode or ""),
+            "engagement_mode": str(engagement_mode or ""),
+            "plan_hash": str(plan_hash or ""),
+            "mission_id": str(mission_id or metadata.get("mission_id", "")),
+            "target": str(target or metadata.get("target", self.base_url)),
+            "scope": _scope_items(scope if scope is not None else self.scope),
+        }
+
+    def clear_intrusive_authorization(self) -> None:
+        self._runtime.pop("intrusive_authorization", None)
+
+    def intrusive_authorization(self) -> Optional[Dict[str, Any]]:
+        grant = self._runtime.get("intrusive_authorization")
+        if isinstance(grant, dict) and grant.get("granted") is True:
+            return dict(grant)
+        return None
+
     def runtime_directive(self) -> Any:
         return self._runtime.get("directive")
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Pattern, Sequence, Tuple, Union
 
 SCHEMA_VERSION = 2
+DEFAULT_ARTIFACT_MAX_CHARS = 8192
 
 CONFIRMED = "Confirmed"
 EXECUTED = "Executed"
@@ -21,6 +22,12 @@ SIMULATED = "Simulated"
 SUSPENDED = "Suspended"
 DENIED = "Denied"
 SUSPECTED = "Suspected"
+
+STATUS_REASON_ARTIFACT_MISSING = "evidence_artifact_missing"
+STATUS_REASON_ARTIFACT_INVALID = "evidence_artifact_invalid"
+STATUS_REASON_PLACEHOLDER = "placeholder_finding"
+STATUS_REASON_SIMULATED = "simulated_finding"
+STATUS_REASON_INVALID_STATUS = "invalid_status"
 
 EXPLICIT_STATUSES = (
     EXECUTED,
@@ -745,6 +752,7 @@ def make_evidence_artifact(
     timestamp: Optional[str] = None,
     extra_patterns: Optional[Union[str, Iterable[Any]]] = None,
     artifact_path: Optional[str] = None,
+    max_raw_chars: Optional[int] = DEFAULT_ARTIFACT_MAX_CHARS,
 ) -> Dict[str, Any]:
     raw_text = (
         raw_output.decode("utf-8", errors="replace")
@@ -754,6 +762,14 @@ def make_evidence_artifact(
     redacted_raw, applied = redact_text_with_metadata(
         raw_text, extra_patterns=extra_patterns
     )
+    original_length = len(redacted_raw)
+    truncated = False
+    if max_raw_chars is not None:
+        if isinstance(max_raw_chars, bool) or not isinstance(max_raw_chars, int) or max_raw_chars <= 0:
+            raise ValueError("max_raw_chars must be a positive integer or None")
+        if original_length > max_raw_chars:
+            redacted_raw = redacted_raw[:max_raw_chars]
+            truncated = True
     digest = sha256_hex(redacted_raw)
     captured = timestamp or utc_now()
     safe_command: Any
@@ -776,6 +792,9 @@ def make_evidence_artifact(
         "captured_at": captured,
         "redaction": {"applied": True, "patterns": sorted(set(applied))},
         "raw_output": redacted_raw,
+        "output_truncated": truncated,
+        "output_original_length": original_length,
+        "output_max_chars": max_raw_chars,
     }
     if mission_id:
         artifact["mission_id"] = str(mission_id)
@@ -963,6 +982,35 @@ def _as_confidence(value: Any, status: str) -> float:
         return float(CONFIDENCE_BY_STATUS.get(status, 0.1))
 
 
+def normalize_status_detail(
+    status: Any,
+    finding: Optional[Dict[str, Any]] = None,
+    *,
+    base_dir: Optional[Union[str, Path]] = None,
+    simulated: bool = False,
+) -> Tuple[str, str]:
+    value = str(status or "")
+    finding = finding if isinstance(finding, dict) else {}
+    if simulated or _is_simulated_finding(finding):
+        if value in (EXECUTED, CONFIRMED):
+            return SIMULATED, STATUS_REASON_SIMULATED
+    if value == CONFIRMED:
+        if _is_placeholder_finding(finding):
+            return SUSPECTED, STATUS_REASON_PLACEHOLDER
+        _, artifact = _locate_artifact(finding)
+        if not isinstance(artifact, dict):
+            return SUSPECTED, STATUS_REASON_ARTIFACT_MISSING
+        if validate_evidence_artifact(artifact, finding, base_dir=base_dir):
+            return SUSPECTED, STATUS_REASON_ARTIFACT_INVALID
+    if value not in ALLOWED_STATUSES:
+        return SUSPECTED, STATUS_REASON_INVALID_STATUS
+    if value == SUSPECTED:
+        existing = finding.get("status_reason")
+        if isinstance(existing, str) and existing.strip():
+            return SUSPECTED, existing
+    return value, ""
+
+
 def normalize_status(
     status: Any,
     finding: Optional[Dict[str, Any]] = None,
@@ -970,22 +1018,12 @@ def normalize_status(
     base_dir: Optional[Union[str, Path]] = None,
     simulated: bool = False,
 ) -> str:
-    value = str(status or "")
-    finding = finding if isinstance(finding, dict) else {}
-    if simulated or _is_simulated_finding(finding):
-        if value in (EXECUTED, CONFIRMED):
-            return SIMULATED
-    if value == CONFIRMED:
-        if _is_placeholder_finding(finding):
-            return SUSPECTED
-        _, artifact = _locate_artifact(finding)
-        if not isinstance(artifact, dict):
-            return SUSPECTED
-        if validate_evidence_artifact(artifact, finding, base_dir=base_dir):
-            return SUSPECTED
-    if value not in ALLOWED_STATUSES:
-        return SUSPECTED
-    return value
+    return normalize_status_detail(
+        status,
+        finding,
+        base_dir=base_dir,
+        simulated=simulated,
+    )[0]
 
 
 def migrate_finding(
@@ -1002,7 +1040,7 @@ def migrate_finding(
     artifact_field, artifact, out = _extract_artifact(out)
 
     original_status = str(out.get("status", ""))
-    status = normalize_status(
+    status, status_reason = normalize_status_detail(
         original_status,
         out,
         base_dir=base_dir,
@@ -1013,6 +1051,10 @@ def migrate_finding(
         _downgrade_confidence(out, status)
     out["status"] = status
     out["confidence"] = _as_confidence(out.get("confidence"), status)
+    if status_reason:
+        out["status_reason"] = status_reason
+    else:
+        out.pop("status_reason", None)
 
     if not isinstance(out.get("capability"), str) or not out.get("capability"):
         out["capability"] = infer_capability(out.get("category", ""), out.get("name", ""))
@@ -1256,6 +1298,28 @@ def merge_findings(
         out["poc_response"] = out["poc_response"][:50000]
     if not out.get("timestamp") and right.get("timestamp"):
         out["timestamp"] = right["timestamp"]
+    final_status, final_reason = normalize_status_detail(
+        out.get("status", ""),
+        out,
+        base_dir=base_dir,
+    )
+    if final_reason:
+        out["status"] = final_status
+        out["status_reason"] = final_reason
+        _downgrade_confidence(out, final_status)
+    elif final_status == SUSPECTED:
+        inherited_reason = str(
+            (right.get("status_reason") if right_status == SUSPECTED else "")
+            or (left.get("status_reason") if left_status == SUSPECTED else "")
+            or ""
+        )
+        if inherited_reason:
+            out["status_reason"] = inherited_reason
+        else:
+            out.pop("status_reason", None)
+    else:
+        out["status"] = final_status
+        out.pop("status_reason", None)
     out["schema_version"] = SCHEMA_VERSION
     return out
 

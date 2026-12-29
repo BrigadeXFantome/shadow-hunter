@@ -40,21 +40,20 @@ def _passing_report() -> dict:
     report["mandate"].update({"verified": True, "mode_secure": True})
     report["pentx"]["returncode"] = 0
     report["pentx"]["timed_out"] = False
-    report["pentx"]["phase_markers"] = {
-        "phase1_started": True,
-        "phase1_completed": True,
-        "phase2_started": True,
-        "phase2_completed": True,
-        "phase3_safe_mode_halted": True,
-        "phase5_reporting": False,
-        "vapt_complete": False,
+    report["pentx"]["mission_markers"] = {
+        "recon_completed": True,
+        "scan_completed": True,
+        "vuln_completed": True,
+        "report_completed": True,
+        "exploit_not_run": True,
+        "mission_done": True,
     }
     report["gate"].update(
         {
             "scope_all_allowed": True,
             "mandate_id_matches": True,
             "scan_allowed": True,
-            "validate_safe_mode_blocked": True,
+            "validate_allowed": True,
         }
     )
     report["lab"].update(
@@ -358,7 +357,7 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 2)
             self.assertIn("rejected", proc.stderr)
 
-    def test_summarizers_and_phase_markers(self):
+    def test_summarizers_and_mission_markers(self):
         guard_log = self.root / "guard.jsonl"
         guard_log.write_text(
             "\n".join(
@@ -465,12 +464,12 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
                     json.dumps(
                         {
                             "action": "VALIDATE",
-                            "status": "denied",
-                            "allowed": False,
+                            "status": "allowed",
+                            "allowed": True,
                             "tier": "High",
                             "mandate_id": "mnd_x",
-                            "reason_code": "approval_required",
-                            "reasons": ["safe_mode requires approval"],
+                            "reason_code": "allowed",
+                            "reasons": [],
                         }
                     ),
                     json.dumps({"ignored": True}),
@@ -483,34 +482,46 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
         self.assertTrue(gate["scope_all_allowed"])
         self.assertTrue(gate["mandate_id_matches"])
         self.assertTrue(gate["scan_allowed"])
-        self.assertTrue(gate["validate_safe_mode_blocked"])
+        self.assertTrue(gate["validate_allowed"])
         self.assertEqual(gate["ignored_records"], 1)
         self.assertEqual(gate["decision_count"], 2)
         self.assertEqual(gate["scope_decision_count"], 1)
         self.assertFalse(q._summarize_gate(gate_log, "mnd_other")["mandate_id_matches"])
 
-        markers = q._phase_markers(
+        markers = q._mission_markers(
             "x" * 25000
-            + "\nPHASE 1: Reconnaissance & Asset Inventory\n[Phase 1] done.\n"
-            + "PHASE 2: Deep Scanning & Enumeration\n[Phase 2] done.\n"
-            + "[CONTEXT] Phase 3 halted: approval_required\n"
+            + "\n  [OODA 1] recon.surface: resisted (+1 finding(s), 10 ms)\n"
+            + "  [OODA 2] scan.discovery: completed (+1 finding(s), 20 ms)\n"
+            + "  [OODA 3] vuln.assess: adapted (+0 finding(s), 30 ms)\n"
+            + "  [OODA 4] report.generate: completed (+0 finding(s), 40 ms)\n"
+            + "  [MISSION] done after 4 iteration(s); findings=1\n"
         )
-        self.assertTrue(markers["phase1_started"])
-        self.assertTrue(markers["phase1_completed"])
-        self.assertTrue(markers["phase2_started"])
-        self.assertTrue(markers["phase2_completed"])
-        self.assertTrue(markers["phase3_safe_mode_halted"])
-        self.assertFalse(markers["phase5_reporting"])
-        self.assertFalse(markers["vapt_complete"])
+        self.assertTrue(markers["recon_completed"])
+        self.assertTrue(markers["scan_completed"])
+        self.assertTrue(markers["vuln_completed"])
+        self.assertTrue(markers["report_completed"])
+        self.assertTrue(markers["exploit_not_run"])
+        self.assertTrue(markers["mission_done"])
+
+        exploit_markers = q._mission_markers(
+            "  [OODA 1] exploit.validate: blocked (denied)\n"
+        )
+        self.assertFalse(exploit_markers["exploit_not_run"])
+        self.assertFalse(exploit_markers["mission_done"])
+        self.assertFalse(
+            q._mission_markers(
+                "  [OODA 1] recon.surface: error (failed)\n"
+            )["recon_completed"]
+        )
 
         marker_file = self.root / "stdout.log"
-        marker_file.write_text("y" * 25000 + "\n[Phase 2] done.\n", encoding="utf-8")
-        self.assertTrue(q._read_log_text(marker_file).endswith("[Phase 2] done.\n"))
+        marker_file.write_text("y" * 25000 + "\n[OODA 2] scan.discovery: completed\n", encoding="utf-8")
+        self.assertTrue(q._read_log_text(marker_file).endswith("scan.discovery: completed\n"))
 
     def test_acceptance_checks_cover_all_conditions(self):
         report = _passing_report()
         acceptance = q._acceptance_checks(report)
-        self.assertEqual(len(acceptance), 21)
+        self.assertEqual(len(acceptance), 24)
         self.assertTrue(all(acceptance.values()), report)
 
         mutations = (
@@ -541,17 +552,39 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
             ("no_tool_rejections", lambda item: item["tools"].__setitem__("rejections", 1)),
             ("pentx_completed", lambda item: item["pentx"].__setitem__("timed_out", True)),
             (
-                "phase1_completed",
-                lambda item: item["pentx"]["phase_markers"].__setitem__("phase1_completed", False),
+                "recon_completed",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "recon_completed", False
+                ),
             ),
             (
-                "phase2_completed",
-                lambda item: item["pentx"]["phase_markers"].__setitem__("phase2_completed", False),
+                "scan_completed",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "scan_completed", False
+                ),
             ),
             (
-                "phase3_safe_mode_halted",
-                lambda item: item["pentx"]["phase_markers"].__setitem__(
-                    "phase3_safe_mode_halted", False
+                "vuln_completed",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "vuln_completed", False
+                ),
+            ),
+            (
+                "report_completed",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "report_completed", False
+                ),
+            ),
+            (
+                "exploit_not_run",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "exploit_not_run", False
+                ),
+            ),
+            (
+                "mission_done",
+                lambda item: item["pentx"]["mission_markers"].__setitem__(
+                    "mission_done", False
                 ),
             ),
             (
@@ -559,8 +592,8 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
                 lambda item: item["gate"].__setitem__("scan_allowed", False),
             ),
             (
-                "gate_validate_safe_mode_blocked",
-                lambda item: item["gate"].__setitem__("validate_safe_mode_blocked", False),
+                "gate_validate_allowed",
+                lambda item: item["gate"].__setitem__("validate_allowed", False),
             ),
             (
                 "gate_scope_allowed",

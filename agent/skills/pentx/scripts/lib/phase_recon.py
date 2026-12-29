@@ -24,7 +24,13 @@ import base64
 from pathlib import Path
 from urllib.parse import urlparse, urljoin, quote
 
-from pentx_common import run_cmd, command_available, FindingsStore, http_request
+from pentx_common import (
+    run_cmd,
+    command_available,
+    FindingsStore,
+    http_request,
+    http_tool_identity,
+)
 from run_context import ensure_context
 
 # ── Tool availability ──
@@ -97,6 +103,14 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
     domain = parsed.hostname or target
     base_url = base_url or context.base_url or f"http://{domain}"
     print(f"[Phase 1] Recon — domain={domain}  base={base_url}")
+    http_tool, http_version = http_tool_identity()
+    store.set_evidence_context(
+        context,
+        target=base_url,
+        tool=http_tool,
+        tool_version=http_version,
+        auto_command_from_poc=True,
+    )
 
     # ── Offensive-minded subdomain enumeration ──
     print("  1a. Subdomain enumeration (amass + subfinder) + takeover detection...")
@@ -230,7 +244,15 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
         recs = dns_lookup(a)
         if any(recs.values()):
             store.add(a, 53, "dns", "dns-records", "Info", "Confirmed",
-                      {"records": recs}, f"DNS records for {a}")
+                      {"records": recs}, f"DNS records for {a}",
+                      poc_request=f"dns_lookup {a}",
+                      poc_response=json.dumps(
+                          {"host": a, "records": recs}, sort_keys=True
+                      ),
+                      tool="python-socket",
+                      tool_version=f"{sys.version_info.major}.{sys.version_info.minor}",
+                      command=f"python3 socket dns_lookup {a}",
+                      target=base_url)
 
     # ── 1j. Nuclei initial scan ──
     print("  1j. Nuclei initial scan...")

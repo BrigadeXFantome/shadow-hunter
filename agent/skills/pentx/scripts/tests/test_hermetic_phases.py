@@ -195,21 +195,6 @@ class HermeticPhaseRunTests(unittest.TestCase):
                 (skip_out / "phase1-recon" / "attack-surface-report.md").exists()
             )
 
-    def test_run_pentx_propagates_skip_nuclei_to_phase1(self):
-        with HermeticHarness() as harness:
-            sentinel = object()
-            with patch.object(phase_recon, "run", return_value=sentinel) as run:
-                with _quiet():
-                    pentx.run_pentx(
-                        harness.base_url,
-                        str(harness.out),
-                        only_phase=1,
-                        skip_nuclei=True,
-                        context=harness.context(phase=1),
-                    )
-            self.assertEqual(run.call_args.args[0], harness.base_url)
-            self.assertTrue(run.call_args.kwargs["skip_nuclei"])
-
     def test_scope_denial_blocks_phases_before_tools_or_artifacts(self):
         with HermeticHarness() as harness:
             denied = harness.context(phase=1, scope=["example.com"])

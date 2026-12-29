@@ -1,71 +1,167 @@
 #!/usr/bin/env bash
-# pentest-pi — one-line fresh Termux setup
-# Usage: bash <(curl -sL https://raw.githubusercontent.com/yashas-13/pentest-pi/main/install.sh)
-set -e
+# pentest-pi local installer.
+# Usage: ./install.sh [--check] [--with-node|--full]
+set -euo pipefail
 
-echo "▸ System packages..."
-pkg update -y && pkg install -y git nodejs python nmap php golang curl tar unzip
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+VENV="$ROOT/.venv"
+PYTHON="${PYTHON:-python3}"
+CHECK=0
+WITH_NODE=0
+FULL=0
 
-# Fetch prebuilt Go binaries (go install is too slow on ARM)
-export PATH="$HOME/go/bin:$PATH"
-download_tool() {
-  local name="$1" url="$2" archive="$3"
-  command -v "$name" >/dev/null 2>&1 && return 0
-  echo "▸ Installing $name..."
-  curl -sL "$url" -o "$PREFIX/tmp/$archive" 2>/dev/null || { echo "⚠ $name download failed"; return 1; }
-  if [[ "$archive" == *.zip ]]; then
-    unzip -oq "$PREFIX/tmp/$archive" -d "$PREFIX/tmp" 2>/dev/null
-  else
-    tar xzf "$PREFIX/tmp/$archive" -C "$PREFIX/tmp" 2>/dev/null
-  fi
-  mv "$PREFIX/tmp/$name" "$PREFIX/bin/$name" 2>/dev/null && chmod +x "$PREFIX/bin/$name" && rm -f "$PREFIX/tmp/$archive" && return 0
-  echo "⚠ $name install failed (non-critical)"
-  rm -f "$PREFIX/tmp/$archive"
-  return 1
+usage() {
+  cat <<'EOF'
+Usage: ./install.sh [options]
+
+Options:
+  --check       Verify the local environment without modifying any files.
+  --with-node   Also install Node dependencies when agent/npm/package.json exists.
+  --full        Install Node dependencies and Python development requirements.
+  -h, --help    Show this help.
+EOF
 }
 
-download_tool nuclei \
-  "https://github.com/projectdiscovery/nuclei/releases/latest/download/nuclei_linux_arm64.zip" \
-  nuclei.zip || true
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --with-node) WITH_NODE=1 ;;
+    --full) WITH_NODE=1; FULL=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "error: unknown option: $arg" >&2; usage >&2; exit 2 ;;
+  esac
+done
 
-download_tool httpx \
-  "https://github.com/projectdiscovery/httpx/releases/latest/download/httpx_linux_arm64.zip" \
-  httpx.zip || true
-
-download_tool ffuf \
-  "https://github.com/ffuf/ffuf/releases/latest/download/ffuf_linux_arm64.tar.gz" \
-  ffuf.tar.gz || true
-
-# Python tools
-echo "▸ Python tools..."
-pip3 install --quiet --upgrade sqlmap requests beautifulsoup4 progressbar2 2>/dev/null
-
-# Global pi
-echo "▸ pi-coding-agent..."
-npm i -g @earendil-works/pi-coding-agent 2>/dev/null || npm i -g @earendil-works/pi-coding-agent
-
-# Repo
-if [ -d "$HOME/.pentest-pi" ]; then
-  echo "▸ Repo exists — updating..."
-  git -C "$HOME/.pentest-pi" pull --ff-only
-else
-  echo "▸ Cloning pentest-pi..."
-  git clone https://github.com/yashas-13/pentest-pi.git "$HOME/.pentest-pi"
+if [[ ! -f "$ROOT/agent/skills/pentx/scripts/pentx.py" ]]; then
+  echo "error: run ./install.sh from a pentest-pi checkout" >&2
+  exit 1
 fi
 
-# Launcher
-cat > "$PREFIX/bin/pentest-pi" <<'LAUNCHER'
-#!/data/data/com.termux/files/usr/bin/bash
-export PI_CODING_AGENT_DIR="/data/data/com.termux/files/home/.pentest-pi/agent"
-export PI_CODING_AGENT=true
-exec node /data/data/com.termux/files/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js "$@"
-LAUNCHER
-chmod +x "$PREFIX/bin/pentest-pi"
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+  echo "error: python interpreter not found: $PYTHON" >&2
+  exit 1
+fi
 
-# Nuclei templates
-echo "▸ Nuclei templates..."
-mkdir -p "$HOME/nuclei-templates"
-curl -sL https://github.com/projectdiscovery/nuclei-templates/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 -C "$HOME/nuclei-templates"
+if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+  echo "error: Python 3.11 or newer is required" >&2
+  exit 1
+fi
 
-echo "✅ pentest-pi ready — verify: pentest-pi --version"
-pentest-pi --version 2>&1 || true
+PYPROJECT="$ROOT/pyproject.toml"
+REQUIREMENTS=""
+DEV_REQUIREMENTS=""
+PYPROJECT_INSTALL=0
+
+if [[ -f "$PYPROJECT" ]] && grep -qE '^[[:space:]]*\[project\][[:space:]]*$' "$PYPROJECT"; then
+  PYPROJECT_INSTALL=1
+elif [[ -f "$ROOT/agent/skills/pentx/scripts/pyproject.toml" ]] && \
+     grep -qE '^[[:space:]]*\[project\][[:space:]]*$' "$ROOT/agent/skills/pentx/scripts/pyproject.toml"; then
+  PYPROJECT="$ROOT/agent/skills/pentx/scripts/pyproject.toml"
+  PYPROJECT_INSTALL=1
+fi
+
+if [[ -f "$ROOT/requirements.txt" ]]; then
+  REQUIREMENTS="$ROOT/requirements.txt"
+elif [[ -f "$ROOT/agent/skills/pentx/scripts/requirements.txt" ]]; then
+  REQUIREMENTS="$ROOT/agent/skills/pentx/scripts/requirements.txt"
+fi
+
+if [[ -f "$ROOT/requirements-dev.txt" ]]; then
+  DEV_REQUIREMENTS="$ROOT/requirements-dev.txt"
+elif [[ -f "$ROOT/agent/skills/pentx/scripts/requirements-dev.txt" ]]; then
+  DEV_REQUIREMENTS="$ROOT/agent/skills/pentx/scripts/requirements-dev.txt"
+fi
+
+NODE_DIR="$ROOT/agent/npm"
+NODE_MANIFEST="$NODE_DIR/package.json"
+if [[ "$WITH_NODE" -eq 1 ]]; then
+  if [[ ! -f "$NODE_MANIFEST" ]]; then
+    echo "error: --with-node requested but $NODE_MANIFEST does not exist" >&2
+    exit 1
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "error: --with-node requested but npm is not installed" >&2
+    exit 1
+  fi
+fi
+
+check_python_requirements() {
+  local interpreter="$1"
+  shift
+  "$interpreter" - "$@" <<'PY'
+import importlib.metadata
+import re
+import sys
+
+missing = []
+for path in sys.argv[1:]:
+    with open(path, encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.split("#", 1)[0].strip()
+            if not line or line.startswith("-"):
+                continue
+            match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+            if not match:
+                continue
+            name = match.group(1)
+            try:
+                importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                missing.append(name)
+if missing:
+    print("missing Python requirements: " + ", ".join(sorted(set(missing))))
+    raise SystemExit(1)
+PY
+}
+
+if [[ "$CHECK" -eq 1 ]]; then
+  if [[ "$PYPROJECT_INSTALL" -eq 1 && ! -x "$VENV/bin/python" ]]; then
+    echo "error: virtual environment missing: $VENV" >&2
+    exit 1
+  fi
+  if [[ -n "$REQUIREMENTS" ]]; then
+    if [[ ! -x "$VENV/bin/python" ]]; then
+      echo "error: virtual environment missing: $VENV" >&2
+      exit 1
+    fi
+    check_python_requirements "$VENV/bin/python" "$REQUIREMENTS" || {
+      echo "error: Python requirements are not installed; run ./install.sh" >&2
+      exit 1
+    }
+  fi
+  if [[ "$WITH_NODE" -eq 1 ]]; then
+    if [[ ! -d "$NODE_DIR/node_modules" ]]; then
+      echo "error: Node dependencies are not installed; run ./install.sh --with-node" >&2
+      exit 1
+    fi
+  fi
+  echo "check OK"
+  exit 0
+fi
+
+if [[ ! -d "$VENV" ]]; then
+  "$PYTHON" -m venv "$VENV"
+fi
+
+VENV_PYTHON="$VENV/bin/python"
+if [[ ! -x "$VENV_PYTHON" ]]; then
+  echo "error: virtual environment is missing its Python interpreter: $VENV" >&2
+  exit 1
+fi
+
+if [[ "$PYPROJECT_INSTALL" -eq 1 ]]; then
+  "$VENV_PYTHON" -m pip install --disable-pip-version-check --no-input "$PYPROJECT"
+elif [[ -n "$REQUIREMENTS" ]]; then
+  "$VENV_PYTHON" -m pip install --disable-pip-version-check --no-input -r "$REQUIREMENTS"
+fi
+
+if [[ "$WITH_NODE" -eq 1 ]]; then
+  npm install --prefix "$NODE_DIR"
+fi
+
+if [[ "$FULL" -eq 1 && -n "$DEV_REQUIREMENTS" ]]; then
+  "$VENV_PYTHON" -m pip install --disable-pip-version-check --no-input -r "$DEV_REQUIREMENTS"
+fi
+
+echo "Installed pentest-pi into $VENV"
+echo "Run: $VENV_PYTHON agent/skills/pentx/scripts/pentx.py --check"

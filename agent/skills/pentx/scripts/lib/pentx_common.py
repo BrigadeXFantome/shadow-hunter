@@ -85,6 +85,12 @@ def make_evidence_artifact(*args: Any, **kwargs: Any) -> Dict[str, Any]:
 
 
 create_evidence_artifact = make_evidence_artifact
+
+
+def http_tool_identity() -> Tuple[str, str]:
+    if REQUESTS_AVAILABLE:
+        return "python-requests", str(getattr(requests, "__version__", "unknown"))
+    return "python-urllib", f"{sys.version_info.major}.{sys.version_info.minor}"
 EvidenceArtifactError = findings_schema.EvidenceArtifactError
 SecretRedactionError = findings_schema.SecretRedactionError
 
@@ -119,9 +125,47 @@ class FindingsStore:
         self.lock_path = self.out_dir / ".findings.jsonl.lock"
         self.evidence_dir = self.out_dir / "evidence"
         self.redaction_patterns = redaction_patterns
+        self._evidence_defaults: Dict[str, Any] = {}
         self._by_key: Dict[str, Dict] = {}
         self._lock = threading.RLock()
         self._load()
+
+    def set_evidence_context(
+        self,
+        context: Any = None,
+        *,
+        mission_id: str = "",
+        action_id: str = "",
+        tool: str = "",
+        tool_version: Any = "",
+        command: Any = None,
+        target: str = "",
+        auto_command_from_poc: bool = False,
+    ) -> None:
+        metadata: Dict[str, Any] = {}
+        if context is not None:
+            getter = getattr(context, "execution_metadata", None)
+            if callable(getter):
+                try:
+                    raw = getter()
+                except Exception:
+                    raw = {}
+                if isinstance(raw, dict):
+                    metadata.update(raw)
+        resolved = {
+            "mission_id": mission_id or metadata.get("mission_id", ""),
+            "action_id": action_id or metadata.get("action_id", ""),
+            "tool": tool or metadata.get("tool", ""),
+            "tool_version": tool_version
+            if tool_version not in (None, "")
+            else metadata.get("tool_version", ""),
+            "command": command if command not in (None, "", []) else metadata.get("command"),
+            "target": target or metadata.get("target", ""),
+            "auto_command_from_poc": bool(auto_command_from_poc),
+        }
+        self._evidence_defaults = {
+            key: value for key, value in resolved.items() if value not in (None, "", [])
+        }
 
     def _patterns(self, extra_patterns: Optional[Any] = None) -> Optional[Any]:
         if extra_patterns is not None:
@@ -351,6 +395,17 @@ class FindingsStore:
             redaction_patterns: Optional[Any] = None) -> str:
         key = self.make_key(host, port, category, name)
         patterns = self._patterns(redaction_patterns)
+        defaults = self._evidence_defaults
+        mission_id = mission_id or defaults.get("mission_id", "")
+        action_id = action_id or defaults.get("action_id", "")
+        if not tool:
+            tool = defaults.get("tool", "")
+        if tool_version in (None, ""):
+            tool_version = defaults.get("tool_version", "")
+        if command in (None, "", []):
+            command = defaults.get("command")
+        if not target:
+            target = defaults.get("target", "")
         inferred_capability = capability or findings_schema.infer_capability(category, name)
         status_value = status
         if simulated and status_value in (
@@ -376,6 +431,12 @@ class FindingsStore:
         safe_poc_response = findings_schema.redact_text(
             poc_response or "", extra_patterns=patterns
         )[:50000]
+        if (
+            command in (None, "", [])
+            and defaults.get("auto_command_from_poc")
+            and safe_poc_request
+        ):
+            command = safe_poc_request.strip().splitlines()[0][:512]
         selected_artifact = (
             evidence_artifact if evidence_artifact is not None else artifact
         )
@@ -500,51 +561,150 @@ class FindingsStore:
         with self._lock:
             if key in self._by_key:
                 finding = self._by_key[key]
-                normalized_status = findings_schema.normalize_status(
-                    status,
-                    finding,
-                    base_dir=self.out_dir,
+                normalized_status, status_reason = (
+                    findings_schema.normalize_status_detail(
+                        status,
+                        finding,
+                        base_dir=self.out_dir,
+                    )
                 )
                 confidence = float(
                     findings_schema.CONFIDENCE_BY_STATUS.get(normalized_status, 0.1)
                 )
+                fields: Dict[str, Any] = {
+                    "status": normalized_status,
+                    "confidence": confidence,
+                }
                 finding["status"] = normalized_status
                 finding["confidence"] = confidence
-                self._save({
-                    key: {"status": normalized_status, "confidence": confidence},
-                })
+                if status_reason:
+                    finding["status_reason"] = status_reason
+                    fields["status_reason"] = status_reason
+                else:
+                    finding.pop("status_reason", None)
+                    fields["status_reason"] = None
+                self._save({key: fields})
+
+    @staticmethod
+    def _clear_artifact_fields(finding: Dict[str, Any], fields: Dict[str, Any]) -> None:
+        finding.pop("evidence_artifact", None)
+        finding.pop("artifact", None)
+        fields["evidence_artifact"] = None
+        fields["artifact"] = None
+        evidence = finding.get("evidence")
+        if isinstance(evidence, dict):
+            if "artifact" in evidence or findings_schema._artifact_looks_like_artifact(evidence):
+                cleaned = {
+                    k: v for k, v in evidence.items() if k not in ("artifact",)
+                }
+                finding["evidence"] = cleaned
+                fields["evidence"] = cleaned
 
     def set_poc(self, key: str, req: str, resp: str):
         with self._lock:
-            if key in self._by_key:
-                patterns = self._patterns()
-                safe_request, request_patterns = findings_schema.redact_text_with_metadata(
-                    req or "", extra_patterns=patterns
-                )
-                safe_response, response_patterns = findings_schema.redact_text_with_metadata(
-                    resp or "", extra_patterns=patterns
-                )
-                safe_response = safe_response[:50000]
-                applied_patterns = sorted(set(request_patterns + response_patterns))
-                fields: Dict[str, Any] = {
-                    "poc_request": safe_request,
-                    "poc_response": safe_response,
+            if key not in self._by_key:
+                return
+            finding = self._by_key[key]
+            patterns = self._patterns()
+            safe_request, request_patterns = findings_schema.redact_text_with_metadata(
+                req or "", extra_patterns=patterns
+            )
+            safe_response, response_patterns = findings_schema.redact_text_with_metadata(
+                resp or "", extra_patterns=patterns
+            )
+            safe_response = safe_response[:50000]
+            applied_patterns = sorted(set(request_patterns + response_patterns))
+            fields: Dict[str, Any] = {
+                "poc_request": safe_request,
+                "poc_response": safe_response,
+            }
+            if applied_patterns:
+                existing = finding.get("redaction")
+                existing_patterns: List[str] = []
+                if isinstance(existing, dict) and isinstance(
+                    existing.get("patterns"), list
+                ):
+                    existing_patterns = [
+                        str(item) for item in existing["patterns"]
+                    ]
+                fields["redaction"] = {
+                    "applied": True,
+                    "patterns": sorted(set(existing_patterns + applied_patterns)),
                 }
-                if applied_patterns:
-                    existing = self._by_key[key].get("redaction")
-                    existing_patterns: List[str] = []
-                    if isinstance(existing, dict) and isinstance(
-                        existing.get("patterns"), list
-                    ):
-                        existing_patterns = [
-                            str(item) for item in existing["patterns"]
+            if finding.get("status") == findings_schema.CONFIRMED:
+                _, artifact = findings_schema.locate_evidence_artifact(finding)
+                metadata = artifact if isinstance(artifact, dict) else {}
+                raw_parts = [part for part in (safe_request, safe_response) if part]
+                raw_content = "\n\n".join(raw_parts)
+                required = (
+                    metadata.get("tool"),
+                    metadata.get("tool_version"),
+                    metadata.get("command"),
+                    metadata.get("target"),
+                )
+                has_identity = (
+                    bool(metadata.get("mission_action_id"))
+                    or bool(metadata.get("mission_id") and metadata.get("action_id"))
+                    or bool(metadata.get("mission_id") and finding.get("source_action"))
+                )
+                if raw_content and all(value not in (None, "", []) for value in required) and has_identity:
+                    raw_command = metadata.get("command")
+                    if isinstance(raw_command, (list, tuple)):
+                        evidence_command: Union[str, List[str]] = [
+                            str(part) for part in raw_command
                         ]
-                    fields["redaction"] = {
-                        "applied": True,
-                        "patterns": sorted(set(existing_patterns + applied_patterns)),
-                    }
-                self._by_key[key].update(fields)
-                self._save({key: fields})
+                    else:
+                        evidence_command = str(raw_command or "")
+                    refreshed = findings_schema.make_evidence_artifact(
+                        raw_content,
+                        tool=metadata.get("tool", ""),
+                        tool_version=metadata.get("tool_version", ""),
+                        command=evidence_command,
+                        target=metadata.get("target", ""),
+                        mission_id=metadata.get("mission_id", ""),
+                        action_id=metadata.get("action_id", ""),
+                        mission_action_id=metadata.get("mission_action_id", ""),
+                        timestamp=metadata.get("timestamp"),
+                        extra_patterns=patterns,
+                    )
+                    for flag in ("simulated", "placeholder"):
+                        if metadata.get(flag) is True:
+                            refreshed[flag] = True
+                    candidate = dict(finding)
+                    candidate.update(fields)
+                    candidate["evidence_artifact"] = refreshed
+                    errors = findings_schema.validate_evidence_artifact(
+                        refreshed, candidate, base_dir=self.out_dir
+                    )
+                    if errors:
+                        fields["status"] = findings_schema.SUSPECTED
+                        fields["confidence"] = float(
+                            findings_schema.CONFIDENCE_BY_STATUS[
+                                findings_schema.SUSPECTED
+                            ]
+                        )
+                        fields["status_reason"] = (
+                            findings_schema.STATUS_REASON_ARTIFACT_INVALID
+                        )
+                        self._clear_artifact_fields(finding, fields)
+                    else:
+                        finding.pop("artifact", None)
+                        fields["evidence_artifact"] = refreshed
+                        fields["artifact"] = None
+                        fields["status_reason"] = None
+                else:
+                    fields["status"] = findings_schema.SUSPECTED
+                    fields["confidence"] = float(
+                        findings_schema.CONFIDENCE_BY_STATUS[
+                            findings_schema.SUSPECTED
+                        ]
+                    )
+                    fields["status_reason"] = (
+                        findings_schema.STATUS_REASON_ARTIFACT_MISSING
+                    )
+                    self._clear_artifact_fields(finding, fields)
+            finding.update(fields)
+            self._save({key: fields})
 
     def set_risk(self, key: str, risk: Any) -> bool:
         with self._lock:

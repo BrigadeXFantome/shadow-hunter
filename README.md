@@ -4,7 +4,7 @@ Autonomous bug-hunting harness — paste a URL, get a report. Missions run under
 
 > **Program status (2026-12-28):** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, and D6 of the **Pentx Autonomy** program are complete; the D3a–D3d lots are merged, with D3b/D3d closed and D3c progressive reintegration next. S0, S3, and S5 (including C1–C3) are promoted to `main` under tags `pentx-autonomy-s0`, `pentx-autonomy-s3`, and `pentx-autonomy-s5`; S1/S2 shipped in the S3 milestone and S4a/S4b were delivered on the programme branch. C4 (`pentx command`) is merged into `main` via PR [#63](https://github.com/BrigadeXFantome/shadow-hunter/pull/63) (`44c34cb`): `list`, `leases`, `lease acquire`, `lease release`, and `run branch.resume` over the closed command service and durable branch leases, with hash-chained audit, lazy `MissionController` construction, and no dynamic loading or extra authority. D4 (benchmark stability and graph snapshot performance) is merged via PR #64 (`1819bca`): 20 measured samples / 2 warm-ups by default, CI JSON assertions, and validation-preserving snapshot fast paths. D6 (documentation drift guardrail) is merged via PR [#65](https://github.com/BrigadeXFantome/shadow-hunter/pull/65) (`c8c7869`) with `scripts/tests/test_docs_consistency.py` and the PR-template claim checklist. D1 (bounded compensation runner, ADR-0014) is complete: D1a is merged via PR [#66](https://github.com/BrigadeXFantome/shadow-hunter/pull/66) (`517f34b`), D1b controller wiring via PR [#67](https://github.com/BrigadeXFantome/shadow-hunter/pull/67) (`9f55d68`), and D1 closeout via PR [#68](https://github.com/BrigadeXFantome/shadow-hunter/pull/68) (`006f83b`). D2a (retention/compaction and configuration contract, ADR-0015) is complete and merged into `main` via PR #69 (`7746dad`): one fail-closed `StorageRetentionConfig` (8 MiB / 4 archives ops, 64 MiB or explicit graph compaction without archive deletion, no automatic audit/graph/evidence purge, active thresholds and sources in `pentx storage status`), SQLite snapshot v2 with explicit migration, and retention audit ledger. D2b-1 (runtime configuration with sources, hash-chained `mission/retention.jsonl` audit ledger, SQLite snapshot v2/migration with `.v1.bak`, checkpointed graph compaction with immutable archives) is merged into `main` via PR #70 (`3e5eba3`; 1263 tests, 87.8% coverage at merge, CI 7/7 green). D2b-2 (ops rotation, audited evidence pruning, `pentx storage status|compact|prune` CLI) is merged into `main` via PR [71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic rotation of other audit chains) is deferred. Planner benchmark passes; graph benchmark remains pending clean-device confirmation because thermal-throttling load+plan p95 failure reproduces on baseline `3e5eba3`. D3 is validated and split into D3a–D3d: D3a is merged via PR #73 (`ad35433`), D3b via PR #74 (`239320e`), D3c job/report via PR #75 (`ba699e2`, progressive reintegration remaining the next `todo`), and D3d via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four pre-existing D3b defects are fixed by PR #77 (`4a93593`, raw HTTP, `--skip-nuclei`, opt-in `--offline`/`--loopback-only` network isolation), PR #79 (`3a41b15`, gate profile before runtime profile), PR #80 (`78c80e8`, nmap XML `portid`), and PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78 (`4ef177e`) adds opt-in quasi-real loopback validation (`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`), disabled by default, with an internal loopback guard and redacted JSON report (`--loopback-only` remains the separate opt-in `pentx.py` network-isolation mode from PR #77). D3b and D3d are closed; D3c progressive reintegration remains the next lot. D4 is merged via PR #64 (`1819bca`) and is no longer a proposal; D5 and E1–E4 remain proposals only. `main` is at `b865414` (updated 2026-12-28). See [`agent/skills/pentx/docs/`](agent/skills/pentx/docs/README.md). Do not use the runtime on targets without explicit authorization.
 
-> **Runtime model:** Pentx currently runs a single agent on one mission branch at a time (`branch_id` defaults to `main`). Branch suspension, budgets, and circuit breaking are safety/isolation controls, not parallel multi-agent or multi-branch orchestration. C1–C3 add internal runtime contracts, a closed command service, an immutable module registry, and immutable module bindings, without dynamic loading or extra authority. C4 provides the `pentx command` operator CLI over the closed command service and durable branch leases. `--swarm` and `--obscura` are unavailable and explicitly rejected; only the default mission and legacy single-phase runs execute.
+> **Runtime model:** Pentx runs a single agent on one mission branch at a time (`branch_id` defaults to `main`). The mission controller and its `ActionExecutor` are the single execution engine. Branch suspension, budgets, and circuit breaking are safety/isolation controls, not parallel multi-agent or multi-branch orchestration. C1–C3 add internal runtime contracts, a closed command service, an immutable module registry, and immutable module bindings, without dynamic loading or extra authority. C4 provides the `pentx command` operator CLI over the closed command service and durable branch leases. `--swarm` and `--obscura` are unavailable and explicitly rejected with exit code 2.
 
 ## Documentation
 
@@ -19,46 +19,34 @@ Autonomous bug-hunting harness — paste a URL, get a report. Missions run under
 pentest-pi "pentest https://target.example.com"
 ```
 
-That's it. The agent runs the 5-phase VAPT flow (recon → scan → vuln → exploit → report) and writes evidence-backed findings plus any unresolved data gaps. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
+That's it. The agent runs the mission controller OODA flow (recon → scan → vuln → optional exploit → report) and writes evidence-backed findings plus any unresolved data gaps. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
 
-## Install (fresh Termux)
+## Install
 
-```bash
-bash <(curl -sL https://raw.githubusercontent.com/yashas-13/pentest-pi/main/install.sh)
-```
-One line — installs system packages (nmap, nuclei, httpx, sqlmap, ffuf, php, go), pi + Python deps, clones repo, writes launcher, fetches nuclei templates.
-
-### Manual Install
+Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf).
 
 ```bash
 git clone https://github.com/yashas-13/pentest-pi.git ~/.pentest-pi
-cat > "$PREFIX/bin/pentest-pi" <<'SH'
-#!/data/data/com.termux/files/usr/bin/bash
-export PI_CODING_AGENT_DIR="/data/data/com.termux/files/home/.pentest-pi/agent"
-export PI_CODING_AGENT=true
-exec node /data/data/com.termux/files/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js "$@"
-SH
-chmod +x "$PREFIX/bin/pentest-pi"
+cd ~/.pentest-pi
+./install.sh
+./install.sh --check
 ```
-Requires: `pi` (earendil/works pi-coding-agent) + Node.js.
 
-####Watch full video on how to use 
+`./install.sh` is the single entry point for this repository. It creates a local
+`.venv`, installs the manifests that actually exist (`pyproject.toml` with a
+`[project]` table, otherwise `requirements.txt`), and never runs system package
+managers or writes outside the checkout. `--check` is strictly read-only.
 
+Optional flags:
+- `--with-node`: install `agent/npm` dependencies only when `agent/npm/package.json` exists; fails clearly otherwise.
+- `--full`: `--with-node` plus Python development requirements when present.
+
+Node/pi setup is opt-in; core mission and CLI execution use the local Python
+environment and tools already installed on `PATH`.
+
+Watch full video on how to use:
 
 https://youtu.be/R-Pdb5nRzsU?si=7SkOHnEWVPSPm1ZG
-
-
-### What install.sh does
-
-| Step | What | Package |
-|------|------|---------|
-| 1 | System packages | git, nodejs, python, nmap, php, golang, curl, tar, unzip |
-| 2 | Prebuilt binaries | nuclei, httpx, ffuf (from GitHub releases) |
-| 3 | Python tools | sqlmap, requests, beautifulsoup4, progressbar2 |
-| 4 | Global npm | @earendil-works/pi-coding-agent |
-| 5 | Clone repo | ~/.pentest-pi |
-| 6 | Launcher | $PREFIX/bin/pentest-pi |
-| 7 | Nuclei templates | 13k+ YAML templates |
 
 ## Run
 
@@ -72,11 +60,11 @@ pentest-pi                                         # interactive
 
 ```bash
 cd ~/.pentest-pi/agent/skills/pentx/scripts
-python3 pentx.py https://target.example.com        # full 5-phase pipeline
-python3 pentx.py https://target --phase 1           # recon only
-python3 pentx.py https://target --phase 3           # vuln assessment only
+python3 pentx.py https://target.example.com        # mission controller (ActionExecutor)
 python3 pentx.py https://target --no-exploit        # skip exploitation
-python3 pentx.py https://target --fast              # nuclei only (skip nmap)
+python3 pentx.py https://target --fast              # skip nmap + nuclei
+python3 pentx.py https://target --safe-mode         # only PASSIVE/SCAN without approval
+python3 pentx.py --list-sessions                    # list durable sessions
 python3 pentx.py --check                            # check tool availability
 python3 pentx.py --tools status                     # same check via tool manager
 python3 tools_check.sh                              # same shell check
@@ -239,7 +227,7 @@ output/
 
 ## Research / Deep Dig Behavior
 
-After the initial 5-phase run, pentest-pi reads `findings-merged.json` and iterates:
+After the initial mission run, pentest-pi reads `findings-merged.json` and iterates:
 
 1. **Potential → Confirmed**: Run targeted sqlmap/nuclei/ffuf against specific endpoints found in report
 2. **New paths**: discovered subdomains/dirs → re-run Phase 3-4 on each
@@ -254,7 +242,7 @@ This is configured in `agent/AGENTS.md`.
 ```
 ~/.pentest-pi/
 ├── pentest-pi.jsonc         # orchestrator + agents (+ pentx)
-├── install.sh               # one-line installer for fresh Termux
+├── install.sh               # local idempotent installer
 ├── agent/
 │   ├── AGENTS.md            # execution-centric pentest behavior instructions
 │   ├── settings.json        # packages, provider, theme
@@ -273,7 +261,7 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.
 ## Known Issues
 
 - `nuclei --version` segfaults on Termux (glibc sandbox) — use `$HOME/go/bin/nuclei` (NDK-built) or the pip-installed version.
-- `go install` is slow on ARM — `install.sh` downloads prebuilt binaries instead.
+- `go install` is slow on ARM — install prebuilt tool binaries separately and put them on `PATH`.
 - On Android/Termux `/usr/bin/env` not in `/usr` — pentest-pi uses a bash shim, not ESM wrapper.
 
 ---

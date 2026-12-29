@@ -7,12 +7,6 @@ Now includes offensive methodology, memory mapping, and attacker mindset recon.
 Usage:
   python3 pentx.py <target> [output-dir] [options]
 
-Offensive Mode Options:
-  --recon-rapid      Fast recon + takeover detection
-  --memory-mapping   Enable attack surface mapping & dependency tracking
-  --offensive        Enable offensive methodology (auth bypass, privesc, etc.)
-  --attacker-mindset Full attacker simulation across all phases
-
 Auth Options:
   auth init [--rotate] Create or rotate the local approval API token (~/.pentx/token, 0600)
 
@@ -63,19 +57,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 LIB_DIR = SCRIPT_DIR / "lib"
 sys.path.insert(0, str(LIB_DIR))
 
-from run_context import RunContext
 from session import SessionStore, format_sessions
 import network_policy
-
-def parse_target(target):
-    """Parse target URL, extract host, port, scheme."""
-    if not target.startswith(("http://", "https://")):
-        target = "http://" + target
-    parsed = urlparse(target)
-    host = parsed.hostname
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    scheme = parsed.scheme
-    return host, port, scheme
 
 def tools_check():
     """Print which pentx tools are available / missing."""
@@ -197,117 +180,6 @@ def _maybe_interactive_mandate(args):
         print(f"  [MANDATE] création interactive impossible: {exc}", file=sys.stderr)
 
 
-def _phase_gate(context, action, label, *, phase=None):
-    auth = context.authorize_phase(action, label, phase=phase)
-    if auth.allowed:
-        return True
-    if auth.skipped:
-        return False
-    print(f"  [CONTEXT] {label} halted: {auth.reason}")
-    return None
-
-
-def run_pentx(target, out_dir="output", no_exploit=False, only_phase=None, fast=False,
-              target_port=None, skip_nmap=False, skip_nuclei=False,
-              recon_rapid=False, memory_mapping=False, offensive=False,
-              attacker_mindset=False, no_rea=False, gate=None, goal="RECON",
-              safe_mode=False, context=None):
-    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
-    print(f"\n{'='*60}")
-    print(f"  Pentx VAPT — Target: {target}")
-    print(f"  Output dir: {out.resolve()}")
-    if offensive or attacker_mindset:
-        print(f"  MODE: {'Attacker Mindset' if attacker_mindset else 'Offensive'}")
-    print(f"{'='*60}\n")
-
-    host, port, scheme = parse_target(target)
-    if target_port:
-        port = int(target_port)
-    base_url = f"{scheme}://{host}:{port}" if port not in (80, 443) else f"{scheme}://{host}"
-
-    context = context or RunContext.create(
-        target, out, base_url, goal=goal, gate=gate, safe_mode=safe_mode
-    )
-    context.base_url = base_url
-    goal = context.goal
-    gate = context.gate
-    safe_mode = context.safe_mode
-
-    def phase(n, label):
-        return only_phase is None or int(only_phase)==n
-
-    if phase(1, "recon"):
-        phase_context = context.for_phase(1)
-        allowed = _phase_gate(phase_context, "SCAN", "Phase 1", phase=1)
-        if allowed is None:
-            return
-        if allowed:
-            print("\n" + "="*60)
-            print("  PHASE 1: Reconnaissance & Asset Inventory")
-            print("="*60)
-            import phase_recon
-            r1 = phase_recon.run(
-                target, out_dir=out, base_url=base_url,
-                no_rea=no_rea, context=phase_context,
-                skip_nuclei=skip_nuclei,
-            )
-
-    if phase(2, "scan") and not skip_nmap:
-        phase_context = context.for_phase(2)
-        allowed = _phase_gate(phase_context, "SCAN", "Phase 2", phase=2)
-        if allowed is None:
-            return
-        if allowed:
-            print("\n" + "="*60)
-            print("  PHASE 2: Deep Scanning & Enumeration")
-            print("="*60)
-            import phase_scan
-            # pass phase1 live.txt if available
-            live_path = str(out/"phase1-recon/live.txt")
-            r2 = phase_scan.run(
-                target, out_dir=out, base_url=base_url,
-                phase1_live=live_path if Path(live_path).exists() else None,
-                context=phase_context,
-            )
-
-    if phase(3, "vuln") and not skip_nuclei:
-        phase_context = context.for_phase(3)
-        allowed = _phase_gate(phase_context, "VALIDATE", "Phase 3", phase=3)
-        if allowed is None:
-            return
-        if allowed:
-            print("\n" + "="*60)
-            print("  PHASE 3: Vulnerability Assessment + Proof-of-Concept")
-            print("="*60)
-            import phase_vuln
-            r3 = phase_vuln.run(
-                target, out_dir=out, base_url=base_url, context=phase_context
-            )
-
-    if phase(4, "exploit") and not no_exploit:
-        print("\n" + "="*60)
-        print("  PHASE 4: Exploitation & PoC Generation")
-        print("="*60)
-        import phase_exploit
-        r4 = phase_exploit.run(
-            target, out_dir=out, base_url=base_url,
-            context=context.for_phase(4),
-        )
-
-    if phase(5, "report"):
-        print("\n" + "="*60)
-        print("  PHASE 5: Reporting")
-        print("="*60)
-        import report_gen
-        report_gen.run(out_dir=out)
-
-    print(f"\n{'='*60}")
-    print(f"  Pentx VAPT Complete!")
-    print(f"  Reports:  {out.resolve()}/report.html")
-    print(f"            {out.resolve()}/report.md")
-    print(f"            {out.resolve()}/exec-summary.md")
-    print(f"{'='*60}\n")
-
 def _session_host(value):
     text = str(value or "").strip()
     if not text:
@@ -354,6 +226,29 @@ def resolve_session(args, store):
     return record
 
 
+def load_compensation_plan_file(path):
+    """Load a compensation plan or action-id -> plan mapping from JSON."""
+    import json
+
+    plan_path = Path(path)
+    if not plan_path.exists():
+        raise FileNotFoundError(f"compensation plan not found: {plan_path}")
+    try:
+        data = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid compensation plan file: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("compensation plan file must contain a JSON object")
+    if isinstance(data.get("plans"), dict):
+        return data["plans"]
+    if "compensation_id" in data and "action_id" in data:
+        action_id = str(data.get("action_id", "")).strip().upper()
+        if not action_id:
+            raise ValueError("compensation plan action_id must be non-empty")
+        return {action_id: data}
+    return data
+
+
 def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 max_iterations=5, stop_after_no_new=2, budget_seconds=1800,
                 fresh=False, approve_plan=None, approve_actions=None,
@@ -365,10 +260,23 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 interactive=None, scope=None, excluded=None, ports=None,
                 target_port=None, wait_approval=False, approval_timeout=300,
                 approval_id=None, skill_packs=None, retention_config=None,
-                config_path=None):
+                config_path=None, compensation_controller=None,
+                compensation_plans=None, compensation_plan=None,
+                engagement_mode=None):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
+    if compensation_plan is not None and compensation_plans is not None:
+        raise ValueError(
+            "compensation_plan and compensation_plans are mutually exclusive"
+        )
+    resolved_plans = (
+        compensation_plans
+        if compensation_plans is not None
+        else compensation_plan
+    )
+    if isinstance(resolved_plans, (str, Path)):
+        resolved_plans = load_compensation_plan_file(resolved_plans)
     controller = MissionController(
         target,
         out_dir=out_dir,
@@ -403,131 +311,11 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         skill_packs=skill_packs,
         retention_config=retention_config,
         config_path=config_path,
+        compensation_controller=compensation_controller,
+        compensation_plans=resolved_plans,
+        engagement_mode=engagement_mode,
     )
     return controller.run()
-
-
-def run_swarm_pipeline(target, out_dir="output", agents=4, rounds=3,
-                       per_round_seconds=300, concurrency=8,
-                       seed_hosts=None, allowed_ports=None,
-                       no_exploit=False, only_phase=None, fast=False,
-                       target_port=None, skip_nmap=False, skip_nuclei=False,
-                       no_rea=False, gate=None, goal="RECON", safe_mode=False,
-                       context=None):
-    """Run the 5-phase pipeline, then the coordinated swarm, then report.
-
-    The swarm consumes Phase 1 artefacts (live hosts) as seed assets, claims
-    work from a shared coverage ledger, correlates chains, and writes its
-    findings into output/phase4-swarm/findings.jsonl so report_gen picks them up.
-    """
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    context = context or RunContext.create(
-        target, out, goal=goal, gate=gate, safe_mode=safe_mode
-    )
-    goal = context.goal
-    gate = context.gate
-    safe_mode = context.safe_mode
-
-    print("\n" + "=" * 60)
-    print("  Pentx SWARM — authorized multi-agent assessment")
-    print(f"  Target: {target}")
-    print(f"  Agents: {agents}  Rounds: {rounds}  Budget/round: {per_round_seconds}s")
-    print("=" * 60)
-
-    # Phase 1-4 first: gives the swarm real assets and probe targets.
-    run_pentx(
-        target, out_dir=str(out), no_exploit=no_exploit, only_phase=only_phase,
-        fast=fast, target_port=target_port, skip_nmap=skip_nmap,
-        skip_nuclei=skip_nuclei, no_rea=no_rea, gate=gate, goal=goal,
-        safe_mode=safe_mode, context=context,
-    )
-
-    # Discover live hosts from Phase 1 to seed the swarm.
-    discovered = []
-    live_file = out / "phase1-recon" / "live.txt"
-    if live_file.exists():
-        for line in live_file.read_text().splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            if "://" in line:
-                from urllib.parse import urlparse as _up
-                host = _up(line).hostname
-                if host:
-                    discovered.append(host)
-            else:
-                discovered.append(line.split(":")[0])
-
-    seeds = list(dict.fromkeys((seed_hosts or []) + discovered))[:25]
-
-    from risk_gate import GateBlocked
-
-    swarm_context = context.for_phase(4)
-    try:
-        swarm_decision = swarm_context.require_action(
-            "PROBE", target=context.base_url
-        )
-    except GateBlocked as blocked:
-        print(f"  [CONTEXT] Swarm skipped: {blocked}")
-        import report_gen
-        report_gen.run(out_dir=str(out))
-        return {
-            "blocked": True,
-            "reason": str(blocked),
-            "findings_total": 0,
-            "severity": "blocked",
-        }
-
-    if swarm_decision is not None:
-        swarm_profile = swarm_decision.profile
-        concurrency = min(concurrency, int(swarm_profile.concurrency))
-        if swarm_profile.dry_run:
-            print("  [CONTEXT] Swarm skipped by dry-run execution profile")
-            import report_gen
-            report_gen.run(out_dir=str(out))
-            return {
-                "blocked": True,
-                "reason": "dry_run",
-                "findings_total": 0,
-                "severity": "dry_run",
-            }
-
-    try:
-        from swarm.orchestrator import run_swarm
-    except ImportError as exc:
-        raise RuntimeError(
-            "--swarm is unavailable: the swarm orchestrator is not installed"
-        ) from exc
-    summary = run_swarm(
-        target,
-        out_dir=str(out),
-        agents=agents,
-        rounds=rounds,
-        per_round_seconds=per_round_seconds,
-        concurrency=concurrency,
-        extra_hosts=[h for h in (seed_hosts or []) if h],
-        allowed_ports=[p for p in (allowed_ports or []) if p],
-        seed_hosts=seeds,
-        verbose=True,
-    )
-
-    # Regenerate the consolidated report including swarm findings.
-    print("\n" + "=" * 60)
-    print("  PHASE 5 (with swarm findings): Reporting")
-    print("=" * 60)
-    import report_gen
-    report_gen.run(out_dir=str(out))
-
-    print(f"\n{'='*60}")
-    print("  Pentx SWARM Complete")
-    print(f"  Findings: {summary.get('findings_total')}  "
-          f"Severity: {summary.get('severity')}")
-    print(f"  Reports:  {out.resolve()}/report.html")
-    print(f"            {out.resolve()}/report.md")
-    print(f"            {out.resolve()}/phase4-swarm/exports/chain-graph.json")
-    print(f"{'='*60}\n")
-    return summary
 
 
 def run_owscan(target, out_dir="output"):
@@ -1560,9 +1348,6 @@ def _main_impl():
     )
     parser.add_argument("target", nargs='?', help="Target URL or host")
     parser.add_argument("output", nargs='?', default="output", help="Output directory")
-    parser.add_argument("--phase", type=int, help="Run single phase (1-5) with the legacy pipeline")
-    parser.add_argument("--legacy-pipeline", action="store_true",
-                        help="Use the legacy linear phase pipeline instead of the mission controller")
     parser.add_argument("--no-exploit", action="store_true", help="Skip Phase 4")
     parser.add_argument("--fresh", action="store_true",
                         help="Start a new mission/session instead of resuming durable state")
@@ -1588,6 +1373,12 @@ def _main_impl():
                         help="Seconds to wait for approval (default: 300)")
     parser.add_argument("--approval-id",
                         help="Resume the mission with a specific approved approval ID")
+    parser.add_argument("--compensation-plan", metavar="FILE",
+                        help="JSON compensation plan file or action-id -> plan mapping")
+    parser.add_argument("--engagement-mode", "--impact-profile",
+                        dest="engagement_mode",
+                        choices=["client", "internal", "adhoc", "lab", "ctf"],
+                        help="Explicit engagement mode; lab/ctf are the temporary Lot 0 compensation exception profile")
     parser.add_argument("--super-audit", action="store_true",
                         help="Advanced mode: require explicit operator scope instead of auto-inference")
     parser.add_argument("--exclude", action="append", default=[],
@@ -1599,24 +1390,8 @@ def _main_impl():
     parser.add_argument("--skip-nmap", action="store_true", help="Skip nmap scan")
     parser.add_argument("--skip-nuclei", action="store_true", help="Skip nuclei scan")
     parser.add_argument("--no-rea", action="store_true", help="Skip REA (Reverse Engineer Anything) integration")
-    # ── Offensive Mode ──
-    parser.add_argument("--recon-rapid", action="store_true", help="Fast recon + takeover detection")
-    parser.add_argument("--memory-mapping", action="store_true", help="Attack surface mapping & dependency tracking")
-    parser.add_argument("--offensive", action="store_true", help="Offensive methodology (auth bypass, privesc, etc.)")
-    parser.add_argument("--attacker-mindset", action="store_true", help="Full attacker simulation across all phases")
-    # ── Swarm mode ──
     parser.add_argument("--swarm", action="store_true",
                         help="Unavailable: swarm orchestrator module is not installed")
-    parser.add_argument("--agents", type=int, default=4, help="Swarm: number of agents (default: 4)")
-    parser.add_argument("--rounds", type=int, default=3, help="Swarm: max coordination rounds (default: 3)")
-    parser.add_argument("--per-round-seconds", type=int, default=300,
-                        help="Swarm: per-round time budget in seconds (default: 300)")
-    parser.add_argument("--concurrency", type=int, default=8,
-                        help="Swarm: worker thread concurrency (default: 8)")
-    parser.add_argument("--seed-host", action="append", default=[],
-                        help="Swarm: additional authorized seed host (repeatable)")
-    parser.add_argument("--allowed-port", action="append", type=int, default=[],
-                        help="Swarm: restrict scope to these ports (repeatable)")
     # ── Gate / authorization ──
     parser.add_argument("--goal", default="RECON",
                         choices=["RECON", "FOOTHOLD", "PRIV_ESC", "LATERAL",
@@ -1674,7 +1449,6 @@ def _main_impl():
     parser.add_argument("--tools", nargs='+', help="Tool manager commands: status|install|list|auto")
     parser.add_argument("--owscan", help="Run owscan standalone")
     parser.add_argument("--obscura", help="Unavailable: obscura wrapper is not installed")
-    parser.add_argument("--timeout", type=int, default=300, help="Per-phase timeout")
     args = parser.parse_args()
 
     if args.swarm:
@@ -1736,49 +1510,6 @@ def _main_impl():
 
     _maybe_interactive_mandate(args)
 
-    if args.swarm and args.safe_mode:
-        parser.error("--safe-mode cannot be combined with --swarm")
-
-    if args.swarm or args.phase or args.legacy_pipeline:
-        try:
-            gate = build_gate(args, args.output)
-        except (ValueError, FileNotFoundError) as exc:
-            parser.error(str(exc))
-        if args.swarm:
-            run_swarm_pipeline(
-                args.target, args.output,
-                agents=args.agents, rounds=args.rounds,
-                per_round_seconds=args.per_round_seconds,
-                concurrency=args.concurrency,
-                seed_hosts=args.seed_host, allowed_ports=args.allowed_port,
-                no_exploit=args.no_exploit, only_phase=args.phase,
-                fast=args.fast, target_port=args.target_port,
-                skip_nmap=args.skip_nmap or args.fast,
-                skip_nuclei=args.skip_nuclei or args.fast,
-                no_rea=args.no_rea, gate=gate, goal=args.goal,
-                safe_mode=args.safe_mode,
-            )
-            return
-        run_pentx(
-            args.target,
-            args.output,
-            no_exploit=args.no_exploit,
-            only_phase=args.phase,
-            fast=args.fast,
-            target_port=args.target_port,
-            skip_nmap=args.skip_nmap or args.fast,
-            skip_nuclei=args.skip_nuclei or args.fast,
-            recon_rapid=args.recon_rapid,
-            memory_mapping=args.memory_mapping,
-            offensive=args.offensive,
-            attacker_mindset=args.attacker_mindset,
-            no_rea=args.no_rea,
-            gate=gate,
-            goal=args.goal,
-            safe_mode=args.safe_mode,
-        )
-        return
-
     if args.super_audit and not args.operator_scope:
         parser.error("--super-audit requires at least one --operator-scope")
 
@@ -1786,6 +1517,11 @@ def _main_impl():
         session = resolve_session(args, store)
         workspace = Path(session.workspace)
         gate = build_gate(args, workspace)
+        compensation_plans = (
+            load_compensation_plan_file(args.compensation_plan)
+            if args.compensation_plan
+            else None
+        )
         print(f"  [SESSION] {session.session_id} -> {workspace}")
         run_mission(
             args.target,
@@ -1817,6 +1553,8 @@ def _main_impl():
             approval_timeout=args.approval_timeout,
             approval_id=args.approval_id,
             skill_packs=args.skill_pack,
+            compensation_plans=compensation_plans,
+            engagement_mode=args.engagement_mode,
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))

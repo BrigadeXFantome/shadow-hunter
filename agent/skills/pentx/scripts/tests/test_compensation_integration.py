@@ -60,6 +60,26 @@ class FakeContext:
         self.decision = decision
         self.goal = "ASSESS"
         self.directive = None
+        self.scope = ["https://example.com"]
+        self._metadata = {}
+        self._intrusive = None
+
+    def set_execution_metadata(self, **kwargs):
+        self._metadata.update(kwargs)
+        if kwargs.get("scope"):
+            self.scope = list(kwargs["scope"])
+
+    def execution_metadata(self):
+        return dict(self._metadata)
+
+    def grant_intrusive_authorization(self, **kwargs):
+        self._intrusive = {"granted": True, **kwargs}
+
+    def clear_intrusive_authorization(self):
+        self._intrusive = None
+
+    def intrusive_authorization(self):
+        return dict(self._intrusive) if self._intrusive else None
 
     def for_phase(self, phase):
         return self
@@ -105,7 +125,9 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
             mission_id="comp-exec-test",
         )
 
-    def _executor(self, *, dry_run=False, plans=None, controller=None):
+    def _executor(
+        self, *, dry_run=False, plans=None, controller=None, engagement_mode=None
+    ):
         directive = AdaptiveDirective(
             mode=ExecutionMode.EXECUTE,
             profile=self.profile,
@@ -132,6 +154,7 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
             context,
             compensation_controller=controller,
             compensation_plans=plans,
+            engagement_mode=engagement_mode,
         )
         executor.set_journal(self.journal)
         return executor
@@ -195,11 +218,11 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         self.assertEqual(result.status, "blocked")
         self.assertEqual(result.to_dict()["outcome"], DENIED)
         self.assertTrue(result.blocked)
-        self.assertEqual(result.reason_code, "compensation_required")
+        self.assertEqual(result.reason_code, "compensation_plan_required")
         replayed = self.journal.replay()
         self.assertEqual(replayed[-1]["status"], DENIED)
         self.assertEqual(
-            replayed[-1]["details"]["reason_code"], "compensation_required"
+            replayed[-1]["details"]["reason_code"], "compensation_plan_required"
         )
 
     def test_invalid_plan_refuses_before_execution(self):
@@ -303,6 +326,100 @@ class CompensationExecutorIntegrationTests(unittest.TestCase):
         self.assertEqual(result.compensation.status, COMPENSATED)
         self.assertEqual(len(adapter.calls), 3)
         self.assertEqual(self.journal.replay()[-1]["status"], "Failed")
+
+
+    def test_lab_engagement_mode_bypasses_plan_and_audits_intrusive_grant(self):
+        adapter = FakeAdapter()
+        controller = CompensationController(adapter, journal=self.journal)
+        executor = self._executor(
+            plans={}, controller=controller, engagement_mode="lab"
+        )
+        seen = []
+        executor._run_phase = lambda spec: seen.append(
+            executor.context.intrusive_authorization()
+        )
+
+        result = executor.execute(self.spec)
+
+        self.assertEqual(result.status, "completed")
+        self.assertFalse(result.blocked)
+        self.assertEqual(adapter.calls, [])
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0]["granted"])
+        self.assertEqual(seen[0]["mode"], "engagement_mode")
+        self.assertEqual(seen[0]["engagement_mode"], "lab")
+        self.assertEqual(seen[0]["scope"], ["https://example.com"])
+        self.assertIsNone(executor.context.intrusive_authorization())
+        events = self.journal.replay()
+        decision = events[0]
+        self.assertEqual(decision["details"]["engagement_mode"], "lab")
+        self.assertEqual(
+            decision["details"]["authorization_mode"], "engagement_mode"
+        )
+        self.assertEqual(decision["details"]["mission_id"], "comp-exec-test")
+        self.assertEqual(decision["details"]["action_id"], self.spec.action_id)
+        self.assertEqual(
+            decision["details"]["scope"], ["https://example.com"]
+        )
+        settlement = events[-1]
+        self.assertEqual(settlement["details"]["engagement_mode"], "lab")
+        self.assertEqual(
+            settlement["details"]["authorization_mode"], "engagement_mode"
+        )
+
+    def test_client_engagement_mode_without_plan_refuses_with_audit(self):
+        controller = CompensationController(FakeAdapter())
+        executor = self._executor(
+            plans={}, controller=controller, engagement_mode="client"
+        )
+        called = []
+        executor._run_phase = lambda spec: called.append(spec)
+
+        result = executor.execute(self.spec)
+
+        self.assertEqual(called, [])
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.reason_code, "compensation_plan_required")
+        details = self.journal.replay()[-1]["details"]
+        self.assertEqual(details["engagement_mode"], "client")
+        self.assertEqual(details["mission_id"], "comp-exec-test")
+        self.assertEqual(details["action_id"], self.spec.action_id)
+        self.assertNotIn("authorization_mode", details)
+
+    def test_invalid_engagement_mode_refuses_before_execution(self):
+        executor = self._executor(plans={}, engagement_mode="bogus")
+        called = []
+        executor._run_phase = lambda spec: called.append(spec)
+
+        result = executor.execute(self.spec)
+
+        self.assertEqual(called, [])
+        self.assertEqual(result.status, "blocked")
+        self.assertEqual(result.reason_code, "engagement_mode_invalid")
+
+    def test_plan_with_engagement_mode_audits_and_grants_intrusive(self):
+        adapter = FakeAdapter()
+        controller = CompensationController(adapter, journal=self.journal)
+        executor = self._executor(
+            plans={"EXPLOIT_OTHER": make_plan()},
+            controller=controller,
+            engagement_mode="client",
+        )
+        seen = []
+        executor._run_phase = lambda spec: seen.append(
+            executor.context.intrusive_authorization()
+        )
+
+        result = executor.execute(self.spec)
+
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(len(adapter.calls), 3)
+        self.assertEqual(seen[0]["mode"], "compensation_plan")
+        self.assertEqual(seen[0]["engagement_mode"], "client")
+        self.assertIsNone(executor.context.intrusive_authorization())
+        details = self.journal.replay()[0]["details"]
+        self.assertEqual(details["engagement_mode"], "client")
+        self.assertEqual(details["authorization_mode"], "compensation_plan")
 
 
 class GateCompensationBindingTests(unittest.TestCase):

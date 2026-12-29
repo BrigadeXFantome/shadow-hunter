@@ -81,7 +81,7 @@ metadata:
 > (`branch_id` defaults to `main`). Suspension, budgets, and circuit breaking
 > are branch-scoped safety controls, not parallel multi-agent or multi-branch
 > orchestration. `--swarm` and `--obscura` are unavailable and rejected with
-> exit code 2; only the default mission and legacy single-phase runs execute.
+> exit code 2; only the default mission controller executes.
 > C4 provides the `pentx command` operator CLI for the closed command service
 > and durable branch leases; the deferred
 > scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
@@ -336,20 +336,14 @@ mandate is missing in a TTY, Pentx offers the interactive wizard; non-TTY runs
 stop in `awaiting_mandate` with the command to run. Use `--gate-absent` only for
 an explicit, audited exception (label `GateAbsent`, mutually exclusive with
 `--mandate`). A plan approval remains a strategic decision, not blanket
-authorization. For non-interactive legacy workflow runs use `--approve-plan`;
+authorization. For non-interactive mission runs use `--approve-plan`;
 otherwise the mission stops as `awaiting_approval`. List and resume sessions
 with `--list-sessions` and `--session last`.
 
-### 3. Run legacy single-phase mode
-```bash
-python3 pentx.py https://target.example.com --phase 1   # recon only
-python3 pentx.py https://target.example.com --phase 3   # vuln assessment
-python3 pentx.py output                                  # regenerate report
-python3 pentx.py https://target.example.com --legacy-pipeline
-```
-
-Legacy single-phase runs write directly to `output/` and do not create a
-session manifest.
+### 3. Single execution engine
+The mission controller and `ActionExecutor` are the only execution engine.
+`--phase` and `--legacy-pipeline` are rejected, and every run creates a durable
+session workspace.
 
 ### 4. Skip active exploitation (read-only assessment)
 ```bash
@@ -385,7 +379,9 @@ PENTX_QUASI_REAL_OPT_IN=1 python3 scripts/quasi_real_validation.py --report /tmp
 ```
 
 It is disabled by default, enforces an internal loopback guard, never targets
-external hosts, and writes a redacted JSON report. It does not accept
+external hosts, and drives the mission controller through the single
+ActionExecutor (`--goal RECON --approve-plan --safe-mode --no-exploit`). It
+writes a redacted JSON report and does not accept
 `--loopback-only`, which is the `pentx.py` network-isolation flag above.
 
 ### 8. Run the planner benchmark
@@ -422,33 +418,30 @@ python3 lib/owscan_wrapper.py https://target.com:4280/ output/owscan
 ## Phase-by-Phase Workflow (for the agent)
 
 For the default mission, run `python3 pentx.py <target>` and let the mission
-controller drive the OODA loop. The commands below are the legacy single-phase
-breakdown, useful for targeted reruns or debugging.
+controller and `ActionExecutor` drive the OODA loop. The breakdown below maps
+the actions to their session artifacts for operators; there is no separate
+phase-runner command.
 
 ### Phase 1 — Reconnaissance & Asset Inventory
-**Command:** `python3 pentx.py <target> --phase 1`
-**Deliverable:** `output/phase1-recon/{assets.txt, live.txt, findings.jsonl}`
+**Deliverable:** `<session>/phase1-recon/{assets.txt, live.txt, findings.jsonl}`
 - Enumerate subdomains (amass, subfinder) → `assets.txt`.
 - Probe live hosts + tech stack (httpx) → `live.txt`.
 - Run nuclei quick scan; findings logged as **Potential**.
 
 ### Phase 2 — Deep Scanning & Enumeration
-**Command:** `python3 pentx.py <target> --phase 2`
-**Deliverable:** `output/phase2-scan/{nmap_vuln.xml, ffuf/, nikto.txt, findings.jsonl}`
+**Deliverable:** `<session>/phase2-scan/{nmap_vuln.xml, ffuf/, nikto.txt, findings.jsonl}`
 - `nmap -sV --script=vuln,auth,exploit,discovery,default` (+ `-O` if root).
   *OS detection needs root; Pentx runs version + NSE scripts only.*
 - Web content fuzzing (ffuf) + nikto.
 - Cross-validate nmap ports vs httpx lives → mark Confirmed.
 
 ### Phase 3 — Vulnerability Assessment + PoC
-**Command:** `python3 pentx.py <target> --phase 3`
-**Deliverable:** `output/phase3-vuln/{sqlmap/, findings.jsonl}`
+**Deliverable:** `<session>/phase3-vuln/{sqlmap/, findings.jsonl}`
 - SQLi (sqlmap, safe `--batch`), LFI/XSS/SSRF probes, security-headers, TLS check.
 - **A confirmed finding requires a replayable PoC** (captured request/response); without one it remains `Suspected`.
 
 ### Phase 4 — Exploitation & PoC Capture
-**Command:** `python3 pentx.py <target> --phase 4`
-**Deliverable:** `output/phase4-exploit/{findings.jsonl, poc/*.txt, heuristic JSON}`
+**Deliverable:** `<session>/phase4-exploit/{findings.jsonl, poc/*.txt, heuristic JSON}`
 - Authorized, bounded validation only; no destructive action bypasses the gate.
 - sqlmap `--dump` (one table) for confirmed SQLi; default-cred test; banner grab.
 - Captured PoC artifacts are written when a request/response is available, not
@@ -459,8 +452,7 @@ breakdown, useful for targeted reruns or debugging.
   service/dashboard and never counted as `Confirmed`.
 
 ### Phase 5 — Reporting
-**Command:** `python3 pentx.py output --phase 5`  *(or run full pipeline)*
-**Deliverable:** `output/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
+**Deliverable:** `<session>/{report.html, report.md, exec-summary.html, exec-summary.md, findings-merged.json, findings.csv, findings.sarif, poc-full/}`
 - Merges findings, deduplicates, and normalizes statuses: `Confirmed` requires a
   valid replayable artifact; otherwise the finding is downgraded to `Suspected`.
 - Full technical report, print-ready executive summary, and PoC details only
@@ -551,13 +543,12 @@ output/
 │   ├── findings.csv          # Spreadsheet export
 │   ├── findings.sarif        # SARIF 2.1.0 export for CI/CD
 │   └── poc-full/             # Per-finding PoC .txt artifacts
-└── ...                       # legacy single-phase output
 ```
 
 ---
 
 ## Files in this skill
-- `scripts/pentx.py` — main orchestrator and CLI (mission or legacy phases)
+- `scripts/pentx.py` — mission CLI over the single `ActionExecutor` engine
 - `scripts/approval_server.py` — loopback approval API launcher
 - `scripts/approval_cli.py` — operator CLI for approvals
 - `scripts/benchmark_planner.py` — deterministic planner benchmark CLI

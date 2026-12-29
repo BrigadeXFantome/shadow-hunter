@@ -100,7 +100,7 @@
 > installed`). C4 provides the `pentx command` operator CLI over the closed
 > command service and durable branch leases. The deferred
 > scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
-> are proposals only. Use the default mission or legacy single-phase runs.
+> are proposals only. Only the default mission controller executes.
 
 ---
 
@@ -345,14 +345,12 @@ Available packs:
 
 Active packs are persisted in the mission state and shown in `summary.md`.
 
-### 5. Legacy Single-Phase Mode
+### 5. Single Execution Engine
 
-```bash
-python3 pentx.py https://target.com --phase 1   # Recon only
-python3 pentx.py https://target.com --phase 3   # Vuln assessment
-python3 pentx.py https://target.com --phase 5   # Report only
-python3 pentx.py https://target.com --legacy-pipeline
-```
+The mission controller and `ActionExecutor` are the only execution engine.
+`--phase` and `--legacy-pipeline` are no longer accepted; `--swarm` and
+`--obscura` are rejected with exit code 2 because those modules are not
+installed.
 
 ### 6. Fast Mode
 
@@ -386,7 +384,9 @@ PENTX_QUASI_REAL_OPT_IN=1 python3 scripts/quasi_real_validation.py --report /tmp
 ```
 
 The quasi-real runner is disabled by default, accepts only its own internal
-loopback lab, and never targets an external host. It writes a redacted JSON
+loopback lab, and never targets an external host. It drives the mission
+controller through the single ActionExecutor (`--goal RECON --approve-plan
+--safe-mode --no-exploit`) and verifies its OODA completion markers. It writes a redacted JSON
 report (default `scripts/output/quasi-real-validation/quasi-real-report.json`) and does not expose
 `--loopback-only`; that flag is the separate `pentx.py` network-isolation mode
 described above.
@@ -543,10 +543,9 @@ output/sessions/<session-id>/
 └── poc-full/            # PoC .txt files only for captured request/response
 ```
 
-Legacy single-phase runs (`--phase`, `--legacy-pipeline`) keep writing directly
-to `output/` and do not create a session manifest. `--swarm` and `--obscura`
-are rejected with exit code 2 and are not runnable: the swarm orchestrator
-module and obscura wrapper are not installed.
+All runs go through a durable session and the mission controller. `--swarm`
+and `--obscura` are rejected with exit code 2 and are not runnable: the swarm
+orchestrator module and obscura wrapper are not installed.
 
 ---
 
@@ -594,8 +593,6 @@ Options:
   --mandate PATH      Signed mandate JSON (default: ~/.pentx/mandate.json)
   --mandate-key PATH  Mandate signing key (default: ~/.pentx/mandate.key)
   --gate-absent       Explicitly declare the mandate gate absent (audited, mutually exclusive with --mandate)
-  --phase N           Run single legacy phase (1-5)
-  --legacy-pipeline   Use the legacy linear pipeline
   --fresh             Start a new mission/session instead of resuming
   --session ID        Resume a session id, prefix, path, or 'last'
   --session-name NAME Human-readable name for a new session

@@ -121,6 +121,7 @@ class ActionExecutor:
         compensation_controller: Optional[Any] = None,
         compensation_plans: Optional[Any] = None,
         compensation_plan_resolver: Optional[Any] = None,
+        engagement_mode: Optional[str] = None,
     ):
         self.target = target
         self.out_dir = Path(out_dir)
@@ -130,6 +131,7 @@ class ActionExecutor:
         self.compensation_controller = compensation_controller
         self.compensation_plans = compensation_plans
         self.compensation_plan_resolver = compensation_plan_resolver
+        self.engagement_mode = engagement_mode
         self.registry = registry or ActionRegistry()
         self.safe_mode = bool(safe_mode)
         self.no_exploit = bool(no_exploit)
@@ -151,6 +153,9 @@ class ActionExecutor:
 
     def set_compensation_plans(self, plans: Optional[Any]) -> None:
         self.compensation_plans = plans
+
+    def set_engagement_mode(self, engagement_mode: Optional[str]) -> None:
+        self.engagement_mode = engagement_mode
 
     def set_technique_actions(self, action_ids: Any = None) -> None:
         self.technique_actions = {
@@ -506,11 +511,17 @@ class ActionExecutor:
         directive: Any,
     ) -> tuple[Optional[Dict[str, Any]], Optional[tuple[str, str]]]:
         from compensation import (
+            COMPENSATION_EXCEPTION_ENGAGEMENT_MODES,
             CompensationError,
             effective_authorization_tier,
+            normalize_engagement_mode,
             require_compensation_plan,
         )
 
+        try:
+            engagement_mode = normalize_engagement_mode(self.engagement_mode)
+        except CompensationError as exc:
+            return None, (exc.reason_code, str(exc))
         profile = (
             getattr(auth.decision, "destruction_profile", None)
             or spec.destruction_profile
@@ -529,6 +540,7 @@ class ActionExecutor:
                 raw_plan,
                 action_id=profile_action,
                 profile=profile,
+                engagement_mode=engagement_mode,
             )
             if plan is not None and getattr(
                 auth.decision, "destruction_profile", None
@@ -544,12 +556,18 @@ class ActionExecutor:
             or getattr(getattr(directive, "profile", None), "dry_run", False)
         )
         if plan is None:
+            bypass = bool(
+                getattr(profile, "compensation_required", False)
+                and engagement_mode in COMPENSATION_EXCEPTION_ENGAGEMENT_MODES
+            )
             return {
                 "enabled": False,
                 "profile": profile,
                 "plan": None,
                 "simulation": simulation,
                 "controller": None,
+                "engagement_mode": engagement_mode or "",
+                "authorization_mode": "engagement_mode" if bypass else "",
             }, None
         controller = self.compensation_controller
         if controller is None:
@@ -576,6 +594,8 @@ class ActionExecutor:
             "plan": plan,
             "simulation": simulation,
             "controller": controller,
+            "engagement_mode": engagement_mode or "",
+            "authorization_mode": "compensation_plan",
         }, None
 
     def _synthetic_compensation_failure(
@@ -602,6 +622,22 @@ class ActionExecutor:
         before = self.findings()
         before_keys = self._keys(before)
         started = time.monotonic()
+        audit_scope = list(getattr(self.context, "scope", []) or [])
+        if not audit_scope and self.target:
+            audit_scope = [self.target]
+        mission_id = str(getattr(self.journal, "mission_id", "") or "")
+        metadata_setter = getattr(self.context, "set_execution_metadata", None)
+        if callable(metadata_setter):
+            try:
+                metadata_setter(
+                    mission_id=mission_id,
+                    action_id=spec.action_id,
+                    engagement_mode=str(self.engagement_mode or ""),
+                    target=self.target,
+                    scope=audit_scope,
+                )
+            except Exception:
+                pass
 
         skip_reason = self._skip_reason(spec)
         if skip_reason:
@@ -691,6 +727,15 @@ class ActionExecutor:
                 "reason_code": reason_code,
                 "compensation_refused": True,
             }
+            if self.engagement_mode:
+                refusal_details.update(
+                    {
+                        "engagement_mode": str(self.engagement_mode or ""),
+                        "mission_id": mission_id,
+                        "action_id": spec.action_id,
+                        "scope": audit_scope,
+                    }
+                )
             result = ActionResult(
                 action_id=spec.action_id,
                 status="blocked",
@@ -725,12 +770,24 @@ class ActionExecutor:
         state: Dict[str, Any] = dict(compensation_state or {})
         compensation_enabled = bool(state.get("enabled"))
         compensation_plan = state.get("plan")
+        engagement_mode = str(state.get("engagement_mode", "") or "")
+        authorization_mode = str(state.get("authorization_mode", "") or "")
+        engagement_details: Dict[str, Any] = {}
+        if engagement_mode:
+            engagement_details = {
+                "engagement_mode": engagement_mode,
+                "authorization_mode": authorization_mode,
+                "mission_id": mission_id,
+                "action_id": spec.action_id,
+                "scope": audit_scope,
+            }
         pending_details: Dict[str, Any] = {}
         if compensation_enabled and compensation_plan is not None:
             pending_details["compensation_plan_hash"] = getattr(
                 compensation_plan, "plan_hash", ""
             )
             pending_details["compensation_required"] = True
+        pending_details.update(engagement_details)
         decision_event, failure = self._journal_start(
             spec,
             decision=decision_text,
@@ -804,6 +861,7 @@ class ActionExecutor:
                     status=COMPENSATION_FAILED,
                     tier=tier,
                     decision=decision_text,
+                    details=engagement_details or None,
                     plan=plan,
                 )
                 return failure or result
@@ -823,6 +881,28 @@ class ActionExecutor:
         had_reduction = False
         last_detected = None
         blocked_decision = None
+        intrusive_granted = False
+        if not simulation and (
+            compensation_enabled or authorization_mode == "engagement_mode"
+        ):
+            granter = getattr(
+                self.context, "grant_intrusive_authorization", None
+            )
+            if callable(granter):
+                granter(
+                    action_id=spec.action_id,
+                    mode=authorization_mode,
+                    engagement_mode=engagement_mode,
+                    plan_hash=(
+                        getattr(compensation_plan, "plan_hash", "")
+                        if compensation_plan is not None
+                        else ""
+                    ),
+                    mission_id=mission_id,
+                    target=self.target,
+                    scope=audit_scope,
+                )
+                intrusive_granted = True
         if not simulation:
             for attempt in range(1 + max(0, retry_budget)):
                 attempts = attempt + 1
@@ -885,6 +965,12 @@ class ActionExecutor:
                     f"  [ADAPT] {spec.action_id}: resistance detected "
                     f"({', '.join(signal.notes) or 'signal'}); retrying with reduced profile"
                 )
+        if intrusive_granted:
+            clearer = getattr(
+                self.context, "clear_intrusive_authorization", None
+            )
+            if callable(clearer):
+                clearer()
 
         duration_ms = (time.monotonic() - started) * 1000.0
         after = self.findings()
@@ -963,6 +1049,7 @@ class ActionExecutor:
                 ),
                 tier=blocked_tier,
                 decision=blocked_text,
+                details=engagement_details or None,
                 plan=plan,
             )
             return failure or result
@@ -1061,6 +1148,7 @@ class ActionExecutor:
             status=self._settlement_status(result),
             tier=tier,
             decision=decision_text,
+            details=engagement_details or None,
             plan=plan,
         )
         return failure or result

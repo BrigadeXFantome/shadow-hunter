@@ -23,6 +23,7 @@ from typing import Dict, List, Any, Iterable, Optional, Sequence, Tuple, Union
 from urllib.parse import urljoin, urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import audit_journal
 import findings_schema
 import network_policy
 
@@ -179,10 +180,16 @@ class FindingsStore:
         self.path = self.out_dir / "findings.jsonl"
         self.lock_path = self.out_dir / ".findings.jsonl.lock"
         self.evidence_dir = self.out_dir / "evidence"
+        self.audit_path = (
+            self.out_dir / audit_journal.EVIDENCE_AUDIT_FILENAME
+        )
+        self.evidence_audit_path = self.audit_path
         self.redaction_patterns = redaction_patterns
         self._evidence_defaults: Dict[str, Any] = {}
         self._by_key: Dict[str, Dict] = {}
         self._lock = threading.RLock()
+        if self.audit_path.exists():
+            audit_journal.verify_chain(self.audit_path)
         self._load()
 
     def set_evidence_context(
@@ -249,6 +256,7 @@ class FindingsStore:
             except (
                 findings_schema.SchemaVersionError,
                 findings_schema.EngagementModeError,
+                audit_journal.AuditJournalError,
             ):
                 raise
             except Exception:
@@ -292,6 +300,7 @@ class FindingsStore:
             except (
                 findings_schema.SchemaVersionError,
                 findings_schema.EngagementModeError,
+                audit_journal.AuditJournalError,
             ):
                 raise
             except Exception:
@@ -336,30 +345,44 @@ class FindingsStore:
                 except OSError:
                     pass
 
-    def _save(self, overrides: Optional[Dict[str, Dict[str, Any]]] = None):
+    def _save(
+        self,
+        overrides: Optional[Dict[str, Dict[str, Any]]] = None,
+        *,
+        audit_event_type: str = "artifact_stored",
+    ):
         with self._lock:
-            with self._file_lock():
-                self._merge_on_disk()
-                for key, fields in (overrides or {}).items():
-                    if key in self._by_key:
-                        self._by_key[key].update(fields)
-                records = []
-                for key in sorted(self._by_key):
-                    try:
-                        prepared = self._prepare_finding(self._by_key[key])
-                    except (
-                        findings_schema.SchemaVersionError,
-                        findings_schema.EngagementModeError,
-                    ):
-                        raise
-                    except Exception:
-                        prepared = findings_schema.redact_finding(
-                            self._by_key[key],
-                            extra_patterns=self.redaction_patterns,
-                        )
-                    self._by_key[key] = prepared
-                    records.append(prepared)
-                self._atomic_write(records)
+            previous = copy.deepcopy(self._by_key)
+            try:
+                with self._file_lock():
+                    self._merge_on_disk()
+                    for key, fields in (overrides or {}).items():
+                        if key in self._by_key:
+                            self._by_key[key].update(fields)
+                    records = []
+                    for key in sorted(self._by_key):
+                        try:
+                            prepared = self._prepare_finding(
+                                self._by_key[key],
+                                audit_event_type=audit_event_type,
+                            )
+                        except (
+                            findings_schema.SchemaVersionError,
+                            findings_schema.EngagementModeError,
+                            audit_journal.AuditJournalError,
+                        ):
+                            raise
+                        except Exception:
+                            prepared = findings_schema.redact_finding(
+                                self._by_key[key],
+                                extra_patterns=self.redaction_patterns,
+                            )
+                        self._by_key[key] = prepared
+                        records.append(prepared)
+                    self._atomic_write(records)
+            except Exception:
+                self._by_key = previous
+                raise
 
     @staticmethod
     def _artifact_metadata_equal(
@@ -379,10 +402,18 @@ class FindingsStore:
         }
         return existing_meta == refreshed_meta
 
+    def verify_evidence_audit(self) -> bool:
+        return audit_journal.verify_chain(self.audit_path)
+
+    def verify_audit_chain(self) -> bool:
+        return self.verify_evidence_audit()
+
     def _store_artifact(
         self,
         artifact: Dict[str, Any],
         engagement_mode: Optional[str] = None,
+        *,
+        audit_event_type: str = "artifact_stored",
     ) -> Dict[str, Any]:
         requested_mode = findings_schema.normalize_engagement_mode(
             engagement_mode
@@ -433,6 +464,7 @@ class FindingsStore:
                 raise findings_schema.EvidenceArtifactError(
                     "declared evidence artifact hash does not match content"
                 )
+        audit_journal.verify_chain(self.audit_path)
         self.evidence_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             os.chmod(self.evidence_dir, 0o700)
@@ -485,12 +517,22 @@ class FindingsStore:
         clean["artifact_path"] = f"evidence/{digest}.txt"
         if final_mode:
             clean["engagement_mode"] = final_mode
+        audit_journal.append_event(
+            self.audit_path,
+            audit_event_type,
+            artifact_id=clean["artifact_path"],
+            artifact_sha256=digest,
+            engagement_mode=final_mode,
+            result="ok",
+        )
         return clean
 
     def _prepare_finding(
         self,
         finding: Dict[str, Any],
         extra_patterns: Optional[Any] = None,
+        *,
+        audit_event_type: str = "artifact_stored",
     ) -> Dict[str, Any]:
         patterns = self._patterns(extra_patterns)
         migrated = findings_schema.migrate_finding(
@@ -508,7 +550,10 @@ class FindingsStore:
             if findings_schema.evidence_artifact_valid(
                 probe, migrated, base_dir=self.out_dir
             ):
-                migrated[field] = self._store_artifact(artifact)
+                migrated[field] = self._store_artifact(
+                    artifact,
+                    audit_event_type=audit_event_type,
+                )
             else:
                 migrated[field] = findings_schema.strip_artifact_raw(artifact)
             migrated = findings_schema.migrate_finding(
@@ -1017,7 +1062,7 @@ class FindingsStore:
                     break
             if not changed:
                 return
-            self._save({key: fields})
+            self._save({key: fields}, audit_event_type="artifact_refreshed")
 
     def set_risk(self, key: str, risk: Any) -> bool:
         with self._lock:
@@ -1228,6 +1273,8 @@ class FindingsStore:
                     continue
                 try:
                     normalized = self._prepare_finding(dict(finding))
+                except audit_journal.AuditJournalError:
+                    raise
                 except Exception:
                     continue
                 key = normalized.get("key")
@@ -1665,6 +1712,8 @@ def prune_evidence(
     mission_path = (
         Path(mission_dir) if mission_dir is not None else out_path / "mission"
     )
+    audit_path = out_path / audit_journal.EVIDENCE_AUDIT_FILENAME
+    audit_journal.verify_chain(audit_path)
     inventory, stores, artifacts = _collect_evidence_inventory(out_path)
     invalid = [
         artifact for artifact in artifacts if artifact["status"] == "invalid"
@@ -1738,6 +1787,10 @@ def prune_evidence(
                     "include_referenced": bool(include_referenced),
                     "audit_intent_seq": None,
                     "audit_result_seq": None,
+                    "evidence_audit_intent_seq": None,
+                    "evidence_audit_result_seq": None,
+                    "evidence_audit_intent_seqs": [],
+                    "evidence_audit_result_seqs": [],
                     "errors": [],
                 },
             }
@@ -1764,6 +1817,40 @@ def prune_evidence(
         }
         for item in candidates
     ]
+
+    def _artifact_audit_fields(item: Dict[str, Any]) -> Dict[str, Any]:
+        modes = set()
+        for store_index, record_index, _label in item["_records"]:
+            record = stores[store_index]["records"][record_index]
+            modes.update(_finding_engagement_modes(record))
+        return {
+            "artifact_id": item["artifact"],
+            "artifact_sha256": item["sha256"],
+            "engagement_mode": next(iter(modes)) if len(modes) == 1 else None,
+        }
+
+    audit_intent_seqs: List[Optional[int]] = []
+    for item in candidates:
+        event = audit_journal.append_event(
+            audit_path,
+            "artifact_prune_intent",
+            **_artifact_audit_fields(item),
+            result="intent",
+        )
+        audit_intent_seqs.append(event.get("seq"))
+    for proposal in sorted_proposals:
+        event = audit_journal.append_event(
+            audit_path,
+            "proposal_prune_intent",
+            artifact_id=proposal["filename"],
+            details={
+                "proposal_hash": proposal["proposal_hash"],
+                "expires_at": proposal["expires_at"],
+            },
+            result="intent",
+        )
+        audit_intent_seqs.append(event.get("seq"))
+
     intent_details = {
         "command": "prune",
         "include_referenced": bool(include_referenced),
@@ -1819,6 +1906,44 @@ def prune_evidence(
         except OSError as exc:
             errors.append(f"{proposal['filename']}: {exc}")
 
+    deleted_artifact_names = {
+        row["artifact"] for row in deleted_artifacts
+    }
+    audit_result_seqs: List[Optional[int]] = []
+    for item in candidates:
+        outcome = (
+            "deleted"
+            if item["artifact"] in deleted_artifact_names
+            else "error"
+        )
+        event = audit_journal.append_event(
+            audit_path,
+            "artifact_pruned",
+            **_artifact_audit_fields(item),
+            result=outcome,
+        )
+        audit_result_seqs.append(event.get("seq"))
+    deleted_proposal_names = {
+        row["filename"] for row in deleted_proposals
+    }
+    for proposal in sorted_proposals:
+        outcome = (
+            "deleted"
+            if proposal["filename"] in deleted_proposal_names
+            else "error"
+        )
+        event = audit_journal.append_event(
+            audit_path,
+            "proposal_pruned",
+            artifact_id=proposal["filename"],
+            details={
+                "proposal_hash": proposal["proposal_hash"],
+                "expires_at": proposal["expires_at"],
+            },
+            result=outcome,
+        )
+        audit_result_seqs.append(event.get("seq"))
+
     result_details = {
         "command": "prune",
         "include_referenced": bool(include_referenced),
@@ -1849,6 +1974,14 @@ def prune_evidence(
                 "include_referenced": bool(include_referenced),
                 "audit_intent_seq": intent_record.get("seq"),
                 "audit_result_seq": result_record.get("seq"),
+                "evidence_audit_intent_seq": (
+                    audit_intent_seqs[0] if audit_intent_seqs else None
+                ),
+                "evidence_audit_result_seq": (
+                    audit_result_seqs[0] if audit_result_seqs else None
+                ),
+                "evidence_audit_intent_seqs": audit_intent_seqs,
+                "evidence_audit_result_seqs": audit_result_seqs,
                 "errors": errors,
             },
         }

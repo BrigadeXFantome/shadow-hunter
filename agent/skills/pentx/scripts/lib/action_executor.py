@@ -309,8 +309,41 @@ class ActionExecutor:
             return report_gen.run(out_dir=self.out_dir, target=self.target)
         raise ValueError(f"unknown action: {spec.action_id}")
 
+    def _scope_version_info(self) -> tuple[int, str]:
+        metadata_getter = getattr(self.context, "execution_metadata", None)
+        if callable(metadata_getter):
+            try:
+                metadata = metadata_getter() or {}
+                if "scope_version" in metadata or "scope_version_hash" in metadata:
+                    return (
+                        int(metadata.get("scope_version", 0) or 0),
+                        str(metadata.get("scope_version_hash", "") or ""),
+                    )
+            except Exception:
+                pass
+        gate = self.gate or getattr(self.context, "gate", None)
+        store = (
+            getattr(gate, "scope_version_store", None)
+            if gate is not None
+            else None
+        )
+        if store is None:
+            store = getattr(self.context, "scope_version_store", None)
+        if store is not None:
+            try:
+                if bool(store.initialized):
+                    version = store.current_version()
+                    return (int(version.version), str(version.content_hash))
+            except Exception:
+                pass
+        return (0, "")
+
     def _action_fingerprint(self, spec: ActionSpec) -> str:
-        material = f"{spec.action_id}|{spec.phase}|{self.target}"
+        scope_version, scope_version_hash = self._scope_version_info()
+        material = (
+            f"{spec.action_id}|{spec.phase}|{self.target}|"
+            f"{scope_version}|{scope_version_hash}"
+        )
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
     def _journal_start(
@@ -333,6 +366,10 @@ class ActionExecutor:
                 "terminal": bool(spec.terminal),
             }
             payload.update(details or {})
+            scope_version, scope_version_hash = self._scope_version_info()
+            if scope_version or scope_version_hash:
+                payload["scope_version"] = scope_version
+                payload["scope_version_hash"] = scope_version_hash
             rationale = decision_rationale_payload(plan)
             if rationale is not None:
                 payload["decision_rationale"] = rationale

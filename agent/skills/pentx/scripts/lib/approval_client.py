@@ -194,3 +194,120 @@ class ApprovalApiClient:
         )
         approval = payload.get("approval", {})
         return approval if isinstance(approval, dict) else {}
+
+    def scope(self) -> Dict[str, Any]:
+        return self._request("GET", "/v1/scope")
+
+    active_scope = scope
+    scope_status = scope
+
+    def list_scope_versions(self) -> List[Dict[str, Any]]:
+        payload = self._request("GET", "/v1/scope/versions")
+        rows = payload.get("versions", [])
+        return list(rows) if isinstance(rows, list) else []
+
+    scope_versions = list_scope_versions
+
+    def get_scope_version(self, version: Any) -> Dict[str, Any]:
+        reference = quote(str(version), safe="")
+        payload = self._request("GET", f"/v1/scope/versions/{reference}")
+        row = payload.get("version", payload.get("scope_version", {}))
+        return row if isinstance(row, dict) else {}
+
+    def list_scope_proposals(
+        self,
+        *,
+        status: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        path = "/v1/scope/proposals"
+        if status:
+            path += "?" + urlencode({"status": str(status)})
+        payload = self._request("GET", path)
+        rows = payload.get("proposals", [])
+        return list(rows) if isinstance(rows, list) else []
+
+    scope_proposals = list_scope_proposals
+
+    def get_scope_proposal(self, proposal_id: str) -> Dict[str, Any]:
+        reference = quote(str(proposal_id), safe="")
+        payload = self._request("GET", f"/v1/scope/proposals/{reference}")
+        proposal = payload.get("proposal", {})
+        return proposal if isinstance(proposal, dict) else {}
+
+    def propose_scope(
+        self,
+        target: Any = None,
+        *,
+        targets: Any = None,
+        justification: str = "",
+        evidence: Any = None,
+        actor: Optional[str] = None,
+        mission_id: Optional[str] = None,
+        branch_id: Optional[str] = None,
+        request_id: Optional[str] = None,
+        ports: Any = None,
+        protocols: Any = None,
+        mode: Optional[str] = None,
+        policy: Optional[Dict[str, Any]] = None,
+        auto_include: bool = False,
+        expires_at: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+        goal: Optional[str] = None,
+        **extra: Any,
+    ) -> Dict[str, Any]:
+        body: Dict[str, Any] = {
+            "justification": str(justification or ""),
+            "auto_include": bool(auto_include),
+        }
+        if targets is not None:
+            body["targets"] = targets
+        elif target is not None:
+            body["target"] = target
+        if evidence is not None:
+            body["evidence"] = evidence
+        if actor:
+            body["actor"] = str(actor)
+        if mission_id:
+            body["mission_id"] = str(mission_id)
+        if branch_id:
+            body["branch_id"] = str(branch_id)
+        if request_id:
+            body["request_id"] = str(request_id)
+        if ports is not None:
+            body["ports"] = ports
+        if protocols is not None:
+            body["protocols"] = protocols
+        if mode:
+            body["mode"] = str(mode)
+        if policy is not None:
+            body["policy"] = policy
+        if expires_at:
+            body["expires_at"] = str(expires_at)
+        if metadata is not None:
+            body["metadata"] = dict(metadata)
+        if goal:
+            body["goal"] = str(goal)
+        body.update(extra)
+        return self._request("POST", "/v1/scope/proposals", body)
+
+    scope_propose = propose_scope
+
+    def rollback_scope(
+        self,
+        version: Any,
+        *,
+        reason: str = "",
+        operator: Optional[str] = None,
+        policy: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        body: Dict[str, Any] = {
+            "version": version,
+            "reason": str(reason or "")[:1000],
+        }
+        if operator:
+            body["operator"] = str(operator)[:80]
+        if policy is not None:
+            body["policy"] = policy
+        payload = self._request("POST", "/v1/scope/rollback", body)
+        row = payload.get("version", payload.get("scope_version", {}))
+        return row if isinstance(row, dict) else {}

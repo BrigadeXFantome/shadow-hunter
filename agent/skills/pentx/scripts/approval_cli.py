@@ -76,6 +76,73 @@ def _print_list(rows: List[Dict[str, Any]]) -> None:
         )
 
 
+def _print_proposals(rows: List[Dict[str, Any]]) -> None:
+    if not rows:
+        print("No scope proposals.")
+        return
+    print(
+        f"{'PROPOSAL_ID':<34} {'STATUS':<10} {'BASIS':<17} "
+        f"{'REQUIRES':<9} TARGET"
+    )
+    for row in rows:
+        targets = row.get("targets") or []
+        target = ",".join(str(item.get("value", "")) for item in targets)
+        print(
+            f"{str(row.get('proposal_id', '')):<34} "
+            f"{str(row.get('status', '')):<10} "
+            f"{str(row.get('scope_basis', '')):<17} "
+            f"{str(bool(row.get('requires_approval'))):<9} "
+            f"{target}"
+        )
+
+
+def _print_proposal(proposal: Dict[str, Any]) -> None:
+    fields = (
+        ("proposal_id", proposal.get("proposal_id", "")),
+        ("status", proposal.get("status", "")),
+        ("scope_basis", proposal.get("scope_basis", "")),
+        ("requires_approval", proposal.get("requires_approval", "")),
+        ("auto_eligible", proposal.get("auto_eligible", "")),
+        ("proposal_hash", proposal.get("proposal_hash", "")),
+        ("requested_version_hash", proposal.get("requested_version_hash", "")),
+        ("base_version", proposal.get("base_version", "")),
+        ("justification", proposal.get("justification", "")),
+        ("activated_version", proposal.get("activated_version", "")),
+        ("expires_at", proposal.get("expires_at", "")),
+    )
+    width = max(len(name) for name, _ in fields)
+    for name, value in fields:
+        print(f"{name:>{width}}: {value}")
+
+
+def _comma_values(value: Optional[str]) -> Optional[List[str]]:
+    if value is None:
+        return None
+    rows = [item.strip() for item in str(value).split(",") if item.strip()]
+    return rows or None
+
+
+def _evidence_values(values: Optional[List[str]]) -> Optional[List[Any]]:
+    if not values:
+        return None
+    rows: List[Any] = []
+    for raw in values:
+        text = str(raw).strip()
+        if text.startswith(("{", "[")):
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                rows.append(text)
+            else:
+                if isinstance(parsed, list):
+                    rows.extend(parsed)
+                else:
+                    rows.append(parsed)
+        else:
+            rows.append(text)
+    return rows
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="List and decide pentx mission approvals over the loopback API"
@@ -98,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     list_cmd = commands.add_parser("list", help="list approvals")
     list_cmd.add_argument("--status", choices=["pending", "approved", "denied", "expired", "revoked", "consumed"])
     list_cmd.add_argument("--mission-id")
-    list_cmd.add_argument("--kind", choices=["plan", "action"])
+    list_cmd.add_argument("--kind", choices=["plan", "action", "scope"])
 
     get_cmd = commands.add_parser("get", help="show one approval")
     get_cmd.add_argument("approval_id")
@@ -124,6 +191,53 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("approval_id")
         command.add_argument("--reason", default="", help="operator reason")
 
+    scope_propose = commands.add_parser(
+        "scope-propose",
+        help="propose an explicit, evidenced scope extension",
+    )
+    scope_propose.add_argument("target", nargs="+", help="canonical target(s)")
+    scope_propose.add_argument("--justification", default="", help="why the target is needed")
+    scope_propose.add_argument(
+        "--evidence",
+        action="append",
+        default=None,
+        help="evidence JSON object, artifact path, or sha256 digest; repeatable",
+    )
+    scope_propose.add_argument("--ports", default=None, help="comma-separated ports")
+    scope_propose.add_argument("--protocols", default=None, help="comma-separated protocols")
+    scope_propose.add_argument("--actor", default=None, help="requesting actor")
+    scope_propose.add_argument("--mission-id", default=None)
+    scope_propose.add_argument("--branch-id", default=None)
+    scope_propose.add_argument("--request-id", default=None)
+    scope_propose.add_argument("--mode", default="active", choices=["active", "passive"])
+    scope_propose.add_argument("--expires-at", default=None)
+    scope_propose.add_argument("--goal", default=None)
+    scope_propose.add_argument(
+        "--auto-include",
+        action="store_true",
+        help="allow automatic inclusion only if the policy and signed mandate permit it",
+    )
+
+    scope_list = commands.add_parser("scope-list", help="list scope proposals")
+    scope_list.add_argument(
+        "--status",
+        choices=["pending", "approved", "rejected", "withdrawn", "expired"],
+    )
+
+    scope_get = commands.add_parser("scope-get", help="show a scope proposal")
+    scope_get.add_argument("proposal_id")
+
+    commands.add_parser("scope", help="show the active scope version")
+
+    commands.add_parser("scope-versions", help="list scope versions")
+
+    scope_version = commands.add_parser("scope-version", help="show one scope version")
+    scope_version.add_argument("version")
+
+    scope_rollback = commands.add_parser("scope-rollback", help="rollback to a prior scope version")
+    scope_rollback.add_argument("version")
+    scope_rollback.add_argument("--reason", default="", help="operator reason")
+
     return parser
 
 
@@ -136,6 +250,93 @@ def main(argv: Optional[List[str]] = None) -> int:
             timeout=args.timeout,
             token_path=args.token_file,
         )
+        if args.command == "scope-propose":
+            ports = _comma_values(args.ports)
+            if ports is not None:
+                try:
+                    ports = [int(port) for port in ports]
+                except ValueError as exc:
+                    raise ValueError("ports must be comma-separated integers") from exc
+            proposal_payload = client.propose_scope(
+                targets=args.target,
+                justification=args.justification,
+                evidence=_evidence_values(args.evidence),
+                actor=args.actor,
+                mission_id=args.mission_id,
+                branch_id=args.branch_id,
+                request_id=args.request_id,
+                ports=ports,
+                protocols=_comma_values(args.protocols),
+                mode=args.mode,
+                auto_include=args.auto_include,
+                expires_at=args.expires_at,
+                goal=args.goal,
+            )
+            if args.json:
+                _print_json(proposal_payload)
+            else:
+                proposal = proposal_payload.get("proposal", {})
+                _print_proposal(proposal if isinstance(proposal, dict) else {})
+                approval_id = proposal_payload.get("approval_id", "")
+                if approval_id:
+                    print(f"approval_id: {approval_id}")
+            return 0
+        if args.command == "scope-list":
+            rows = client.list_scope_proposals(status=args.status)
+            if args.json:
+                _print_json({"proposals": rows, "count": len(rows)})
+            else:
+                _print_proposals(rows)
+            return 0
+        if args.command == "scope-get":
+            proposal = client.get_scope_proposal(args.proposal_id)
+            if args.json:
+                _print_json(proposal)
+            else:
+                _print_proposal(proposal)
+            return 0
+        if args.command == "scope":
+            payload = client.scope()
+            if args.json:
+                _print_json(payload)
+            else:
+                print(f"active_version: {payload.get('version', '')}")
+                print(f"content_hash: {payload.get('content_hash', '')}")
+            return 0
+        if args.command == "scope-versions":
+            rows = client.list_scope_versions()
+            if args.json:
+                _print_json({"versions": rows, "count": len(rows)})
+            else:
+                for row in rows:
+                    print(
+                        f"{row.get('version', '')}\t{row.get('content_hash', '')}\t"
+                        f"{row.get('source', '')}\t{row.get('created_at', '')}"
+                    )
+            return 0
+        if args.command == "scope-version":
+            version = client.get_scope_version(args.version)
+            if args.json:
+                _print_json(version)
+            else:
+                print(f"version: {version.get('version', '')}")
+                print(f"content_hash: {version.get('content_hash', '')}")
+                print(f"source: {version.get('source', '')}")
+            return 0
+        if args.command == "scope-rollback":
+            rolled = client.rollback_scope(
+                args.version,
+                reason=args.reason,
+                operator=args.operator,
+            )
+            if args.json:
+                _print_json(rolled)
+            else:
+                print(
+                    f"scope-rollback: active version {rolled.get('version', '')} "
+                    f"({rolled.get('source', '')})"
+                )
+            return 0
         if args.command == "list":
             rows = client.list(
                 status=args.status,

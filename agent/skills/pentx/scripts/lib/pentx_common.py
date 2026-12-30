@@ -91,8 +91,62 @@ def http_tool_identity() -> Tuple[str, str]:
     if REQUESTS_AVAILABLE:
         return "python-requests", str(getattr(requests, "__version__", "unknown"))
     return "python-urllib", f"{sys.version_info.major}.{sys.version_info.minor}"
+
+
 EvidenceArtifactError = findings_schema.EvidenceArtifactError
 SecretRedactionError = findings_schema.SecretRedactionError
+EngagementModeError = findings_schema.EngagementModeError
+normalize_engagement_mode = findings_schema.normalize_engagement_mode
+
+
+def _stored_engagement_mode(value: Any) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    try:
+        return findings_schema.normalize_engagement_mode(value)
+    except findings_schema.EngagementModeError:
+        return None
+
+
+def _context_engagement_mode(context: Any) -> Optional[str]:
+    if context is None:
+        return None
+    getter = getattr(context, "execution_metadata", None)
+    if not callable(getter):
+        return None
+    try:
+        metadata = getter()
+    except Exception:
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    return _stored_engagement_mode(metadata.get("engagement_mode"))
+
+
+def _apply_engagement_mode(
+    finding: Dict[str, Any], mode: Optional[str]
+) -> None:
+    if not mode:
+        return
+    finding["engagement_mode"] = mode
+    _, artifact = findings_schema._locate_artifact(finding)
+    if isinstance(artifact, dict):
+        artifact["engagement_mode"] = mode
+
+
+def _finding_engagement_modes(finding: Dict[str, Any]) -> List[str]:
+    modes: List[str] = []
+    root_mode = _stored_engagement_mode(finding.get("engagement_mode"))
+    if root_mode is not None:
+        modes.append(root_mode)
+    _, artifact = findings_schema.locate_evidence_artifact(finding)
+    if isinstance(artifact, dict):
+        artifact_mode = _stored_engagement_mode(
+            artifact.get("engagement_mode")
+        )
+        if artifact_mode is not None and artifact_mode not in modes:
+            modes.append(artifact_mode)
+    return modes
 
 
 def _snapshot_host(value: Any) -> Optional[str]:
@@ -141,6 +195,7 @@ class FindingsStore:
         command: Any = None,
         target: str = "",
         auto_command_from_poc: bool = False,
+        engagement_mode: Optional[str] = None,
     ) -> None:
         metadata: Dict[str, Any] = {}
         if context is not None:
@@ -152,6 +207,14 @@ class FindingsStore:
                     raw = {}
                 if isinstance(raw, dict):
                     metadata.update(raw)
+        if engagement_mode is not None:
+            resolved_mode = findings_schema.normalize_engagement_mode(
+                engagement_mode
+            )
+        else:
+            resolved_mode = _stored_engagement_mode(
+                metadata.get("engagement_mode")
+            )
         resolved = {
             "mission_id": mission_id or metadata.get("mission_id", ""),
             "action_id": action_id or metadata.get("action_id", ""),
@@ -161,6 +224,7 @@ class FindingsStore:
             else metadata.get("tool_version", ""),
             "command": command if command not in (None, "", []) else metadata.get("command"),
             "target": target or metadata.get("target", ""),
+            "engagement_mode": resolved_mode,
             "auto_command_from_poc": bool(auto_command_from_poc),
         }
         self._evidence_defaults = {
@@ -299,7 +363,38 @@ class FindingsStore:
         }
         return existing_meta == refreshed_meta
 
-    def _store_artifact(self, artifact: Dict[str, Any]) -> Dict[str, Any]:
+    def _store_artifact(
+        self,
+        artifact: Dict[str, Any],
+        engagement_mode: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        requested_mode = findings_schema.normalize_engagement_mode(
+            engagement_mode
+        )
+        existing_mode = None
+        if isinstance(artifact, dict) and "engagement_mode" in artifact:
+            raw_mode = artifact.get("engagement_mode")
+            if raw_mode is None or raw_mode == "":
+                artifact.pop("engagement_mode", None)
+            else:
+                try:
+                    existing_mode = findings_schema.normalize_engagement_mode(
+                        raw_mode
+                    )
+                except findings_schema.EngagementModeError:
+                    existing_mode = None
+                if existing_mode is not None:
+                    artifact["engagement_mode"] = existing_mode
+        if (
+            requested_mode
+            and existing_mode
+            and requested_mode != existing_mode
+        ):
+            raise EngagementModeError(
+                "engagement_mode conflict: artifact uses "
+                f"{existing_mode}, requested {requested_mode}"
+            )
+        final_mode = existing_mode or requested_mode
         raw = findings_schema.artifact_raw_content(artifact)
         if raw is None:
             return artifact
@@ -363,6 +458,8 @@ class FindingsStore:
         clean["artifact_sha256"] = f"sha256:{digest}"
         clean["sha256"] = digest
         clean["artifact_path"] = f"evidence/{digest}.txt"
+        if final_mode:
+            clean["engagement_mode"] = final_mode
         return clean
 
     def _prepare_finding(
@@ -414,10 +511,17 @@ class FindingsStore:
             target: str = "", artifact_path: str = "", timestamp: Optional[str] = None,
             simulated: bool = False, placeholder: bool = False,
             business_impact: Any = None,
-            redaction_patterns: Optional[Any] = None) -> str:
+            redaction_patterns: Optional[Any] = None,
+            engagement_mode: Optional[str] = None) -> str:
         key = self.make_key(host, port, category, name)
         patterns = self._patterns(redaction_patterns)
         defaults = self._evidence_defaults
+        explicit_mode = findings_schema.normalize_engagement_mode(
+            engagement_mode
+        )
+        context_mode = _stored_engagement_mode(
+            defaults.get("engagement_mode")
+        )
         mission_id = mission_id or defaults.get("mission_id", "")
         action_id = action_id or defaults.get("action_id", "")
         if not tool:
@@ -462,8 +566,24 @@ class FindingsStore:
         selected_artifact = (
             evidence_artifact if evidence_artifact is not None else artifact
         )
+        resolved_mode = explicit_mode or context_mode
         if isinstance(selected_artifact, dict):
             selected_artifact = copy.deepcopy(selected_artifact)
+            artifact_mode = _stored_engagement_mode(
+                selected_artifact.get("engagement_mode")
+            )
+            if (
+                explicit_mode
+                and artifact_mode
+                and explicit_mode != artifact_mode
+            ):
+                raise EngagementModeError(
+                    "engagement_mode conflict: explicit "
+                    f"{explicit_mode} vs evidence artifact {artifact_mode}"
+                )
+            resolved_mode = explicit_mode or artifact_mode or context_mode
+            if resolved_mode:
+                selected_artifact["engagement_mode"] = resolved_mode
             defaults = {
                 "mission_id": mission_id,
                 "action_id": action_id,
@@ -509,6 +629,7 @@ class FindingsStore:
                     action_id=action_id,
                     mission_action_id=mission_action_id,
                     timestamp=timestamp,
+                    engagement_mode=resolved_mode,
                     extra_patterns=patterns,
                     artifact_path=artifact_path or None,
                 )
@@ -545,6 +666,8 @@ class FindingsStore:
         }
         if selected_artifact is not None:
             finding["evidence_artifact"] = selected_artifact
+        if resolved_mode:
+            finding["engagement_mode"] = resolved_mode
         if simulated:
             finding["simulated"] = True
         if placeholder:
@@ -555,6 +678,15 @@ class FindingsStore:
             finding["action_id"] = action_id
         if business_impact is not None:
             finding["business_impact"] = copy.deepcopy(business_impact)
+        existing = self._by_key.get(key)
+        if resolved_mode and existing is not None:
+            existing_modes = _finding_engagement_modes(existing)
+            if any(mode != resolved_mode for mode in existing_modes):
+                raise EngagementModeError(
+                    "engagement_mode conflict for finding "
+                    f"{key}: requested {resolved_mode}, found "
+                    + ", ".join(existing_modes)
+                )
         prepared = self._prepare_finding(finding, extra_patterns=patterns)
         with self._lock:
             if key in self._by_key:
@@ -622,11 +754,48 @@ class FindingsStore:
                 finding["evidence"] = cleaned
                 fields["evidence"] = cleaned
 
-    def set_poc(self, key: str, req: str, resp: str):
+    def set_poc(
+        self,
+        key: str,
+        req: str,
+        resp: str,
+        *,
+        engagement_mode: Optional[str] = None,
+    ):
         with self._lock:
             if key not in self._by_key:
                 return
             finding = self._by_key[key]
+            explicit_mode = findings_schema.normalize_engagement_mode(
+                engagement_mode
+            )
+            _, existing_artifact = findings_schema.locate_evidence_artifact(
+                finding
+            )
+            artifact_mode = (
+                _stored_engagement_mode(
+                    existing_artifact.get("engagement_mode")
+                )
+                if isinstance(existing_artifact, dict)
+                else None
+            )
+            root_mode = _stored_engagement_mode(
+                finding.get("engagement_mode")
+            )
+            if artifact_mode and root_mode and artifact_mode != root_mode:
+                raise EngagementModeError(
+                    "engagement_mode conflict: finding uses "
+                    f"{root_mode}, artifact uses {artifact_mode}"
+                )
+            context_mode = _stored_engagement_mode(
+                self._evidence_defaults.get("engagement_mode")
+            )
+            resolved_mode = (
+                explicit_mode
+                or artifact_mode
+                or root_mode
+                or context_mode
+            )
             patterns = self._patterns()
             safe_request, request_patterns = findings_schema.redact_text_with_metadata(
                 req or "", extra_patterns=patterns
@@ -640,6 +809,8 @@ class FindingsStore:
                 "poc_request": safe_request,
                 "poc_response": safe_response,
             }
+            if resolved_mode and finding.get("engagement_mode") != resolved_mode:
+                fields["engagement_mode"] = resolved_mode
             if applied_patterns:
                 existing = finding.get("redaction")
                 existing_patterns: List[str] = []
@@ -691,6 +862,7 @@ class FindingsStore:
                         action_id=metadata.get("action_id", ""),
                         mission_action_id=metadata.get("mission_action_id", ""),
                         timestamp=metadata.get("timestamp"),
+                        engagement_mode=resolved_mode,
                         extra_patterns=patterns,
                     )
                     for flag in ("simulated", "placeholder"):
@@ -789,7 +961,6 @@ class FindingsStore:
                     break
             if not changed:
                 return
-            finding.update(fields)
             self._save({key: fields})
 
     def set_risk(self, key: str, risk: Any) -> bool:
@@ -854,7 +1025,19 @@ class FindingsStore:
         }
 
     @classmethod
-    def merge_dirs(cls, dirs) -> List[Dict]:
+    def merge_dirs(
+        cls,
+        dirs,
+        *,
+        engagement_mode: Optional[str] = None,
+        context: Any = None,
+    ) -> List[Dict]:
+        if engagement_mode is not None:
+            provided_mode = findings_schema.normalize_engagement_mode(
+                engagement_mode
+            )
+        else:
+            provided_mode = _context_engagement_mode(context)
         merged: Dict[str, Dict] = {}
         for directory in dirs:
             base = Path(directory)
@@ -879,6 +1062,21 @@ class FindingsStore:
                         if isinstance(value, str) and value and not Path(value).is_absolute():
                             artifact[path_key] = str((base_dir / value).resolve())
                     finding[artifact_field] = artifact
+                if provided_mode:
+                    existing_modes = _finding_engagement_modes(finding)
+                    conflicts = [
+                        mode
+                        for mode in existing_modes
+                        if mode != provided_mode
+                    ]
+                    if conflicts:
+                        raise EngagementModeError(
+                            "engagement_mode conflict for finding "
+                            f"{finding.get('key', '')}: requested "
+                            f"{provided_mode}, found "
+                            + ", ".join(existing_modes)
+                        )
+                    _apply_engagement_mode(finding, provided_mode)
                 key = finding.get("key")
                 if not key:
                     continue
@@ -1974,11 +2172,21 @@ def _cli():
     p_scan.add_argument("host")
     p_scan.add_argument("--ports", default="1-1000")
     p_scan.add_argument("--out-dir", default=".")
+    p_scan.add_argument(
+        "--engagement-mode",
+        type=findings_schema.normalize_engagement_mode,
+        default=None,
+    )
 
     p_dir = sub.add_parser("dir-brute", help="Fallback dir brute")
     p_dir.add_argument("url")
     p_dir.add_argument("--wordlist", default="")
     p_dir.add_argument("--out-dir", default=".")
+    p_dir.add_argument(
+        "--engagement-mode",
+        type=findings_schema.normalize_engagement_mode,
+        default=None,
+    )
 
     p_http = sub.add_parser("http", help="Raw HTTP request for PoC")
     p_http.add_argument("method", choices=["GET","POST","PUT","DELETE","OPTIONS","HEAD"])
@@ -1997,6 +2205,8 @@ def _cli():
                 ports.append(int(part))
         open_ports = port_scan(args.host, ports)
         store = FindingsStore(Path(args.out_dir))
+        if args.engagement_mode:
+            store.set_evidence_context(engagement_mode=args.engagement_mode)
         for p, banner in open_ports:
             store.add(args.host, p, "network", "open-port", "Info", "Confirmed",
                       {"banner": banner}, f"Open port {p} on {args.host}")
@@ -2009,6 +2219,8 @@ def _cli():
             wl = Path(args.wordlist).read_text().splitlines()
         found = dir_brute(args.url, wl)
         store = FindingsStore(Path(args.out_dir))
+        if args.engagement_mode:
+            store.set_evidence_context(engagement_mode=args.engagement_mode)
         for r in found:
             if r["status"] < 400:
                 store.add(urlparse(args.url).hostname, 80, "web", "content-discovery",

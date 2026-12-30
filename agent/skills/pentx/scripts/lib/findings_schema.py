@@ -14,6 +14,27 @@ from typing import Any, Dict, Iterable, List, Optional, Pattern, Sequence, Tuple
 
 SCHEMA_VERSION = 2
 DEFAULT_ARTIFACT_MAX_CHARS = 8192
+ENGAGEMENT_MODES = ("client", "lab", "ctf")
+
+
+class EngagementModeError(ValueError):
+    """Raised when an engagement mode value is invalid."""
+
+
+def normalize_engagement_mode(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise EngagementModeError("engagement_mode must be a string")
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in ENGAGEMENT_MODES:
+        raise EngagementModeError(
+            "engagement_mode must be one of: " + ", ".join(ENGAGEMENT_MODES)
+        )
+    return normalized
+
 
 CONFIRMED = "Confirmed"
 EXECUTED = "Executed"
@@ -750,10 +771,12 @@ def make_evidence_artifact(
     action_id: str = "",
     mission_action_id: str = "",
     timestamp: Optional[str] = None,
+    engagement_mode: Optional[str] = None,
     extra_patterns: Optional[Union[str, Iterable[Any]]] = None,
     artifact_path: Optional[str] = None,
     max_raw_chars: Optional[int] = DEFAULT_ARTIFACT_MAX_CHARS,
 ) -> Dict[str, Any]:
+    normalized_engagement_mode = normalize_engagement_mode(engagement_mode)
     raw_text = (
         raw_output.decode("utf-8", errors="replace")
         if isinstance(raw_output, (bytes, bytearray))
@@ -815,6 +838,8 @@ def make_evidence_artifact(
         artifact["mission_action_id"] = str(mission_action_id)
     if artifact_path:
         artifact["artifact_path"] = str(artifact_path)
+    if normalized_engagement_mode:
+        artifact["engagement_mode"] = normalized_engagement_mode
     return artifact
 
 
@@ -1037,6 +1062,91 @@ def normalize_status(
     )[0]
 
 
+def _stored_engagement_mode(value: Any) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    try:
+        return normalize_engagement_mode(value)
+    except EngagementModeError:
+        return None
+
+
+def _normalize_mapping_engagement_mode(
+    mapping: Dict[str, Any],
+) -> Optional[str]:
+    if not isinstance(mapping, dict) or "engagement_mode" not in mapping:
+        return None
+    raw = mapping.get("engagement_mode")
+    if raw is None:
+        mapping.pop("engagement_mode", None)
+        return None
+    try:
+        normalized = normalize_engagement_mode(raw)
+    except EngagementModeError:
+        return None
+    if normalized is None:
+        mapping.pop("engagement_mode", None)
+        return None
+    if mapping.get("engagement_mode") != normalized:
+        mapping["engagement_mode"] = normalized
+    return normalized
+
+
+def _normalize_finding_engagement_mode(
+    finding: Dict[str, Any],
+) -> Optional[str]:
+    raw_root = finding.get("engagement_mode")
+    root_invalid = (
+        "engagement_mode" in finding
+        and raw_root not in (None, "")
+        and _stored_engagement_mode(raw_root) is None
+    )
+    root_mode = _normalize_mapping_engagement_mode(finding)
+    _, artifact = _locate_artifact(finding)
+    artifact_mode = None
+    if isinstance(artifact, dict):
+        artifact_mode = _normalize_mapping_engagement_mode(artifact)
+    if root_mode is None and not root_invalid and artifact_mode is not None:
+        finding["engagement_mode"] = artifact_mode
+        return artifact_mode
+    return root_mode
+
+
+def _set_finding_engagement_mode(
+    finding: Dict[str, Any], mode: Optional[str]
+) -> None:
+    if not mode:
+        return
+    finding["engagement_mode"] = mode
+    _, artifact = _locate_artifact(finding)
+    if isinstance(artifact, dict):
+        artifact["engagement_mode"] = mode
+
+
+def _merge_engagement_modes(
+    left: Dict[str, Any], right: Dict[str, Any]
+) -> Optional[str]:
+    entries: List[Tuple[str, str]] = []
+    for label, finding in (("existing", left), ("incoming", right)):
+        root_mode = _stored_engagement_mode(finding.get("engagement_mode"))
+        if root_mode is not None:
+            entries.append((f"{label}.finding", root_mode))
+        _, artifact = _locate_artifact(finding)
+        if isinstance(artifact, dict):
+            artifact_mode = _stored_engagement_mode(
+                artifact.get("engagement_mode")
+            )
+            if artifact_mode is not None:
+                entries.append((f"{label}.artifact", artifact_mode))
+    distinct = {mode for _, mode in entries}
+    if len(distinct) > 1:
+        locations = ", ".join(f"{where}={mode}" for where, mode in entries)
+        raise EngagementModeError(
+            f"engagement_mode conflict during merge: {locations}"
+        )
+    return next(iter(distinct), None)
+
+
 def migrate_finding(
     finding: Dict[str, Any],
     *,
@@ -1049,6 +1159,7 @@ def migrate_finding(
     out["schema_version"] = SCHEMA_VERSION
 
     artifact_field, artifact, out = _extract_artifact(out)
+    _normalize_finding_engagement_mode(out)
 
     original_status = str(out.get("status", ""))
     status, status_reason = normalize_status_detail(
@@ -1200,6 +1311,7 @@ def merge_findings(
 ) -> Dict[str, Any]:
     left = migrate_finding(existing, base_dir=base_dir, extra_patterns=extra_patterns)
     right = migrate_finding(incoming, base_dir=base_dir, extra_patterns=extra_patterns)
+    merged_engagement_mode = _merge_engagement_modes(left, right)
 
     out = dict(left)
     left_status = str(left.get("status", ""))
@@ -1331,6 +1443,7 @@ def merge_findings(
     else:
         out["status"] = final_status
         out.pop("status_reason", None)
+    _set_finding_engagement_mode(out, merged_engagement_mode)
     out["schema_version"] = SCHEMA_VERSION
     return out
 

@@ -1487,7 +1487,11 @@ class MissionController:
         if hasattr(self.executor, "findings"):
             return self.executor.findings()
         dirs = [self.out_dir / PHASE_DIRECTORIES[phase] for phase in (1, 2, 3, 4)]
-        return FindingsStore.merge_dirs(dirs)
+        return FindingsStore.merge_dirs(
+            dirs,
+            engagement_mode=self.engagement_mode,
+            context=self.context,
+        )
 
     def _rebuild_registry(self) -> None:
         specs = self.skill_pack_registry.actions_for(self.skill_packs)

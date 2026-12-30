@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import sys
 import unittest
 from pathlib import Path
@@ -18,6 +19,7 @@ class FindingsSchemaTests(unittest.TestCase):
             target="https://example.com/?id=1",
             mission_id="m-1",
             action_id="a-1",
+            engagement_mode="lab",
         )
 
     def _v1_finding(self, **overrides):
@@ -42,9 +44,10 @@ class FindingsSchemaTests(unittest.TestCase):
         finding.update(overrides)
         return finding
 
-    def test_migrate_v1_adds_v2_fields(self):
+    def test_migrate_v1_adds_v3_fields(self):
         migrated = schema.migrate_finding(self._v1_finding())
-        self.assertEqual(migrated["schema_version"], 2)
+        self.assertEqual(migrated["schema_version"], 3)
+        self.assertNotIn("schema_version", migrated["evidence_artifact"])
         self.assertEqual(migrated["confidence"], 1.0)
         self.assertEqual(migrated["capability"], "sqli")
         self.assertEqual(migrated["effects"], ["data_read", "db_access"])
@@ -90,6 +93,138 @@ class FindingsSchemaTests(unittest.TestCase):
         errors = schema.validate_finding(bad_risk)
         self.assertTrue(any("risk.vector.i" in error for error in errors))
         self.assertTrue(any("risk.composite" in error for error in errors))
+
+    def test_v3_requires_engagement_mode_on_finding_and_artifact(self):
+        valid = schema.migrate_finding(self._v1_finding())
+        self.assertEqual(valid["schema_version"], 3)
+        self.assertEqual(valid["engagement_mode"], "lab")
+        self.assertEqual(schema.validate_finding(valid), [])
+
+        missing_root = copy.deepcopy(valid)
+        missing_root.pop("engagement_mode")
+        errors = schema.validate_finding(missing_root)
+        self.assertTrue(any("engagement_mode" in error for error in errors))
+
+        missing_artifact_mode = copy.deepcopy(valid)
+        missing_artifact_mode["evidence_artifact"].pop("engagement_mode")
+        errors = schema.validate_finding(missing_artifact_mode)
+        self.assertTrue(
+            any("artifact.engagement_mode" in error for error in errors)
+        )
+        self.assertTrue(
+            schema.validate_evidence_artifact(
+                missing_artifact_mode["evidence_artifact"], valid
+            )
+        )
+        self.assertTrue(
+            schema.validate_evidence_artifact(
+                missing_artifact_mode["evidence_artifact"],
+                schema_version=3,
+            )
+        )
+
+        invalid_artifact = copy.deepcopy(valid)
+        invalid_artifact["evidence_artifact"]["engagement_mode"] = "bogus"
+        errors = schema.validate_finding(invalid_artifact)
+        self.assertTrue(
+            any("artifact.engagement_mode" in error for error in errors)
+        )
+        self.assertFalse(
+            schema.evidence_artifact_valid(
+                invalid_artifact["evidence_artifact"], valid
+            )
+        )
+
+    def test_legacy_v2_without_mode_stays_valid_and_confirmed(self):
+        legacy_artifact = copy.deepcopy(self._artifact())
+        legacy_artifact.pop("engagement_mode")
+        legacy = self._v1_finding(
+            schema_version=2,
+            confidence=1.0,
+            capability="sqli",
+            effects=["data_read", "db_access"],
+            risk=None,
+            source_action="",
+            evidence_artifact=legacy_artifact,
+        )
+        self.assertEqual(schema.validate_finding(legacy), [])
+        migrated = schema.migrate_finding(legacy)
+        self.assertEqual(migrated["schema_version"], 2)
+        self.assertNotIn("engagement_mode", migrated)
+        self.assertNotIn("engagement_mode", migrated["evidence_artifact"])
+        self.assertEqual(migrated["status"], "Confirmed")
+        self.assertEqual(migrated["confidence"], 1.0)
+        self.assertEqual(schema.validate_finding(migrated), [])
+
+    def test_future_schema_version_fails_closed(self):
+        valid = schema.migrate_finding(self._v1_finding())
+        future = copy.deepcopy(valid)
+        future["schema_version"] = 4
+        errors = schema.validate_finding(future)
+        self.assertTrue(any("schema_version" in error for error in errors))
+        with self.assertRaises(ValueError) as raised:
+            schema.migrate_finding(future)
+        self.assertIn("schema_version", str(raised.exception))
+        artifact_errors = schema.validate_evidence_artifact(
+            future["evidence_artifact"], future
+        )
+        self.assertTrue(
+            any("schema_version" in error for error in artifact_errors)
+        )
+        with self.assertRaises(ValueError):
+            schema.merge_findings(valid, future)
+        downgraded_errors = schema.validate_evidence_artifact(
+            future["evidence_artifact"], future, schema_version=2
+        )
+        self.assertTrue(
+            any("schema_version" in error for error in downgraded_errors)
+        )
+
+    def test_v3_migrate_requires_explicit_modes_and_rejects_conflicts(self):
+        valid = schema.migrate_finding(self._v1_finding())
+        missing_root = copy.deepcopy(valid)
+        missing_root.pop("engagement_mode")
+        with self.assertRaises(ValueError):
+            schema.migrate_finding(missing_root)
+
+        missing_artifact = copy.deepcopy(valid)
+        missing_artifact["evidence_artifact"].pop("engagement_mode")
+        with self.assertRaises(ValueError):
+            schema.migrate_finding(missing_artifact)
+
+        conflicting = copy.deepcopy(valid)
+        conflicting["engagement_mode"] = "client"
+        with self.assertRaises(ValueError):
+            schema.migrate_finding(conflicting)
+
+    def test_merge_rejects_v3_engagement_mode_conflict(self):
+        left = schema.migrate_finding(self._v1_finding())
+        right = copy.deepcopy(left)
+        right["engagement_mode"] = "client"
+        right["evidence_artifact"]["engagement_mode"] = "client"
+        with self.assertRaises(ValueError) as raised:
+            schema.merge_findings(left, right)
+        self.assertIn("engagement_mode conflict", str(raised.exception))
+        with self.assertRaises(ValueError) as raised_many:
+            schema.merge_many([left, right])
+        self.assertIn("engagement_mode conflict", str(raised_many.exception))
+
+    def test_chain_fields_are_forbidden_in_artifacts(self):
+        valid = schema.migrate_finding(self._v1_finding())
+        for field in (
+            "previous_digest",
+            "previous_sha256",
+            "chain",
+            "chain_truncated",
+            "pruned_count",
+        ):
+            with self.subTest(field=field):
+                artifact = copy.deepcopy(valid["evidence_artifact"])
+                artifact[field] = "forbidden"
+                errors = schema.validate_evidence_artifact(artifact, valid)
+                self.assertTrue(
+                    any(field in error for error in errors), errors
+                )
 
     def test_merge_keeps_strongest_signal(self):
         existing = schema.migrate_finding(

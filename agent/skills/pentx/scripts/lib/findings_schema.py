@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Findings schema v2: capability inference, evidence integrity, redaction and validation."""
+"""Findings schema v3: capability inference, evidence integrity, redaction and validation."""
 
 from __future__ import annotations
 
@@ -12,13 +12,105 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Pattern, Sequence, Tuple, Union
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+LEGACY_SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = (1, 2, 3)
 DEFAULT_ARTIFACT_MAX_CHARS = 8192
 ENGAGEMENT_MODES = ("client", "lab", "ctf")
+FORBIDDEN_ARTIFACT_CHAIN_FIELDS = (
+    "previous_digest",
+    "previous_sha256",
+    "previous_hash",
+    "chain",
+    "chain_truncated",
+    "chain_hash",
+    "chain_index",
+    "pruned_count",
+)
 
 
 class EngagementModeError(ValueError):
     """Raised when an engagement mode value is invalid."""
+
+
+class SchemaVersionError(ValueError):
+    """Raised when a finding schema version is invalid or unsupported."""
+
+
+def _parse_schema_version(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SchemaVersionError(
+            f"schema_version must be an integer, got {value!r}"
+        )
+    if value < 1:
+        raise SchemaVersionError(f"schema_version must be >= 1, got {value}")
+    if value > SCHEMA_VERSION:
+        raise SchemaVersionError(
+            f"unsupported future schema_version {value}; "
+            f"maximum supported is {SCHEMA_VERSION}"
+        )
+    return value
+
+
+def _finding_schema_version(
+    finding: Dict[str, Any], *, default: int = 1
+) -> int:
+    if (
+        not isinstance(finding, dict)
+        or "schema_version" not in finding
+        or finding.get("schema_version") is None
+    ):
+        return default
+    return _parse_schema_version(finding.get("schema_version"))
+
+
+def _validation_schema_version(
+    finding: Any, schema_version: Optional[Any] = None
+) -> int:
+    versions: List[int] = []
+    if isinstance(finding, dict):
+        versions.append(
+            _finding_schema_version(finding, default=LEGACY_SCHEMA_VERSION)
+        )
+    if schema_version is not None:
+        versions.append(_parse_schema_version(schema_version))
+    if not versions:
+        return LEGACY_SCHEMA_VERSION
+    return max(versions)
+
+
+def _engagement_mode_state(
+    mapping: Any,
+) -> Tuple[str, Optional[str]]:
+    if not isinstance(mapping, dict) or "engagement_mode" not in mapping:
+        return "missing", None
+    raw = mapping.get("engagement_mode")
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return "missing", None
+    try:
+        normalized = normalize_engagement_mode(raw)
+    except EngagementModeError:
+        return "invalid", None
+    return "valid", normalized
+
+
+def _engagement_mode_errors(
+    mapping: Any, *, label: str, required: bool
+) -> List[str]:
+    state, _ = _engagement_mode_state(mapping)
+    if state == "missing":
+        if required:
+            return [
+                f"{label}.engagement_mode is required for "
+                f"schema_version {SCHEMA_VERSION}"
+            ]
+        return []
+    if state == "invalid":
+        return [
+            f"{label}.engagement_mode must be one of: "
+            + ", ".join(ENGAGEMENT_MODES)
+        ]
+    return []
 
 
 def normalize_engagement_mode(value: Any) -> Optional[str]:
@@ -629,11 +721,39 @@ def validate_evidence_artifact(
     finding: Optional[Dict[str, Any]] = None,
     *,
     base_dir: Optional[Union[str, Path]] = None,
+    schema_version: Optional[int] = None,
 ) -> List[str]:
     errors: List[str] = []
     if not isinstance(artifact, dict):
         return ["evidence artifact must be a dict"]
     finding = finding if isinstance(finding, dict) else {}
+    try:
+        effective_version = _validation_schema_version(
+            finding if isinstance(finding, dict) and finding else None,
+            schema_version,
+        )
+    except SchemaVersionError as exc:
+        return [str(exc)]
+    for key in FORBIDDEN_ARTIFACT_CHAIN_FIELDS:
+        if key in artifact:
+            errors.append(f"artifact.{key} is forbidden in evidence artifacts")
+    require_mode = effective_version >= SCHEMA_VERSION
+    errors.extend(
+        _engagement_mode_errors(
+            artifact, label="artifact", required=require_mode
+        )
+    )
+    if require_mode and isinstance(finding, dict):
+        finding_state, finding_mode = _engagement_mode_state(finding)
+        artifact_state, artifact_mode = _engagement_mode_state(artifact)
+        if (
+            finding_state == "valid"
+            and artifact_state == "valid"
+            and finding_mode != artifact_mode
+        ):
+            errors.append(
+                "artifact.engagement_mode conflicts with finding.engagement_mode"
+            )
 
     tool = _first_value(artifact, _TOOL_KEYS)
     tool_version = _first_value(artifact, _TOOL_VERSION_KEYS)
@@ -756,8 +876,14 @@ def evidence_artifact_valid(
     finding: Optional[Dict[str, Any]] = None,
     *,
     base_dir: Optional[Union[str, Path]] = None,
+    schema_version: Optional[int] = None,
 ) -> bool:
-    return not validate_evidence_artifact(artifact, finding, base_dir=base_dir)
+    return not validate_evidence_artifact(
+        artifact,
+        finding,
+        base_dir=base_dir,
+        schema_version=schema_version,
+    )
 
 
 def make_evidence_artifact(
@@ -1155,11 +1281,69 @@ def migrate_finding(
 ) -> Dict[str, Any]:
     if not isinstance(finding, dict):
         raise TypeError("finding must be a dict")
+    source_version = _finding_schema_version(finding, default=1)
     out = redact_finding(finding, extra_patterns=extra_patterns)
-    out["schema_version"] = SCHEMA_VERSION
-
     artifact_field, artifact, out = _extract_artifact(out)
-    _normalize_finding_engagement_mode(out)
+    if isinstance(artifact, dict):
+        for key in FORBIDDEN_ARTIFACT_CHAIN_FIELDS:
+            if key in artifact:
+                raise EvidenceArtifactError(
+                    f"artifact.{key} is forbidden in evidence artifacts"
+                )
+    root_state, root_mode = _engagement_mode_state(out)
+    artifact_state, artifact_mode = (
+        _engagement_mode_state(artifact)
+        if isinstance(artifact, dict)
+        else ("missing", None)
+    )
+    if source_version >= SCHEMA_VERSION:
+        if root_state == "missing":
+            raise EngagementModeError(
+                "finding.engagement_mode is required for "
+                f"schema_version {SCHEMA_VERSION}"
+            )
+        if root_state == "invalid":
+            raise EngagementModeError(
+                "finding.engagement_mode must be one of: "
+                + ", ".join(ENGAGEMENT_MODES)
+            )
+        if isinstance(artifact, dict):
+            if artifact_state == "missing":
+                raise EngagementModeError(
+                    "artifact.engagement_mode is required for "
+                    f"schema_version {SCHEMA_VERSION}"
+                )
+            if artifact_state == "invalid":
+                raise EngagementModeError(
+                    "artifact.engagement_mode must be one of: "
+                    + ", ".join(ENGAGEMENT_MODES)
+                )
+            if root_mode != artifact_mode:
+                raise EngagementModeError(
+                    "engagement_mode conflict within finding: "
+                    f"finding={root_mode}, artifact={artifact_mode}"
+                )
+        target_version = SCHEMA_VERSION
+        _normalize_finding_engagement_mode(out)
+        _set_finding_engagement_mode(out, root_mode)
+    else:
+        valid_modes = {
+            mode
+            for state, mode in (
+                (root_state, root_mode),
+                (artifact_state, artifact_mode),
+            )
+            if state == "valid" and mode
+        }
+        has_invalid_mode = "invalid" in (root_state, artifact_state)
+        if valid_modes and not has_invalid_mode and len(valid_modes) == 1:
+            target_version = SCHEMA_VERSION
+            _normalize_finding_engagement_mode(out)
+            _set_finding_engagement_mode(out, next(iter(valid_modes)))
+        else:
+            target_version = LEGACY_SCHEMA_VERSION
+            _normalize_finding_engagement_mode(out)
+    out["schema_version"] = target_version
 
     original_status = str(out.get("status", ""))
     status, status_reason = normalize_status_detail(
@@ -1206,8 +1390,20 @@ def validate_finding(
     for field in REQUIRED_FIELDS:
         if field not in finding or finding[field] is None:
             errors.append(f"missing field: {field}")
-    if finding.get("schema_version") != SCHEMA_VERSION:
-        errors.append(f"schema_version must be {SCHEMA_VERSION}")
+    schema_version: Optional[int]
+    try:
+        schema_version = _finding_schema_version(finding, default=1)
+    except SchemaVersionError as exc:
+        errors.append(str(exc))
+        schema_version = None
+    if schema_version is not None:
+        errors.extend(
+            _engagement_mode_errors(
+                finding,
+                label="finding",
+                required=schema_version >= SCHEMA_VERSION,
+            )
+        )
     confidence = finding.get("confidence")
     if not isinstance(confidence, (int, float)) or not 0.0 <= float(confidence) <= 1.0:
         errors.append("confidence must be within [0, 1]")
@@ -1220,8 +1416,13 @@ def validate_finding(
     if status not in ALLOWED_STATUSES:
         errors.append(f"status must be one of: {', '.join(ALLOWED_STATUSES)}")
     _, artifact = _locate_artifact(finding)
-    if artifact is not None:
-        artifact_errors = validate_evidence_artifact(artifact, finding, base_dir=base_dir)
+    if artifact is not None and schema_version is not None:
+        artifact_errors = validate_evidence_artifact(
+            artifact,
+            finding,
+            base_dir=base_dir,
+            schema_version=schema_version,
+        )
         for error in artifact_errors:
             errors.append(f"evidence_artifact: {error}")
     if status == CONFIRMED:
@@ -1312,8 +1513,13 @@ def merge_findings(
     left = migrate_finding(existing, base_dir=base_dir, extra_patterns=extra_patterns)
     right = migrate_finding(incoming, base_dir=base_dir, extra_patterns=extra_patterns)
     merged_engagement_mode = _merge_engagement_modes(left, right)
+    target_version = (
+        SCHEMA_VERSION if merged_engagement_mode else LEGACY_SCHEMA_VERSION
+    )
 
     out = dict(left)
+    out["schema_version"] = target_version
+    _set_finding_engagement_mode(out, merged_engagement_mode)
     left_status = str(left.get("status", ""))
     right_status = str(right.get("status", ""))
     out["status"] = (
@@ -1370,7 +1576,10 @@ def merge_findings(
         ):
             chosen_artifact = copy.deepcopy(left_artifact)
         if chosen_artifact is not None:
+            if merged_engagement_mode:
+                chosen_artifact["engagement_mode"] = merged_engagement_mode
             out["evidence_artifact"] = chosen_artifact
+            out["schema_version"] = target_version
             out["status"] = normalize_status(
                 out["status"], out, base_dir=base_dir
             )
@@ -1444,7 +1653,7 @@ def merge_findings(
         out["status"] = final_status
         out.pop("status_reason", None)
     _set_finding_engagement_mode(out, merged_engagement_mode)
-    out["schema_version"] = SCHEMA_VERSION
+    out["schema_version"] = target_version
     return out
 
 

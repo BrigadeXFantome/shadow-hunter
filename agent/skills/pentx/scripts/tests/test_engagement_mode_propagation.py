@@ -144,6 +144,7 @@ class EngagementModeStoreTests(unittest.TestCase):
         )
         finding_row = store.get_all()[0]
         self.assertEqual(finding_row["key"], key)
+        self.assertEqual(finding_row["schema_version"], 3)
         self.assertEqual(finding_row["engagement_mode"], "lab")
         self.assertEqual(
             finding_row["evidence_artifact"]["engagement_mode"], "lab"
@@ -205,6 +206,8 @@ class EngagementModeStoreTests(unittest.TestCase):
             evidence_artifact=artifact(),
         )
         stored = store.get_all()[0]
+        self.assertEqual(stored["schema_version"], 2)
+        self.assertEqual(stored["status"], "Confirmed")
         self.assertNotIn("engagement_mode", stored)
         self.assertNotIn("engagement_mode", stored["evidence_artifact"])
 
@@ -275,6 +278,7 @@ class EngagementModeStoreTests(unittest.TestCase):
         before = path.read_text()
 
         merged = FindingsStore.merge_dirs([legacy_dir], engagement_mode="LAB")
+        self.assertEqual(merged[0]["schema_version"], 3)
         self.assertEqual(merged[0]["engagement_mode"], "lab")
         self.assertEqual(merged[0]["evidence_artifact"]["engagement_mode"], "lab")
         self.assertEqual(path.read_text(), before)
@@ -282,8 +286,16 @@ class EngagementModeStoreTests(unittest.TestCase):
         merged = FindingsStore.merge_dirs(
             [legacy_dir], context=context("CTF")
         )
+        self.assertEqual(merged[0]["schema_version"], 3)
         self.assertEqual(merged[0]["engagement_mode"], "ctf")
         self.assertEqual(merged[0]["evidence_artifact"]["engagement_mode"], "ctf")
+
+        legacy_merged = FindingsStore.merge_dirs([legacy_dir])
+        self.assertEqual(legacy_merged[0]["schema_version"], 2)
+        self.assertNotIn("engagement_mode", legacy_merged[0])
+        self.assertNotIn(
+            "engagement_mode", legacy_merged[0]["evidence_artifact"]
+        )
 
     def test_merge_dirs_rejects_conflicting_modes(self):
         lab_dir = self.root / "lab"

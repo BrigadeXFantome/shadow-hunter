@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 pentx_common.py — Shared library for all pentx phases.
-Provides: findings store (JSONL v2), HTTP helpers, PoC capture, fallback scanners.
+Provides: findings store (JSONL v3), HTTP helpers, PoC capture, fallback scanners.
 """
 
 import json
@@ -128,6 +128,7 @@ def _apply_engagement_mode(
 ) -> None:
     if not mode:
         return
+    finding["schema_version"] = findings_schema.SCHEMA_VERSION
     finding["engagement_mode"] = mode
     _, artifact = findings_schema._locate_artifact(finding)
     if isinstance(artifact, dict):
@@ -245,6 +246,11 @@ class FindingsStore:
                 continue
             try:
                 finding = self._prepare_finding(json.loads(line))
+            except (
+                findings_schema.SchemaVersionError,
+                findings_schema.EngagementModeError,
+            ):
+                raise
             except Exception:
                 continue
             key = finding.get("key")
@@ -283,6 +289,11 @@ class FindingsStore:
                 continue
             try:
                 finding = self._prepare_finding(json.loads(line))
+            except (
+                findings_schema.SchemaVersionError,
+                findings_schema.EngagementModeError,
+            ):
+                raise
             except Exception:
                 continue
             key = finding.get("key")
@@ -336,6 +347,11 @@ class FindingsStore:
                 for key in sorted(self._by_key):
                     try:
                         prepared = self._prepare_finding(self._by_key[key])
+                    except (
+                        findings_schema.SchemaVersionError,
+                        findings_schema.EngagementModeError,
+                    ):
+                        raise
                     except Exception:
                         prepared = findings_schema.redact_finding(
                             self._by_key[key],
@@ -381,10 +397,19 @@ class FindingsStore:
                     existing_mode = findings_schema.normalize_engagement_mode(
                         raw_mode
                     )
-                except findings_schema.EngagementModeError:
-                    existing_mode = None
+                except findings_schema.EngagementModeError as exc:
+                    raise EngagementModeError(
+                        "artifact.engagement_mode must be one of: "
+                        + ", ".join(findings_schema.ENGAGEMENT_MODES)
+                    ) from exc
                 if existing_mode is not None:
                     artifact["engagement_mode"] = existing_mode
+        if isinstance(artifact, dict):
+            for key in findings_schema.FORBIDDEN_ARTIFACT_CHAIN_FIELDS:
+                if key in artifact:
+                    raise findings_schema.EvidenceArtifactError(
+                        f"artifact.{key} is forbidden"
+                    )
         if (
             requested_mode
             and existing_mode
@@ -569,9 +594,15 @@ class FindingsStore:
         resolved_mode = explicit_mode or context_mode
         if isinstance(selected_artifact, dict):
             selected_artifact = copy.deepcopy(selected_artifact)
-            artifact_mode = _stored_engagement_mode(
-                selected_artifact.get("engagement_mode")
+            artifact_state, artifact_mode = (
+                findings_schema._engagement_mode_state(selected_artifact)
             )
+            if artifact_state == "invalid":
+                raise EngagementModeError(
+                    "artifact.engagement_mode must be one of: "
+                    + ", ".join(findings_schema.ENGAGEMENT_MODES)
+                )
+            artifact_mode = artifact_mode if artifact_state == "valid" else None
             if (
                 explicit_mode
                 and artifact_mode
@@ -638,7 +669,11 @@ class FindingsStore:
                 if placeholder:
                     selected_artifact["placeholder"] = True
         finding: Dict[str, Any] = {
-            "schema_version": findings_schema.SCHEMA_VERSION,
+            "schema_version": (
+                findings_schema.SCHEMA_VERSION
+                if resolved_mode
+                else findings_schema.LEGACY_SCHEMA_VERSION
+            ),
             "key": key,
             "host": host,
             "port": port,
@@ -769,8 +804,8 @@ class FindingsStore:
             explicit_mode = findings_schema.normalize_engagement_mode(
                 engagement_mode
             )
-            _, existing_artifact = findings_schema.locate_evidence_artifact(
-                finding
+            artifact_field, existing_artifact = (
+                findings_schema.locate_evidence_artifact(finding)
             )
             artifact_mode = (
                 _stored_engagement_mode(
@@ -809,8 +844,29 @@ class FindingsStore:
                 "poc_request": safe_request,
                 "poc_response": safe_response,
             }
-            if resolved_mode and finding.get("engagement_mode") != resolved_mode:
-                fields["engagement_mode"] = resolved_mode
+            if resolved_mode:
+                if finding.get("schema_version") != findings_schema.SCHEMA_VERSION:
+                    fields["schema_version"] = findings_schema.SCHEMA_VERSION
+                if finding.get("engagement_mode") != resolved_mode:
+                    fields["engagement_mode"] = resolved_mode
+                if (
+                    isinstance(existing_artifact, dict)
+                    and existing_artifact.get("engagement_mode") != resolved_mode
+                ):
+                    updated_artifact = copy.deepcopy(existing_artifact)
+                    updated_artifact["engagement_mode"] = resolved_mode
+                    if artifact_field == "evidence":
+                        evidence_value = finding.get("evidence")
+                        if isinstance(evidence_value, dict) and isinstance(
+                            evidence_value.get("artifact"), dict
+                        ):
+                            updated_evidence = copy.deepcopy(evidence_value)
+                            updated_evidence["artifact"] = updated_artifact
+                            fields["evidence"] = updated_evidence
+                        else:
+                            fields["evidence"] = updated_artifact
+                    elif artifact_field in ("evidence_artifact", "artifact"):
+                        fields[artifact_field] = updated_artifact
             if applied_patterns:
                 existing = finding.get("redaction")
                 existing_patterns: List[str] = []
@@ -1053,6 +1109,11 @@ class FindingsStore:
                         json.loads(line),
                         base_dir=base_dir,
                     )
+                except (
+                    findings_schema.SchemaVersionError,
+                    findings_schema.EngagementModeError,
+                ):
+                    raise
                 except Exception:
                     continue
                 artifact_field, artifact = findings_schema.locate_evidence_artifact(finding)

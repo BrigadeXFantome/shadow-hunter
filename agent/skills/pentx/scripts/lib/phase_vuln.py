@@ -19,7 +19,7 @@ from urllib.parse import urlparse, quote, urlencode, urljoin
 try:
     from bs4 import BeautifulSoup
 except ImportError:
-    BeautifulSoup = None
+    BeautifulSoup = None  # type: ignore[assignment, misc]
 from pentx_common import (
     run_cmd,
     command_available,

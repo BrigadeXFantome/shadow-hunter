@@ -227,6 +227,7 @@ written separately to `evidence/<sha256>.txt`, mode `0600`):
   "captured_at": "2026-12-15T00:05:00Z",
   "mission_id": "msn_01",
   "action_id": "act_01",
+  "engagement_mode": "lab",
   "redaction": {
     "applied": true,
     "patterns": ["authorization_header", "cookie_header"]
@@ -268,8 +269,24 @@ Invariants:
   stale alternate timestamp keys. Invalid candidates downgrade to `Suspected`
   (`artifact_invalid`) and are never promoted. Refresh adds no
   chain/compaction fields (`previous_digest`, `previous_sha256`, `chain`,
-  `chain_truncated`, `pruned_count`); `SCHEMA_VERSION` remains `2` and
-  `engagement_mode` is not required in artifacts.
+  `chain_truncated`, `pruned_count`).
+- Versioned engagement provenance (ADR-0017): findings use
+  `SCHEMA_VERSION = 3`, `LEGACY_SCHEMA_VERSION = 2`, and
+  `SUPPORTED_SCHEMA_VERSIONS = (1, 2, 3)`. New writes carrying a mode store
+  `schema_version: 3` and one of `ENGAGEMENT_MODES = ("client", "lab", "ctf")`
+  on both the finding and its evidence artifact; values are trimmed and
+  lowercased. Missing or invalid modes on a v3 finding/artifact, or any
+  disagreement among finding, artifact, explicit argument, and context, raise
+  `EngagementModeError` instead of selecting silently.
+- Legacy compatibility: v1/v2 records remain readable, and a v2 finding and
+  artifact without `engagement_mode` remain valid and may stay `Confirmed`.
+  Migration does not invent or backfill a mode. Supplying an explicit mode on a
+  new write or merge promotes the result to v3 and propagates it to the
+  artifact; merging distinct modes raises `engagement_mode conflict`.
+- Future versions fail closed: values greater than 3, booleans, non-integers,
+  and versions below 1 are rejected with `SchemaVersionError` /
+  `schema_version` errors during validation, migration, artifact validation,
+  merge, and store loading.
 - Redaction: `make_evidence_artifact()` applies the centralized redaction pass
   to raw output, `command` (string or each list/tuple element), and `target`
   before hashing and persistence. `redaction.patterns` is the sorted unique
@@ -278,6 +295,60 @@ Invariants:
   `redaction.applied = false` marker MUST be preserved and never promoted to
   `true`, and reports remain fail-closed when redaction is unverified. No raw
   secrets appear in reports.
+
+## Evidence audit journal
+
+Evidence lifecycle events are stored beside `findings.jsonl` in
+`evidence_audit.jsonl` (`audit_journal.AUDIT_FILENAME`). This ledger is
+independent of the finding schema and of `mission/retention.jsonl`: finding
+schema version is `3`, while the audit journal uses
+`audit_journal.SCHEMA_VERSION = 1` and a genesis previous hash of
+`GENESIS_HASH = "0" * 64`.
+
+Each line is canonical JSON with exactly these fields:
+
+```json
+{
+  "schema_version": 1,
+  "seq": 1,
+  "event_type": "artifact_stored",
+  "timestamp": "2026-12-30T00:00:00Z",
+  "artifact_id": "abc123",
+  "artifact_hash": "<digest>",
+  "artifact_sha256": "sha256:<digest>",
+  "engagement_mode": "lab",
+  "result": "ok",
+  "details": {},
+  "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "hash": "<sha256 of canonical record without hash>"
+}
+```
+
+Invariants:
+
+- Append-only and hash-chained: `seq` is contiguous, `prev_hash` links each
+  record to the previous canonical record hash, and `hash` is the SHA-256 of
+  the canonical JSON body without `hash`. Appends hold a thread/process lock,
+  use private permissions (`0600` file, `0700` directory where created), and
+  fsync before reporting success. Verification rejects modified, missing,
+  reordered, truncated, empty, binary, malformed, or hash-invalid records.
+- Fail-closed lifecycle: store writes and refreshes append
+  `artifact_stored`/`artifact_refreshed`; pruning appends
+  `artifact_prune_intent`/`artifact_pruned` and
+  `proposal_prune_intent`/`proposal_pruned`. A failed append or corrupt chain
+  blocks the evidence mutation or deletion.
+- Secret-free and bounded: audit records reject forbidden raw/secret detail
+  keys including `raw_output`, `artifact_content`, `content`, `payload`,
+  `poc`, `poc_request`, `poc_response`, `request`, `response`, `headers`,
+  `cookies`, `token`, `password`, `secret`, `stdout`, and `stderr`; nested
+  values are limited to depth 5, 64 items, and 512-character strings. Text
+  fields are scanned by the findings secret detector.
+- Read-only operations do not create the journal or retention ledger:
+  `verify_evidence_audit()`, `verify_audit_chain()`, inventory, and store
+  initialization only verify existing files when present.
+- `evidence_audit.py` is the compatibility import surface; the implementation
+  lives in `audit_journal.py` with typed `AuditJournalError`,
+  `IntegrityError`, and `JournalWriteError`.
 
 ## Storage retention and snapshot schema
 

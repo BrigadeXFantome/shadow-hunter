@@ -92,6 +92,28 @@ reintegrated and the final `phase_vuln.py` change pending review. D4 is merged
 via PR #64 (`1819bca`) and is no longer a
 proposal; D5 and E1–E4 remain proposals only. `main` is at `f3bdc93`.
 
+## Lot 3 evidence schema and audit journal (2026-12-30)
+
+Branch `feat/lot3-schema-audit`; decision [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md).
+Lots 3A-1 (`943685c`), 3A-2 (`5cde5ff`) and 3B (`a33d7df`) implement:
+
+- Findings schema v3 with explicit `client`/`lab`/`ctf` `engagement_mode`
+  propagation and conflict rejection; v1/v2 findings remain readable without
+  invented modes, v2 without mode may stay `Confirmed`, and versions above 3
+  fail closed.
+- Store compatibility and merges without rewriting source files, including
+  mode propagation through memory stores, `set_poc()`, and directory merges.
+- `evidence_audit.jsonl`: canonical, locked, private, fsynced, append-only
+  hash-chained journal (`schema_version = 1`) for evidence writes, refreshes,
+  and prune intent/result; read-only checks create no ledger and audit failure
+  blocks evidence mutation.
+
+Release checks: targeted tests for schema/mode/store/journal/docs consistency,
+full suite, `git diff --check`, and verification that no raw/secret content is
+recorded. Migration is read-only for archives: do not bulk-rewrite v2 findings
+or invent modes; v3 records require a mode. Rollback keeps v2 readable, while
+older binaries intentionally reject v3 rather than silently down-converting.
+
 ## S5-5 release checklist (2026-12-24)
 
 Scope: documentation honesty and release readiness for `pentx-autonomy-s5`.

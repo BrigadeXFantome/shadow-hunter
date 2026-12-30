@@ -15,6 +15,7 @@ A `Confirmed` finding requires:
 - command/request and target;
 - UTC timestamp;
 - mission/action ID;
+- engagement mode (`client`, `lab`, or `ctf`) for schema v3 records;
 - redaction metadata.
 
 Artifacts are content-addressed and stored with restricted permissions.
@@ -26,6 +27,16 @@ the public `Confirmed` → `Suspected` downgrade on ingestion without repair
 evidence; changed content refreshes coherent UTC `timestamp`/`captured_at`.
 `redaction.patterns` is the sorted union across raw output, command, and target,
 and `redaction.applied = false` is preserved as fail-closed.
+
+Schema v3 (ADR-0017) makes `engagement_mode` explicit on new findings and
+artifacts. Missing/invalid modes and cross-context merge conflicts fail closed;
+legacy v1/v2 findings remain readable without invented modes, and versions
+above 3 are rejected. Reports continue to require a replayable artifact before
+rendering `Confirmed`. Evidence writes, refreshes, and prunes are also appended
+to `evidence_audit.jsonl`, a hash-chained, secret-free lifecycle journal
+(`schema_version = 1`) that is never rendered as report content. A corrupt or
+unwritable journal blocks the related evidence mutation; read-only
+verification leaves no new ledger files.
 
 On load, `findings_schema.migrate_finding()` normalizes findings: a `Confirmed`
 finding without a valid replayable artifact is downgraded to `Suspected`, so
@@ -107,3 +118,7 @@ optional mission context. The Markdown mirror is generated from the same model.
 - HTML payload escaped.
 - Exec summary labels/ranges preserved.
 - Redaction failure → fail closed.
+- Schema v3 mode missing/conflicting or future version → fail closed; legacy
+  v2 without mode remains `Confirmed`.
+- Evidence audit journal corruption or failed append → mutation blocked;
+  journal records contain no raw/secret fields.

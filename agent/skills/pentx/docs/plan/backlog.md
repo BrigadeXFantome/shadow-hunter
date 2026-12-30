@@ -286,6 +286,18 @@ manuel/nightly, jamais dans la CI PR par défaut.
 | D3b/D3d follow-ups | Correctifs des défauts préexistants D3b | done | PR #77 (`4a93593`, HTTP brut, `--skip-nuclei`, isolation réseau opt-in `--offline`/`--loopback-only`), PR #79 (`3a41b15`, profil de gate avant profil runtime), PR #80 (`78c80e8`, `portid` XML nmap) et PR #81 (`b865414`, garde CSRF/import BeautifulSoup) fusionnées dans `main` ; D3b et D3d clôturés |
 | Quasi-réel loopback | Validation quasi-réelle opt-in | done | PR #78 (`4ef177e`) : `scripts/quasi_real_validation.py` désactivé par défaut (`--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`, `--report`), garde loopback interne, rapport JSON rédigé ; n'accepte pas `--loopback-only` (mode réseau distinct de `pentx.py`, PR #77) |
 
+## Lot 3 — schéma findings v3, mode d'engagement et audit des preuves
+
+Décision normative : [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md)
+et [résumé FR](adr-0017-summary.md). Branche `feat/lot3-schema-audit`.
+
+| ID | Tâche | Statut | Notes |
+|---|---|---|---|
+| 3A-1 | Schéma findings v3 et propagation de `engagement_mode` | done | `943685c` : `SCHEMA_VERSION = 3`, modes `client`/`lab`/`ctf`, compatibilité v1/v2 sans invention, rejet des versions futures/conflits, propagation contexte → finding/artefact, champs de chaînage interdits dans les artefacts |
+| 3A-2 | Persistance et fusion `FindingsStore` v3 | done | `5cde5ff` : nouvelles écritures avec mode en v3, ajouts legacy sans mode conservés en v2 et `Confirmed`, promotion/propagation explicite, fusions de répertoires sans réécriture des sources, conflits rejetés |
+| 3B | Journal d'audit des preuves `evidence_audit.jsonl` | done | `a33d7df` : `audit_journal.py` et compatibilité `evidence_audit.py`, JSONL canonique hash-chaîné `schema_version = 1`, verrouillage/fsync/`0600`, vérification d'intégrité, rejet des champs secrets/bruts, événements store/prune, échec d'audit bloquant les mutations |
+| 3C | ADR-0017, alignement documentaire et garde-fous de cohérence | en attente de revue | ADR-0017 + résumé FR, mise à jour design/plan/statut/risques/acceptation/release/testing, README/SKILL/CHANGELOG et `test_docs_consistency.py` alignés sur les constantes runtime |
+
 ## Propositions D5 et E1–E4 (à valider — sans engagement)
 
 Ces éléments sont des **propositions à valider** et non des tâches planifiées :

@@ -16,6 +16,15 @@ D2 (ADR-0015) is complete: D2a (PR #69), D2b-1 (PR #70, `3e5eba3`), and D2b-2
 The contracts under "Deferred post-D4
 contracts" are proposals only and are not implemented.
 
+Lot 3 evidence contracts (2026-12-30, ADR-0017): `findings_schema.py` exposes
+schema v3 with explicit `client`/`lab`/`ctf` `engagement_mode` propagation and
+conflict rejection, while legacy v1/v2 data remains readable and future
+versions fail closed. `audit_journal.py` (with compatibility module
+`evidence_audit.py`) defines the locked, private, append-only hash-chained
+`evidence_audit.jsonl` (`schema_version = 1`) used by `FindingsStore` for
+`artifact_stored`, `artifact_refreshed`, `artifact_prune_intent`,
+`artifact_pruned`, `proposal_prune_intent`, and `proposal_pruned` events.
+
 ## Runtime contracts (C1)
 
 Shared immutable values live in `scripts/lib/runtime_contracts.py` (ADR-0013).
@@ -394,6 +403,32 @@ AttestationResult`
 - HTML is escaped.
 - The executive summary is one page and print-ready.
 - No secrets in any output.
+- New evidence-backed findings use schema v3 with an explicit
+  `engagement_mode` (`client`, `lab`, or `ctf`) on both finding and artifact;
+  invalid/missing modes, conflicting merges, and future schema versions fail
+  closed. Legacy v2 findings without a mode remain valid and may render as
+  `Confirmed` when their artifact validates.
+
+## Evidence audit journal
+
+`EvidenceAuditJournal(path)` (implementation `audit_journal.py`, compatibility
+exports in `evidence_audit.py`) owns `evidence_audit.jsonl`:
+
+- `SCHEMA_VERSION = 1`, `AUDIT_FILENAME = "evidence_audit.jsonl"`,
+  `GENESIS_HASH = "0" * 64`; every canonical JSONL record carries
+  `schema_version`, `seq`, `event_type`, `timestamp`, `artifact_id`,
+  `artifact_hash`, `artifact_sha256`, `engagement_mode`, `result`, `details`,
+  `prev_hash`, and `hash`.
+- `append_event()` / `append()` lock and fsync private storage before success;
+  `read_events()` and `verify_chain()` verify contiguous sequence numbers,
+  canonical hashes, and JSON/schema shape without creating absent files.
+- Raw or secret detail fields (`raw_output`, `payload`, `headers`, `cookies`,
+  tokens, passwords, requests/responses, stdout/stderr, etc.) are rejected;
+  nesting/items/string lengths are bounded. Typed failures are
+  `AuditJournalError`, `IntegrityError`, and `JournalWriteError`.
+- Store writes and prunes abort when journal verification or appending fails;
+  read-only verification never creates `evidence_audit.jsonl` or
+  `mission/retention.jsonl`.
 
 ## Error semantics
 

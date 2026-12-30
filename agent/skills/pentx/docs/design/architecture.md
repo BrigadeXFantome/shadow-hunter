@@ -42,6 +42,16 @@ The mission runtime remains single-agent and single-mission-branch;
 compensation operations run in a bounded spawned worker by default while the
 main runtime stays local.
 
+**Lot 3 evidence contracts (2026-12-30, ADR-0017):** findings use schema v3
+with explicit `client`/`lab`/`ctf` engagement modes propagated from execution
+context through findings, evidence artifacts, and merges. Legacy v1/v2 records
+remain readable without invented modes, conflicts and future schema versions
+fail closed, and `FindingsStore` records evidence lifecycle events in the
+locked, private, append-only hash-chained `evidence_audit.jsonl`
+(`schema_version = 1`). The journal is separate from `mission/retention.jsonl`
+and from finding payloads; audit corruption or a failed append blocks the
+corresponding write or prune.
+
 ## Components
 
 ```mermaid
@@ -82,7 +92,7 @@ flowchart TD
 | Asset Graph | Nodes/edges, confidence, event sourcing | No secrets; deterministic replay |
 | Dynamic Cost Engine | Lazy, versioned action cost | Invalidate on policy/graph change |
 | Planner | Goal selectors, search, alternatives | Deterministic; respects budget/confidence |
-| Evidence Store | Content-addressed artifacts | `Confirmed` requires artifact |
+| Evidence Store | Schema-v3 findings, content-addressed artifacts, mode propagation, evidence audit journal | No mode invention/conflict merge; `Confirmed` requires valid artifact; missing/raw secrets absent; audit integrity failure blocks mutations |
 | Report Generator | HTML/MD/JSON/exec summary | Redaction and HTML escaping |
 
 ## Execution path
@@ -103,8 +113,9 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 
 - **Operator ↔ agent**: signed mandate, authenticated approval API, dashboard.
 - **Agent ↔ target**: untrusted input, network responses, tool output.
-- **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key, and
-  operator-owned storage retention configuration/audit ledger (ADR-0015).
+- **Agent ↔ local storage**: WAL, ledger, graph, evidence, token, key,
+  `evidence_audit.jsonl` integrity chain, and operator-owned storage retention
+  configuration/audit ledger (ADR-0015, ADR-0017).
 - **Agent ↔ external tools**: subprocess boundaries, argument validation.
 - **Agent ↔ compensation adapters**: allowlisted adapters in a spawned worker
   by default, bounded JSON protocol, timeout/cancel/reap, and explicit opt-in
@@ -120,6 +131,8 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 | Corrupt WAL/ledger | `Integrity-Error`, stop execution |
 | Budget exhausted | Suspend branch; Auto-Pilot stops at 100% |
 | Missing evidence | `Suspected`, never `Confirmed` |
+| Missing/invalid/conflicting engagement mode or future finding schema | Typed error; fail closed before persistence/merge; legacy v2 without mode still reads |
+| Corrupt evidence audit chain or failed audit append | Abort evidence write/refresh/prune before mutation; no journal on read-only checks |
 | Tool timeout | Settle as failed/suspended; no blind retry |
 | Performance limit | `degraded` mode; no safety bypass |
 | Compensation failure | Notify operator; keep mission state; block/suspend branch |
@@ -139,7 +152,10 @@ The gate is a hard boundary. The planner cannot call the executor directly.
   `StorageRetentionConfig`.
 - `pentx storage status` is read-only and shows effective thresholds plus
   `default`/`config`/`env`/`cli` sources; `compact` and `prune` require
-  `--confirm` and audit mutations in `mission/retention.jsonl`.
+  `--confirm` and audit mutations in `mission/retention.jsonl`. Evidence
+  write/refresh/prune lifecycle events are additionally recorded in the
+  hash-chained `evidence_audit.jsonl` (ADR-0017), and journal integrity
+  failures block the corresponding evidence mutation.
 - Optional local Web dashboard binds loopback with token auth.
 - Performance targets are defined in ADR-0012 and measured by
   `benchmark_graph.py` and `benchmark_planner.py`.
@@ -159,6 +175,7 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/module_bindings.py` only validates immutable module-to-`CommandSpec` bindings against already registered code specs and declared module commands; it must not import or execute modules, paths, plugins, or entrypoints, mutate command registries, or grant authority.
 - `lib/compensation_runner.py` owns bounded worker spawning, allowlist validation, protocol framing, timeout/cancel/reap, and secret scanning; it must never use `shell=True` or fall back to in-process execution. `lib/compensation.py` must route capture/restore/verify and simulation through the configured runner by default and must not spawn processes directly.
 - `lib/storage_retention.py` owns centralized retention defaults, strict config resolution/validation/source tracking, policy types, ops rotation/readers, and the `mission/retention.jsonl` audit ledger; storage, compaction, rotation, evidence, and CLI code must consume its resolved configuration and must not embed retention threshold literals. `graph_compaction.py` coordinates immutable graph archives/checkpoints and crash-safe resume; `storage_cli.py` owns `storage status|compact|prune`.
+- `lib/findings_schema.py` owns finding schema versions, legacy compatibility, `engagement_mode` normalization/validation/propagation, merge conflict rules, and evidence artifact validation. `lib/audit_journal.py` owns canonical hashing, locking, private durable appends, verification, and secret-field rejection for `evidence_audit.jsonl`; `lib/evidence_audit.py` is its compatibility surface. `lib/pentx_common.py` composes both and must not bypass either contract.
 - New runtime dependencies require an ADR.
 
 ## Deferred architecture proposals (D5 / E1–E4 — not implemented)

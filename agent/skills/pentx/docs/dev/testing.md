@@ -155,11 +155,14 @@ quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
 deferred. D3a–D3d are merged and closed: D3c reintegrated all seven legacy
 modules, including the final `phase_vuln.py` via PR #89 (`5f1df3d`), leaving
 `omit = []`. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`),
-and PR #92 (`c349a54`). `main` is at `c349a54` (updated 2026-12-30); see
+and PR #92 (`c349a54`); Option A is merged via PR #93 (`8bc510e`). `main` is at
+`8bc510e` (updated 2026-12-30); see
 [`../plan/status.md`](../plan/status.md) for the single source of truth. D4 is
-merged (PR #64) and is not a proposal; D2c is deferred; D5 and E1–E4 remain
-proposals to validate. Before any implementation, each accepted proposal must
-add fail-closed tests. Required D2 coverage:
+merged (PR #64) and is not a proposal; D2c is deferred. D5 is a docs-only lot in
+review on `docs/lot-d5-architecture-adrs` (not merged): ADR-0018 is Accepted,
+ADR-0019 to ADR-0024 are Proposed, with no runtime code. E1–E4 remain proposals
+without implementation commitment. Before any implementation, each accepted ADR
+must have fail-closed tests. Required D2 coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
   defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge
@@ -272,24 +275,48 @@ via PR #89 `5f1df3d`):** the
   which is the distinct `pentx.py` network-isolation mode from PR #77.
   D3b and D3d are closed.
 
-**Existing deferred proposals (D5, E1–E4; D4 is merged via PR #64):**
+**Deferred tests tied to D5 ADRs (proposals only; D5 is docs-only and adds no
+runtime tests; D4 is merged via PR #64):**
 
-- `scope.propose`: evidence/justification required; auto-inclusion only for
-  targets covered by the initial signed mandate; operator approval required for
-  any expansion; denylist/forbidden-zone override attempts rejected; versioned
-  scope transitions and stale/ambiguous proposals rejected.
-- Mandatory traffic proxy: active-scope filtering and rate limiting at the
-  network boundary; bypass/proxy unavailable fails closed; replayable evidence
-  verifies and integrates with `ObservationService`.
-- Sandboxed shell/Kali: isolated ephemeral container, bounded resources, no host
-  secret/path escape, `BranchLease`/`ActorRef`/`request_id` correlation, stale
-  or mismatched context rejected before execution.
-- `tool.propose`: prototype cannot exit sandbox or be loaded directly; static
-  analysis/validation and operator approval are mandatory before promotion into
-  `ModuleRegistry`; failed/rejected promotion stays unrunnable.
-- Persistent planner / bounded orchestration (after D1 and D2b-2): deterministic
-  replay across restarts, bounded fan-out/depth/timeouts, duplicate-work and
-  stale-lease rejection, audit correlation.
+- E2a / [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md)
+  (Proposed, priority GO): `scope.propose` requires evidence/justification;
+  auto-inclusion only for targets in the initial signed mandate; asynchronous
+  operator approval for any expansion; denylist/forbidden-zone override rejected
+  fail-closed; immutable versions, CAS, stale/ambiguous/concurrent transitions
+  rejected; gate p95 < 20 ms and no proposal call on the normal hot path.
+- E2b / [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md)
+  (Proposed, conditional GO after E2a): active traffic traverses the proxy for
+  scope/rate enforcement, bypass/fallback/proxy unavailable/missing policy/
+  unverifiable proof fails closed, plain Termux lacks E2b; durable ordered
+  replayable evidence without secrets/payloads, offline `ObservationService`
+  verification, write failure blocks; dedicated budget p95 < 50 ms CI / < 150 ms
+  Termux (20 samples after 2 warm-ups, proxy minus direct baseline), ADR-0012
+  unchanged, no TLS interception.
+- E3a / [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md)
+  (Proposed, conditional GO under container runtime/security review): ephemeral
+  per-action container, read-only root, bounded workspace/tmpfs and explicit
+  CPU/memory/pids/time/FS/output/network limits, digest-pinned image, no host
+  secret/path/runtime socket; stale/mismatched `BranchLease`/`ActorRef`/
+  `request_id` rejected before execution; cleanup/orphan recovery; unavailable
+  isolation has no host fallback. ADR-0014 is not an OS sandbox.
+- E3b / [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md)
+  (Proposed, conditional GO after E3a/E2b): `tool.propose` sandbox-only; frozen
+  hash, static/supply-chain (AGPL/dependency) checks, sandbox validation,
+  operator approval bound to hashes; declarative `ModuleRegistry` promotion to
+  reviewed handlers/sandbox contract without dynamic import/plugin; untrusted
+  MCP no auto-launch; failed/rejected/revoked stays unrunnable.
+- E1 / [ADR-0023](../adr/0023-persistent-event-driven-planner.md) (Proposed,
+  study/ADR GO; implementation after D5 in a separate lot): schema-versioned,
+  hash-bound durable event-sourced planner; deterministic offline replay without
+  network/tools/mutations; intent durable before dispatch; duplicate
+  reconciliation, single writer via lease/epoch, stale writes rejected;
+  corrupted/inconsistent state fails closed without fallback (ADR-0015
+  retention); planner p95 < 100 ms, graph budgets unchanged.
+- E4 / [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md) (Proposed,
+  deferred after E1): depth ≤ 2, fan-out ≤ 4, nodes ≤ 21, active workers ≤ 4,
+  lease TTL 30 s default/300 s max, work-item timeout 60 s default/300 s max;
+  atomic budget subdivision ≤ parent; every action re-gated; stale/mismatched
+  results rejected; stop/kill/reap cascade and orphan recovery; no swarm.
 
 ## Lot 3 evidence schema, mode propagation, and audit journal
 
@@ -316,6 +343,12 @@ Reference: [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidenc
 - `test_docs_consistency.py`: asserts runtime schema/mode/journal constants and
   ADR-0017/index/summary references match the documentation, including the
   absence of stale schema-v2/optional-mode claims.
+- `test_docs_consistency.py` (D5 docs-only guard): asserts ADR-0018–0024 and
+  their French summaries exist, are linked from `docs/adr/README.md` and
+  `docs/plan/README.md`, have the required sections, ADR-0018 is `Accepted`,
+  ADR-0019–0024 are `Proposed`, the ADR-0018 matrix covers E2a/E2b/E3a/E3b/E1/E4
+  and R-22–R-28, D2c is deferred, ADR-0012 budgets are unchanged, and plaintext
+  references to `main` use `8bc510e`.
 
 ## Required security tests
 

@@ -69,9 +69,11 @@ PR #75 (`ba699e2`) with all seven legacy modules reintegrated, including
 `phase_vuln.py` via PR #89 (`5f1df3d`, `omit = []`), and D3d via PR #76
 (`3414ded`). The D3b defects and quasi-real runner are merged via PR #77–#81
 and #83–#89. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`),
-and PR #92 (`c349a54`). D4 is merged via PR #64 (`1819bca`) and is no longer a
-proposal; D2c is deferred; D5 and E1–E4 remain proposals only. `main` is at
-`c349a54` (updated 2026-12-30). See [`../plan/status.md`](../plan/status.md)
+and PR #92 (`c349a54`); Option A merged via PR #93 (`8bc510e`). D4 is merged via
+PR #64 (`1819bca`) and is no longer a proposal; D2c is deferred. D5 is docs-only
+in review on `docs/lot-d5-architecture-adrs` (ADR-0018 Accepted, ADR-0019–0024
+Proposed, no runtime code); E1–E4 remain proposals only. `main` is at `8bc510e`
+(updated 2026-12-30). See [`../plan/status.md`](../plan/status.md)
 for the single source of truth.
 
 ## Lot 3 evidence schema and audit journal (2026-12-30)
@@ -241,10 +243,12 @@ completing D2 (D2c deferred).
   redacted JSON report). `--loopback-only` is the separate `pentx.py`
   network-isolation mode from PR #77, not a quasi-real runner flag. D3b and
   D3d are closed; D3c is closed with all seven legacy modules reintegrated,
-  including `phase_vuln.py` via PR #89 (`5f1df3d`). Lots 1–3 are merged via
-  PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`). D4 is merged
-  via PR #64 (`1819bca`) and is no longer a proposal; D2c is deferred; D5 and
-  E1–E4 remain proposals only, not committed functionality.
+  including   `phase_vuln.py` via PR #89 (`5f1df3d`). Lots 1–3 are merged via
+  PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`); Option A is
+  merged via PR #93 (`8bc510e`). D4 is merged via PR #64 (`1819bca`) and is no
+  longer a proposal; D2c is deferred. D5 is docs-only in review (ADR-0018
+  Accepted, ADR-0019–0024 Proposed, no runtime code); E1–E4 remain proposals
+  only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.

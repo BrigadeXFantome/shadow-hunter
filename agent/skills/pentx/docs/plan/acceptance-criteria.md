@@ -52,9 +52,11 @@
   désactivée par défaut. D3b et D3d sont clôturés ; D3c est clôturé avec les
   sept modules legacy réintégrés, dont `phase_vuln.py` fusionné via PR #89
   (`5f1df3d`). Lots 1–3 fusionnés via PR #90 (`1ccf40d`), PR #91 (`3775e23`)
-  et PR #92 (`c349a54`). D4 est fusionné (PR #64) et ne fait plus partie des
-  propositions ; D2c est différé ; D5 et E1–E4 restent à valider, sans
-  engagement d'implémentation. `main` est à `c349a54` (mis à jour le
+  et PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). D4 est
+  fusionné (PR #64) et ne fait plus partie des propositions ; D2c est différé.
+  D5 est un lot docs-only en revue sur `docs/lot-d5-architecture-adrs` (non
+  fusionné) : ADR-0018 est Accepté, ADR-0019 à ADR-0024 sont Proposés, aucun
+  code E1–E4 n'est implémenté ni engagé. `main` est à `8bc510e` (mis à jour le
   2026-12-30). Voir [`status.md`](status.md) pour l'état courant unique.
 
 ## Definition of Done d'une tâche
@@ -381,14 +383,34 @@ Critères complets dans
   `--loopback-only`, qui appartient au mode réseau de `pentx.py`. D3b et D3d
   sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés, dont
   `phase_vuln.py` fusionné via PR #89 (`5f1df3d`).
-- D5 et E1–E4 : propositions à valider uniquement, sans engagement
-  d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
-  critères de sortie S5. D4 est fusionné (PR #64, `1819bca`) et ne fait plus
-  partie des propositions. Les adaptations D5 inspirées d'artex-phantom (scope
-  évolutif versionné/`scope.propose`, proxy trafic obligatoire, sandbox
-  shell/Kali, outils/skills/MCP dynamiques en deux temps via `tool.propose`,
-  planificateur événementiel persistant et orchestration hiérarchique bornée
-  après D1/D2b-2) restent des propositions et n'importent aucun code AGPL.
+- **D5 — cadre architectural et ADR post-D4 (`docs-only`, en revue sur
+  `docs/lot-d5-architecture-adrs`, non fusionné)** :
+  - [ ] [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+    est `Accepted` et [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md)
+    à [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md) sont
+    `Proposed` ; chaque ADR et son résumé FR existent et sont liés depuis les
+    index `docs/adr/README.md` et `docs/plan/README.md`.
+  - [ ] La matrice ADR-0018 couvre E2a (GO prioritaire), E2b (GO conditionnel
+    après E2a), E3a (GO conditionnel sous runtime/revue sécurité), E3b (GO
+    conditionnel après E3a/E2b), E1 (GO étude/ADR, implémentation séparée après
+    D5) et E4 (implémentation différée après E1), avec risques R-22 à R-28 et
+    budgets ADR-0012 inchangés.
+  - [ ] Les ADR fixent les invariants minimaux : scope versionné/CAS et
+    approbation asynchrone (0019) ; proxy obligatoire, preuves rejouables et
+    budget dédié p95 < 50 ms CI / < 150 ms Termux (0020) ; conteneur éphémère
+    isolé sans secret/chemin hôte ni repli hôte (0021) ; promotion
+    `tool.propose` en deux temps liée aux hashes (0022) ; planner événementiel
+    persistant/rejouable et p95 < 100 ms (0023) ; bornes d'orchestration
+    explicites (0024).
+  - [ ] Aucun code runtime, aucune dépendance, aucun import AGPL et aucun
+    travail D2c n'est ajouté ; les documents plan/design/dev sont alignés et
+    `test_docs_consistency.py` vérifie ADR, statuts, résumés et références D5.
+- **E1–E4 (implémentations futures)** : restent des propositions sans
+  engagement d'implémentation, de calendrier ou de priorité et ne modifient pas
+  les critères de sortie S5. Chaque implémentation exigera l'acceptation de son
+  ADR cible, un lot séparé, des tests de conformité et le respect des limites de
+  la matrice D5 (dont budgets ADR-0012 et absence de repli non sûr) ; D2c reste
+  différé.
 
 ## Lot 3 — schéma findings v3, mode d'engagement et audit des preuves (2026-12-30)
 

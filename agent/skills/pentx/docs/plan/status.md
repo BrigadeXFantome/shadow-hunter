@@ -4,9 +4,9 @@ Dernière mise à jour : 2026-12-30
 
 ## État courant
 
-**État courant (source unique de vérité, 2026-12-30) : `main` est à `c349a54`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d et les lots 1–3 sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé ; D5 et E1–E4 restent des propositions à valider, sans engagement.
+**État courant (source unique de vérité, 2026-12-30) : `main` est à `8bc510e`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3 et Option A sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est un lot **docs-only en revue** sur `docs/lot-d5-architecture-adrs` (non fusionné) : ADR-0018 est Accepté, ADR-0019 à ADR-0024 sont Proposés ; aucun code E1–E4 n'est implémenté ni engagé.
 
-Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017). Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
+Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal). Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
 
 ## Historique détaillé (sections datées)
 
@@ -122,7 +122,7 @@ D2b-1 est fusionné dans `main` via PR [#70](https://github.com/BrigadeXFantome/
 
 D2b-2 est fusionné dans `main` via PR [#71](https://github.com/BrigadeXFantome/shadow-hunter/pull/71) (`4136d0a`, squash de `0e72d13` + `1b400a3`) : rotation des logs ops `mission/trace.jsonl` et `output/gate-audit.jsonl` aux frontières d'enregistrement avec archives `<stem>.segment-<seq:06d>.jsonl` vérifiées par SHA-256 et audit `ops_rotation` dans `mission/retention.jsonl` ; lecteurs agrégés trace/gate-audit/rapport/observation avec échec fermé sur archive manquante ou altérée ; inventaire et purge explicite des preuves via `pentx storage prune --confirm` (vérification SHA-256, protection des preuves référencées sauf `--include-referenced`, downgrade `Confirmed` → `Suspected` avant suppression, audit intent/result) ; nettoyage des propositions expirées non consommées ; CLI `pentx storage status|compact|prune` avec `status` strictement lecture seule et provenance par champ (`default|config|env|cli`), JSON déterministe sans secret, mutations exigeant `--confirm`. Validation à la fusion : 1280 tests OK, couverture globale 87,6 % (modules de sûreté 93,4 %), `compileall`/`pyflakes` ciblé/`test_docs_consistency`/`git diff --check` OK, CI PR #71 7/7 verte (quality/mypy, CodeQL, analyze, Python 3.11–3.14), benchmark planner OK, benchmark graphe à reconfirmer sur appareil au repos (échec p95 load+plan sous throttling, reproduit sur la base `3e5eba3`) ; append actif sans fsync par enregistrement pour préserver le budget gate ADR-0012, archives/ledger toujours fsyncés ; `ruff` indisponible et `mypy` en erreur d'environnement lors de la validation locale, mais la CI quality/mypy a validé les correctifs `1b400a3`. D2 est terminé ; D2c (autres chaînes d'audit) est différé.
 
-**D3 — harnais wrappers legacy et validation réelle/soak : validé, scindé en D3a–D3d ; D3a fusionné (PR #73), D3b fusionné (PR #74), D3c job/rapport dédié fusionné (PR #75 `ba699e2`, réintégration progressive terminée : `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d` ; D3c clôturé), D3d fusionné (PR #76 `3414ded`). Les quatre défauts préexistants D3b sont corrigés par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`) et PR #81 (`b865414`) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback opt-in (`--loopback-only` reste le mode réseau distinct de `pentx.py`, PR #77). D3b, D3d et D3c sont clôturés (`phase_vuln.py` fusionné via PR #89 `5f1df3d`). État courant : `main` est à `c349a54` (2026-12-30).**
+**D3 — harnais wrappers legacy et validation réelle/soak : validé, scindé en D3a–D3d ; D3a fusionné (PR #73), D3b fusionné (PR #74), D3c job/rapport dédié fusionné (PR #75 `ba699e2`, réintégration progressive terminée : `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d` ; D3c clôturé), D3d fusionné (PR #76 `3414ded`). Les quatre défauts préexistants D3b sont corrigés par PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`) et PR #81 (`b865414`) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback opt-in (`--loopback-only` reste le mode réseau distinct de `pentx.py`, PR #77). D3b, D3d et D3c sont clôturés (`phase_vuln.py` fusionné via PR #89 `5f1df3d`). État courant : `main` est à `8bc510e` (2026-12-30), D5 docs-only en revue.**
 
 D3a est l'audit/contrat docs-only [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md), fusionné dans `main` via PR #73 (`ad35433`) sans changement runtime, test, CI ou configuration de couverture. Décisions actées : les sept fichiers exclus par `pyproject.toml` (`phase_recon.py`, `phase_scan.py`, `phase_vuln.py`, `phase_exploit.py`, `owscan_wrapper.py`, `tool_manager.py`, `pentx_common.py`, 4 853 lignes) sont dans le périmètre, avec traitement séparé de `pentx_common.py` ; D3b fournit le harnais hermétique (faux binaires temporaires, loopback HTTP, vrais `RunContext`/gate/scope) et la baseline de couverture ; D3c ajoute d'abord un job/rapport dédié avec plancher explicite (`>= 70 %` agrégé et `>= 60 %` par wrapper legacy sur six modules ; `>= 75 %` séparé pour `pentx_common.py`) puis réintègre progressivement les modules au dénominateur principal sans jamais abaisser cœur `>= 85 %` ni sûreté `>= 90 %` ; D3d couvre le lab loopback automatisé, le smoke court opt-in, le soak 4 h manuel/nightly avec résistance simulée et le runbook cible réelle manuel avec autorisation écrite explicite et mandat signé. Les correctifs de sécurité découverts sont isolés dans un commit/PR distinct.
 
@@ -141,7 +141,7 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 - Branche S5-5 : `feat/s5-5-docs-release` depuis `feat/s5-business-ux` (`cc37f04`), fusionnée dans `feat/s5-business-ux` via PR [#58](https://github.com/BrigadeXFantome/shadow-hunter/pull/58) (`eacdaf8`, S5-5 `done`, aucun changement runtime).
 - Lots C1–C3 : branches `feat/c1-runtime-contracts` (C1, PR [#59](https://github.com/BrigadeXFantome/shadow-hunter/pull/59), `206ee69`), `feat/c2-module-registry` (C2, PR [#60](https://github.com/BrigadeXFantome/shadow-hunter/pull/60), `ca83cc1`) et `feat/c3-module-bindings` (C3, PR [#61](https://github.com/BrigadeXFantome/shadow-hunter/pull/61), `63fd5af`), fusionnées dans `feat/s5-business-ux` et incluses dans S5, promu dans `main` via PR #62.
 - Branche C4 : `feat/c4-command-cli`, fusionnée dans `main` via PR #63 (`44c34cb`) ; correctifs d'aide et de construction paresseuse `MissionController` inclus.
-- Branches D4/D6/D1/D2a/D2b : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`) ; D2a docs-only fusionné via PR #69 (`7746dad`) ; D2b-1 fusionné via PR #70 (`3e5eba3`) ; D2b-2 fusionné via PR #71 (`4136d0a`) ; D2 terminé (D2c différé). D3 est validé et scindé en D3a–D3d ; D3a docs-only est fusionné dans `main` via PR #73 (`ad35433`), D3b (harnais hermétique et baseline) est fusionné via PR #74 (`239320e`), D3c (job/rapport de couverture dédié) est fusionné via PR #75 (`ba699e2`) avec réintégration progressive terminée (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d` ; D3c clôturé), et D3d (lab loopback/smoke/soak/runbook cible réelle) est fusionné via PR #76 (`3414ded`). Les défauts D3b sont corrigés par PR #77 (`4a93593`, HTTP brut, `--skip-nuclei`, réseau opt-in `--offline`/`--loopback-only`), PR #79 (`3a41b15`, gate), PR #80 (`78c80e8`, `portid` XML) et PR #81 (`b865414`, CSRF/BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé). D3b, D3d et D3c sont clôturés ; `main` est à `c349a54`.
+- Branches D4/D6/D1/D2a/D2b : D4 fusionné dans `main` via PR #64 (`1819bca`) ; D6 fusionné via PR #65 (`c8c7869`) ; D1a fusionné via PR #66 (`517f34b`) ; D1b fusionné via PR #67 (`9f55d68`) ; clôture D1 via PR #68 (`006f83b`) ; D2a docs-only fusionné via PR #69 (`7746dad`) ; D2b-1 fusionné via PR #70 (`3e5eba3`) ; D2b-2 fusionné via PR #71 (`4136d0a`) ; D2 terminé (D2c différé). D3 est validé et scindé en D3a–D3d ; D3a docs-only est fusionné dans `main` via PR #73 (`ad35433`), D3b (harnais hermétique et baseline) est fusionné via PR #74 (`239320e`), D3c (job/rapport de couverture dédié) est fusionné via PR #75 (`ba699e2`) avec réintégration progressive terminée (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d` ; D3c clôturé), et D3d (lab loopback/smoke/soak/runbook cible réelle) est fusionné via PR #76 (`3414ded`). Les défauts D3b sont corrigés par PR #77 (`4a93593`, HTTP brut, `--skip-nuclei`, réseau opt-in `--offline`/`--loopback-only`), PR #79 (`3a41b15`, gate), PR #80 (`78c80e8`, `portid` XML) et PR #81 (`b865414`, CSRF/BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé). D3b, D3d et D3c sont clôturés ; `main` est à `8bc510e` (Option A fusionnée, D5 docs-only en revue).
 - Branches sprint : `feat/s1-scope-mandate` ; S1-1 fusionné via PR [#21](https://github.com/BrigadeXFantome/shadow-hunter/pull/21) (`d278418`), S1-2 fusionné via PR [#22](https://github.com/BrigadeXFantome/shadow-hunter/pull/22) (`a8e9f2b`), S1-3 fusionné via PR [#23](https://github.com/BrigadeXFantome/shadow-hunter/pull/23) (`1c520ca`), S1-4 fusionné via PR [#24](https://github.com/BrigadeXFantome/shadow-hunter/pull/24) (`4c49daf`), S1-5 fusionné via PR [#25](https://github.com/BrigadeXFantome/shadow-hunter/pull/25) (`48b2a7b`).
 - Branche S2-1 : `feat/s2-risk-budget` depuis `feat/pentx-autonomy` (`b8c76ba`), fusionnée via PR [#27](https://github.com/BrigadeXFantome/shadow-hunter/pull/27) (`1213284`).
 - Branche S2-2 : `feat/s2-baseline-calibration` depuis `feat/pentx-autonomy`, fusionnée via PR [#28](https://github.com/BrigadeXFantome/shadow-hunter/pull/28) (`c8f7e06`).
@@ -377,6 +377,7 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 | 2026-12-26 | Contrat unique de configuration rétention/compaction, valeurs par défaut sans purge automatique, snapshot SQLite v2, migration explicite et audit de rétention | ADR-0015 |
 | 2026-12-29 | Vérification des hashes déclarés à l'écriture des preuves, rafraîchissement PoC idempotent et provenance de redaction complète | ADR-0016 |
 | 2026-12-27 | D3 validé et scindé en D3a–D3d : 7 modules exclus en périmètre avec `pentx_common.py` séparé, job/rapport de couverture dédié avec planchers explicites puis réintégration progressive sans abaisser cœur 85 %/sûreté 90 %, lab loopback automatisé et cible réelle manuelle autorisée, seams de test acceptés et correctifs sécurité isolés, smoke opt-in et soak 4 h manuel/nightly | [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) |
+| 2026-12-30 | D5 docs-only (en revue, non fusionné) : cadre et matrice décision/perf, ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement documentaire ; aucun code E1–E4, D2c différé | ADR-0018 à ADR-0024 |
 
 ## Blocages
 
@@ -390,50 +391,29 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
   sur appareil au repos pour D2b-2 (échec p95 load+plan sous throttling, reproduit
   sur la base `3e5eba3`).
 
-## Propositions post-D4 (à valider — sans engagement)
+## D5 (docs-only, en revue) et propositions E1–E4 (sans engagement)
 
-Ces éléments sont inscrits comme **propositions à valider** ; ils ne sont ni
-planifiés, ni engagés, ni inclus dans le périmètre S5. Aucun code ne doit être
-écrit sur cette base avant validation explicite. D4 (`done`, PR #64), D6
-(`done`, PR #65), D1 (`done`, ADR-0014 : D1a PR #66, D1b PR #67), D2a
-(`done` docs-only, PR #69), D2b-1 (`done`, PR #70 `3e5eba3`) et D2b-2
-(`done`, PR #71 `4136d0a`) sont suivis séparément ci-dessus ; D2 est terminé et
-D2c est différé. D3 est validé et scindé en D3a–D3d (D3a fusionné PR #73,
-D3b fusionné PR #74, D3c job/rapport dédié fusionné PR #75 avec réintégration
-progressive terminée (sept modules réintégrés, dernier module `phase_vuln.py`
-fusionné via PR #89 `5f1df3d`), D3d fusionné PR #76), avec les
-correctifs D3b (PR #77, #79, #80, #81) et la validation quasi-réelle loopback
-(PR #78) fusionnés ; D3b/D3d sont clôturés, suivi hors propositions. D4 est
-fusionné (PR #64) et ne fait plus partie des propositions ; seules D5 et
-E1–E4 restent à valider.
+D5 est un lot **docs-only en revue** sur `docs/lot-d5-architecture-adrs`, basé
+sur `main` à `8bc510e` (Option A, PR #93) ; il n'est ni fusionné ni implémenté.
+[ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+est Accepté ; les ADR-0019 à ADR-0024 sont Proposés. E1–E4 ne sont ni planifiés,
+ni engagés, ni inclus dans S5 ; aucun code ne doit être écrit avant acceptation
+de l'ADR cible et validation explicite d'un lot séparé. D2c reste différé ;
+les budgets ADR-0012 restent inchangés.
 
-| ID | Proposition | Notes |
+| ID | Proposition | Notes et cible |
 |---|---|---|
-| D5 | Cadre architectural et ADR des adaptations post-D4 | Étudier les adaptations inspirées d'artex-phantom (sans importer de code AGPL) avant tout contrat ou code. |
-| E1 | Planificateur événementiel persistant | État de planification structuré/durable et reprise ; à étudier après D1 et D2b-2. |
-| E2 | Scope évolutif versionné et proxy trafic obligatoire | `scope.propose` avec preuve/justification, auto-inclusion seulement si couverte par le mandat initial, approbation opérateur asynchrone pour tout élargissement, rejet fail-closed des denylists/zones interdites ; proxy central de filtrage du scope actif, rate limiting et preuves rejouables pour `ObservationService`. |
-| E3 | Exécution sandboxée et outils dynamiques en deux temps | Shell/Kali en conteneur éphémère isolé tracé par `BranchLease`, `ActorRef` et `request_id` ; prototypage `tool.propose` en sandbox, puis analyse statique/validation et approbation avant promotion dans `ModuleRegistry`. |
-| E4 | Orchestration hiérarchique bornée | Orchestration planner/workers bornée et traçable ; à étudier après D1 et D2b-2. |
+| D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only en revue : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
+| E2a | Scope évolutif versionné et `scope.propose` | **GO prioritaire**, cible [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22. Preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, hors chemin chaud (gate p95 < 20 ms). |
+| E2b | Proxy trafic obligatoire et preuves réseau rejouables | **GO conditionnel après E2a**, cible [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md), R-23. Routage obligatoire sans repli, échec fermé sur contournement/indisponibilité/preuve invalide, preuves rejouables sans secret, budget dédié proxy p95 < 50 ms CI / < 150 ms Termux, budgets ADR-0012 inchangés. |
+| E3a | Contrat d'exécution sandboxée shell/Kali | **GO conditionnel** (runtime conteneur + revue sécurité requis), cible [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28. Conteneur éphémère isolé, ressources bornées, corrélation `BranchLease`/`ActorRef`/`request_id`, aucun secret/chemin hôte, aucun repli hôte si indisponible. |
+| E3b | Outils/skills/MCP dynamiques en deux temps | **GO conditionnel après E3a/E2b**, cible [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), R-25. `tool.propose` en sandbox uniquement, puis analyse statique/validation/approbation explicite liée aux hashes avant promotion déclarative dans `ModuleRegistry` via handlers revus. |
+| E1 | Planificateur événementiel persistant | **GO étude/ADR ; implémentation après D5 dans un lot séparé**, cible [ADR-0023](../adr/0023-persistent-event-driven-planner.md), R-26. État/événements durables versionnés, replay déterministe, intention avant dispatch, replay sans réseau/outil, corruption fail-closed, p95 planner < 100 ms et budgets graphe inchangés. |
+| E4 | Orchestration hiérarchique bornée | **Implémentation différée après E1**, cible [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md), R-26/R-18. Plafonds de profondeur/fan-out/nœuds/concurrence/leases/timeouts/budgets, chaque action gatée et auditée, aucun swarm. |
 
-Adaptations D5 inspirées d'artex-phantom (propositions, aucune n'est implémentée
-dans S5) :
-
-- **Scope évolutif versionné** : l'agent ne modifie jamais le scope librement ;
-  il soumet uniquement `scope.propose` avec preuve et justification.
-  L'auto-inclusion est strictement limitée à ce qui est couvert par le mandat
-  initial ; tout élargissement exige une approbation opérateur asynchrone ; toute
-  denylist ou zone interdite est rejetée fail-closed.
-- **Proxy trafic obligatoire** : point de contrôle réseau central assurant le
-  filtrage du scope actif, le rate limiting et la production de preuves
-  rejouables pour `ObservationService` ; aucun contournement silencieux.
-- **Exécution shell / outils Kali sandboxée** : contrat dédié en conteneur
-  éphémère isolé, tracé par `BranchLease`, `ActorRef` et `request_id`.
-- **Outils / skills / MCP dynamiques en deux temps** : prototypage libre en
-  sandbox via `tool.propose`, puis analyse statique/validation et approbation
-  avant promotion dans `ModuleRegistry`.
-- **Planificateur événementiel persistant et orchestration hiérarchique
-  bornée** : à étudier uniquement après D1 (isolation processus/compensations)
-  et D2b-2 (rotation ops, preuves et CLI `pentx storage`).
+Détails, invariants, tests futurs et références de risques dans les ADR
+ci-dessus, [backlog](backlog.md), [acceptance-criteria](acceptance-criteria.md),
+[risks](risks.md) et [implementation-plan](implementation-plan.md).
 
 ## Prochaines actions
 
@@ -451,11 +431,12 @@ dans S5) :
    `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module
    `phase_vuln.py` fusionné via PR #89 `5f1df3d`, cœur 87,3 %, sûreté 93,4 %,
    `omit` vide). Ne jamais abaisser les seuils cœur `>= 85 %` et sûreté `>= 90 %`.
-3. Lots 1 à 3 fusionnés dans `main` : PR #90 (`1ccf40d`), PR #91 (`3775e23`)
-   et PR #92 (`c349a54`) ; `main` est à `c349a54` (2026-12-30).
-4. Faire valider séparément les propositions D5 et E1–E4 ; aucune n'est
-   engagée. D4 est fusionné (PR #64) ; suivre la marge du benchmark graphe CI
-   après D4.
+3. Lots 1 à 3 fusionnés dans `main` : PR #90 (`1ccf40d`), PR #91 (`3775e23`),
+   PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). `main` est à
+   `8bc510e` (2026-12-30).
+4. Faire valider le lot D5 docs-only (ADR-0018 Accepté, ADR-0019 à ADR-0024
+   Proposés) puis étudier/valider E1–E4 séparément ; aucune implémentation n'est
+   engagée. Suivre la marge du benchmark graphe CI après D4.
 
 ## Journal
 
@@ -604,4 +585,5 @@ courant, qui fait foi dans « État courant ».
 | 2026-12-30 | Lot 3 sur `feat/lot3-schema-audit` : 3A-1 (`943685c`) schéma findings v3, validation/propagation de `engagement_mode` et rejet des conflits ; 3A-2 (`5cde5ff`) persistance/fusion v3 avec compatibilité legacy v2 ; 3B (`a33d7df`) journal `evidence_audit.jsonl` hash-chaîné, verrouillé et vérifié bloquant les mutations en cas d'échec ; 3C alignement ADR-0017, résumé FR et documentation ; fusionné via PR #92 (`c349a54`) | ADR-0017 |
 | 2026-12-30 | PR #89 (`5f1df3d`) fusionnée dans `main` : réintégration finale `phase_vuln.py`, `omit = []` ; D3c clôturé avec les sept modules legacy | D3c |
 | 2026-12-30 | PR #90 (`1ccf40d`), PR #91 (`3775e23`) et PR #92 (`c349a54`) fusionnées dans `main` : Lots 1 (nettoyage single executor), 2 (contrats packaging/preuves, ADR-0016) et 3 (schéma v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) | Lots 1–3 |
-| 2026-12-30 | Hygiène documentaire et packaging (branche `chore/option-a-docs-packaging-hygiene`) : statuts resynchronisés sur `c349a54`, dépendances runtime `requests`/`beautifulsoup4`/`idna` déclarées et contrôlées, doublon `LICENSE.md` retiré | A1/A2 |
+| 2026-12-30 | Hygiène documentaire et packaging : dépendances runtime `requests`/`beautifulsoup4`/`idna` déclarées et contrôlées, doublon `LICENSE.md` retiré ; fusionnée dans `main` via PR #93 (`8bc510e`) | A1/A2 |
+| 2026-12-30 | D5 docs-only sur `docs/lot-d5-architecture-adrs` (en revue, non fusionné) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement plan/design/dev/garde-fou documentaire ; aucun code runtime, D2c différé | D5 / ADR-0018 à ADR-0024 |

@@ -102,13 +102,16 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-30, `main` is at `c349a54`. Phase 0, Sprints 0–5, C1–C4, D1, D2, D4,
-D6, D3a–D3d, and Lots 1–3 are complete and merged; D3c reintegrated all seven
-legacy modules including `phase_vuln.py` via PR #89 (`5f1df3d`), and Lots 1–3
-merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`). D2c
-is deferred; D5 and E1–E4 remain proposals only. See
-[`plan/status.md`](plan/status.md) for the single source of truth and
-[`adr/README.md`](adr/README.md) for the accepted decisions.
+2026-12-30, `main` is at `8bc510e`. Phase 0, Sprints 0–5, C1–C4, D1, D2, D4,
+D6, D3a–D3d, Lots 1–3 and Option A are complete and merged; D3c reintegrated
+all seven legacy modules including `phase_vuln.py` via PR #89 (`5f1df3d`), Lots
+1–3 merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`),
+and Option A merged via PR #93 (`8bc510e`). D2c is deferred. D5 is a docs-only
+lot in review on `docs/lot-d5-architecture-adrs` (not merged): ADR-0018 is
+Accepted, ADR-0019 to ADR-0024 are Proposed, and E1–E4 remain proposals only
+without implementation commitment. See [`plan/status.md`](plan/status.md) for
+the single source of truth and [`adr/README.md`](adr/README.md) for accepted
+decisions.
 
 ## Non-negotiable invariants
 

@@ -316,6 +316,208 @@ class DocumentationClaimsTests(unittest.TestCase):
                 self.assertIn(event, data_model)
                 self.assertIn(event, interfaces)
 
+    def test_d5_architecture_adrs_and_alignment(self):
+        expectations = (
+            (
+                "0018",
+                "0018-d5-post-d4-architecture-decision-and-performance-matrix.md",
+                "Accepted",
+                "Accepté",
+            ),
+            (
+                "0019",
+                "0019-versioned-evolving-scope-and-scope-propose.md",
+                "Proposed",
+                "Proposé",
+            ),
+            (
+                "0020",
+                "0020-mandatory-traffic-proxy-and-replayable-evidence.md",
+                "Proposed",
+                "Proposé",
+            ),
+            (
+                "0021",
+                "0021-sandboxed-shell-kali-execution-contract.md",
+                "Proposed",
+                "Proposé",
+            ),
+            (
+                "0022",
+                "0022-two-stage-dynamic-tools-skills-mcp-promotion.md",
+                "Proposed",
+                "Proposé",
+            ),
+            (
+                "0023",
+                "0023-persistent-event-driven-planner.md",
+                "Proposed",
+                "Proposé",
+            ),
+            (
+                "0024",
+                "0024-bounded-hierarchical-orchestration.md",
+                "Proposed",
+                "Proposé",
+            ),
+        )
+        required_sections = (
+            "Context and problem statement",
+            "Decision drivers",
+            "Considered options",
+            "Decision outcome",
+            "Consequences",
+            "Security and operational impact",
+            "Compliance tests",
+            "Links",
+        )
+        adr_index = (ADR_DIR / "README.md").read_text(encoding="utf-8")
+        plan_index = (PLAN_DIR / "README.md").read_text(encoding="utf-8")
+        adr_text = {}
+        for adr_id, filename, status, french_status in expectations:
+            with self.subTest(adr=adr_id):
+                path = ADR_DIR / filename
+                self.assertTrue(path.is_file(), f"missing D5 ADR {filename}")
+                text = path.read_text(encoding="utf-8")
+                adr_text[adr_id] = _collapsed(text)
+                self.assertIn(f"- **Status:** {status}", text)
+                for section in required_sections:
+                    self.assertIn(f"## {section}", text)
+                rows = [
+                    line
+                    for line in adr_index.splitlines()
+                    if filename in line
+                ]
+                self.assertEqual(len(rows), 1, f"missing ADR index row for {filename}")
+                self.assertIn(f"| {status} |", rows[0])
+                self.assertIn(f"adr-{adr_id}-summary.md", rows[0])
+                self.assertIn(filename, plan_index)
+                summary = PLAN_DIR / f"adr-{adr_id}-summary.md"
+                self.assertTrue(summary.is_file())
+                summary_text = _collapsed(summary.read_text(encoding="utf-8"))
+                self.assertIn(f"ADR-{adr_id}", summary_text)
+                self.assertIn("Statut :", summary_text)
+                self.assertIn(french_status, summary_text)
+
+        adr18 = adr_text["0018"]
+        for item in ("E2a", "E2b", "E3a", "E3b", "E1", "E4"):
+            with self.subTest(matrix_item=item):
+                self.assertIn(item, adr18)
+        for risk in ("R-22", "R-23", "R-24", "R-25", "R-26", "R-27", "R-28"):
+            with self.subTest(risk=risk):
+                self.assertIn(risk, adr18)
+        for required in (
+            "D2c remains deferred",
+            "ADR-0012 budgets remain unchanged",
+            "p95 < 20 ms",
+            "p95 < 100 ms",
+            "750 ms CI",
+            "1,000 ms Termux",
+            "docs-only",
+        ):
+            with self.subTest(adr18_requirement=required):
+                self.assertIn(required, adr18)
+
+        contracts = {
+            "0019": (
+                "scope.propose",
+                "immutable",
+                "asynchronous operator approval",
+                "denylist",
+                "compare-and-swap",
+                "p95 < 20 ms",
+            ),
+            "0020": (
+                "p95 < 50 ms",
+                "p95 < 150 ms",
+                "20 measured samples after 2 warm-ups",
+                "TLS",
+                "D2c deferred",
+                "ADR-0012",
+            ),
+            "0021": (
+                "ephemeral",
+                "read-only",
+                "container daemon socket",
+                "no host fallback",
+                "ADR-0014",
+            ),
+            "0022": (
+                "Stage 1",
+                "Stage 2",
+                "no runtime dynamic import",
+                "revocation",
+                "MCP",
+            ),
+            "0023": (
+                "event-sourced",
+                "deterministic",
+                "single-writer",
+                "Integrity-Error",
+                "p95 < 100 ms",
+                "no network",
+            ),
+            "0024": (
+                "MAX_DEPTH = 2",
+                "MAX_FANOUT = 4",
+                "MAX_TOTAL_NODES = 21",
+                "MAX_ACTIVE_WORKERS = 4",
+                "DEFAULT_WORKER_LEASE_TTL = 30 s",
+                "MAX_WORKER_LEASE_TTL = 300 s",
+                "DEFAULT_WORK_ITEM_TIMEOUT = 60 s",
+                "MAX_WORK_ITEM_TIMEOUT = 300 s",
+                "no open-ended swarm",
+            ),
+        }
+        for adr_id, fragments in contracts.items():
+            for fragment in fragments:
+                with self.subTest(adr=adr_id, fragment=fragment):
+                    self.assertIn(fragment, adr_text[adr_id])
+
+        documents = (
+            DOCS_ROOT / "plan" / "status.md",
+            DOCS_ROOT / "plan" / "README.md",
+            DOCS_ROOT / "plan" / "backlog.md",
+            DOCS_ROOT / "plan" / "acceptance-criteria.md",
+            DOCS_ROOT / "plan" / "risks.md",
+            DOCS_ROOT / "plan" / "implementation-plan.md",
+            DOCS_ROOT / "design" / "architecture.md",
+            DOCS_ROOT / "design" / "interfaces.md",
+            DOCS_ROOT / "design" / "threat-model.md",
+            DOCS_ROOT / "dev" / "testing.md",
+        )
+        for document in documents:
+            with self.subTest(document=document.relative_to(REPO_ROOT)):
+                text = _collapsed(document.read_text(encoding="utf-8"))
+                self.assertIn("D5", text)
+                for adr_id in ("0018", "0019", "0024"):
+                    self.assertIn(adr_id, text)
+                self.assertNotIn("main est à c349a54", text)
+                self.assertNotIn("main is at c349a54", text)
+
+        current_documents = (
+            DOCS_ROOT / "README.md",
+            DOCS_ROOT / "VISION.md",
+            DOCS_ROOT / "plan" / "status.md",
+            DOCS_ROOT / "plan" / "README.md",
+            DOCS_ROOT / "plan" / "backlog.md",
+            DOCS_ROOT / "plan" / "acceptance-criteria.md",
+            DOCS_ROOT / "plan" / "risks.md",
+            DOCS_ROOT / "plan" / "implementation-plan.md",
+            DOCS_ROOT / "design" / "interfaces.md",
+            DOCS_ROOT / "dev" / "testing.md",
+            DOCS_ROOT / "dev" / "release.md",
+            DOCS_ROOT / "dev" / "legacy-wrapper-harness.md",
+            DOCS_ROOT / "dev" / "d3c-coverage-report.md",
+            DOCS_ROOT / "plan" / "adr-0013-summary.md",
+        )
+        for document in current_documents:
+            with self.subTest(current_status=document.relative_to(REPO_ROOT)):
+                self.assertIn(
+                    "8bc510e",
+                    _collapsed(document.read_text(encoding="utf-8")),
+                )
+
     def test_lot3_documents_reference_adr_0017(self):
         documents = (
             REPO_ROOT / "README.md",

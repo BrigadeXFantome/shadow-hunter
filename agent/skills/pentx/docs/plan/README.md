@@ -26,7 +26,9 @@ ici, en français.
 | D3 — harnais wrappers legacy et validation réelle/soak | D3 validé et scindé en D3a–D3d : D3a (audit/contrat docs-only [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)) est fusionné via PR #73 (`ad35433`) ; D3b (harnais hermétique et baseline [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)) est fusionné via PR #74 (`239320e`) ; D3c (job/rapport dédié [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md)) est fusionné via PR #75 (`ba699e2`), réintégration progressive terminée (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d`) ; D3d (lab loopback, smoke, soak 4 h et runbook cible réelle [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est fusionné via PR #76 (`3414ded` ; 17 tests D3d, 1330 tests OK à la fusion). Les quatre défauts préexistants D3b sont corrigés par PR #77 (`4a93593`, HTTP brut, `--skip-nuclei`, isolation réseau opt-in `--offline`/`--loopback-only`), PR #79 (`3a41b15`, profil de gate avant profil runtime), PR #80 (`78c80e8`, `portid` XML nmap) et PR #81 (`b865414`, garde CSRF/import BeautifulSoup) ; PR #78 (`4ef177e`) ajoute la validation quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé), désactivée par défaut, tandis que `--loopback-only` reste le mode distinct d'isolation réseau de `pentx.py` (PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés, et la modification finale `phase_vuln.py` est fusionnée via PR #89 `5f1df3d` |
 | Lot 3 — schéma findings v3, mode d'engagement et audit des preuves | `done` ; lots 3A-1, 3A-2, 3B et 3C fusionnés dans `main` via PR #92 (`c349a54`, ADR-0017) |
 | Lots 1–3 post-S5 | `done` ; PR #89 (`5f1df3d`, `phase_vuln.py`), PR #90 (`1ccf40d`, Lot 1), PR #91 (`3775e23`, Lot 2), PR #92 (`c349a54`, Lot 3) |
-| `main` | `c349a54` ; état courant détaillé et unique dans [`status.md`](status.md) (mis à jour le 2026-12-30) |
+| Option A — hygiène documentaire et packaging | Fusionnée dans `main` via PR #93 (`8bc510e`) : dépendances runtime déclarées et contrôlées, doublon `LICENSE.md` retiré, documents resynchronisés |
+| D5 — cadre architectural et ADR post-D4 | Docs-only en revue sur `docs/lot-d5-architecture-adrs` (non fusionné) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés ; aucun code E1–E4, D2c différé |
+| `main` | `8bc510e` (PR #93) ; état courant détaillé et unique dans [`status.md`](status.md) (mis à jour le 2026-12-30) |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -99,9 +101,12 @@ garde loopback interne, rapport JSON rédigé), désactivée par défaut, tandis
 que `--loopback-only` reste le mode distinct d'isolation réseau de `pentx.py`
 (PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules
 legacy réintégrés et la modification finale `phase_vuln.py` fusionnée via PR #89 `5f1df3d`.
-D4 est fusionné via PR #64 (`1819bca`) et n'est plus une proposition ; D5 et
-E1–E4 restent des propositions à valider uniquement, sans engagement
-d'implémentation. `main` est à `c349a54` (mis à jour le 2026-12-30).
+D4 est fusionné via PR #64 (`1819bca`) et n'est plus une proposition ; Option A
+est fusionnée via PR #93 (`8bc510e`), qui porte `main` à `8bc510e`. D5 est un
+lot docs-only en revue sur `docs/lot-d5-architecture-adrs` : ADR-0018 est
+Accepté et ADR-0019 à ADR-0024 sont Proposés. E1–E4 restent des propositions
+sans engagement d'implémentation ; aucun code runtime n'est ajouté par D5.
+D2c reste différé.
 
 ## Prochaines étapes
 
@@ -120,29 +125,55 @@ d'implémentation. `main` est à `c349a54` (mis à jour le 2026-12-30).
    modifier les seuils de
    couverture cœur `>= 85 %` et
    sûreté `>= 90 %`.
-3. Faire valider séparément les propositions D5 et E1–E4 ; aucune n'est
-   engagée. D4 est fusionné (PR #64, `1819bca`). D1 est cadré par ADR-0014, D2
-   par ADR-0015 et D3 par
+3. Valider le lot D5 docs-only (ADR-0018 Accepté, ADR-0019 à ADR-0024
+   Proposés) et poursuivre séparément l'étude/validation d'E1–E4 ; aucune
+   implémentation n'est engagée. D4 est fusionné (PR #64, `1819bca`) et
+   Option A via PR #93 (`8bc510e`). D1 est cadré par ADR-0014, D2 par
+   ADR-0015 et D3 par
    [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
 
-## Propositions D5 et E1–E4 (à valider — sans engagement)
+## D5 (docs-only, en revue) et propositions E1–E4 (sans engagement)
 
-- **D5** : marge perf Termux/Python 3.12, cadre architectural/ADR. D3
-  (harnais wrappers legacy + validation réelle/soak) est clôturé pour D3b/D3d
-  et suivi via [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)
-  et les statuts D3a–D3d ; D4 (PR #64) est déjà fusionné.
-- **E1–E4** : planificateur événementiel persistant, scope évolutif versionné
-  et proxy trafic obligatoire, shell/Kali sandboxé et outils/skills/MCP
-  dynamiques en deux étapes, orchestration hiérarchique bornée. E1/E4 à
-  étudier après D1/D2b-2 ; E2/E3 à valider dans D5.
-- Adaptations D5 inspirées d'`artex-phantom`, sans import de code AGPL :
-  `scope.propose` avec preuve et approbation asynchrone pour tout élargissement
-  hors mandat initial, rejet fail-closed des denylists/zones interdites, proxy
-  réseau central avec preuves rejouables, shell/Kali en conteneur éphémère isolé
-  corrélé à `BranchLease`/`ActorRef`/`request_id`, prototypage `tool.propose`
-  en sandbox puis validation/approbation avant `ModuleRegistry`, planner
-  persistant et orchestration bornée après D1/D2b-2. Détails dans
-  `status.md`, `backlog.md` et `implementation-plan.md`.
+- **D5 — cadre architectural/ADR** : docs-only sur
+  `docs/lot-d5-architecture-adrs`, sans code runtime, dépendance ni import
+  AGPL. [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+  (Accepté) fixe la matrice décision/perf et les portes d'entrée ; D2c reste
+  différé.
+- **E2a — scope évolutif versionné et `scope.propose`** : Proposé,
+  [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), GO
+  prioritaire, R-22. Preuve/justification obligatoires, auto-inclusion limitée
+  au mandat initial signé, approbation opérateur asynchrone pour tout
+  élargissement, denylist/zone interdite rejetée fail-closed, versions
+  immuables et CAS.
+- **E2b — proxy trafic obligatoire et preuves rejouables** : Proposé,
+  [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md),
+  GO conditionnel après E2a, R-23. Trafic actif via proxy, preuves réseau
+  rejouables sans secret, budget dédié proxy p95 < 50 ms CI / < 150 ms Termux,
+  budgets ADR-0012 inchangés (750/1 000 ms graphe, 100 ms planner, 20 ms gate).
+- **E3a — sandbox shell/Kali** : Proposé,
+  [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), GO
+  conditionnel (runtime conteneur et revue sécurité requis), R-24/R-28.
+  Conteneur éphémère isolé, ressources bornées, corrélation
+  `BranchLease`/`ActorRef`/`request_id`, aucun secret/chemin hôte, aucun repli
+  hôte si indisponible.
+- **E3b — outils/skills/MCP dynamiques en deux temps** : Proposé,
+  [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), GO
+  conditionnel après E3a/E2b, R-25. `tool.propose` en sandbox uniquement, puis
+  analyse statique/validation/approbation explicite liée aux hashes avant
+  promotion déclarative dans `ModuleRegistry` via handlers revus.
+- **E1 — planificateur événementiel persistant** : Proposé,
+  [ADR-0023](../adr/0023-persistent-event-driven-planner.md), GO étude/ADR avec
+  implémentation après D5, R-26. État/événements durables et versionnés,
+  replay déterministe, intention écrite avant dispatch, corruption
+  fail-closed, p95 planner < 100 ms et budgets graphe inchangés.
+- **E4 — orchestration hiérarchique bornée** : Proposé,
+  [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md), implémentation
+  différée après E1, R-26/R-18. Plafonds de profondeur, fan-out, nœuds,
+  concurrence, leases/timeouts et budgets ; chaque action reste gatée et
+  auditée ; aucun swarm.
+- Adaptations inspirées d'`artex-phantom`, sans import AGPL ; détails
+  normatifs et tests futurs dans les ADR ci-dessus, `status.md`, `backlog.md`
+  et `implementation-plan.md`.
 
 ## Derniers ADR
 
@@ -165,6 +196,13 @@ d'implémentation. `main` est à `c349a54` (mis à jour le 2026-12-30).
 | [0015](../adr/0015-storage-retention-compaction-and-config.md) | Rétention, compaction et contrat de configuration | [Résumé](adr-0015-summary.md) |
 | [0016](../adr/0016-evidence-artifact-write-integrity-and-poc-refresh.md) | Intégrité d'écriture des preuves et rafraîchissement PoC idempotent | [Résumé](adr-0016-summary.md) |
 | [0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md) | Schéma findings v3, mode d'engagement et journal d'audit des preuves | [Résumé](adr-0017-summary.md) |
+| [0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md) | Cadre D5, matrice décision/perf et portes E1–E4 | [Résumé](adr-0018-summary.md) |
+| [0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md) | Scope évolutif versionné et `scope.propose` | [Résumé](adr-0019-summary.md) |
+| [0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md) | Proxy trafic obligatoire et preuves réseau rejouables | [Résumé](adr-0020-summary.md) |
+| [0021](../adr/0021-sandboxed-shell-kali-execution-contract.md) | Contrat d'exécution sandboxée shell/Kali | [Résumé](adr-0021-summary.md) |
+| [0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md) | Outils/skills/MCP dynamiques en deux temps | [Résumé](adr-0022-summary.md) |
+| [0023](../adr/0023-persistent-event-driven-planner.md) | Planificateur événementiel persistant | [Résumé](adr-0023-summary.md) |
+| [0024](../adr/0024-bounded-hierarchical-orchestration.md) | Orchestration hiérarchique bornée | [Résumé](adr-0024-summary.md) |
 
 ## Documents de pilotage
 
@@ -218,6 +256,8 @@ d'implémentation. `main` est à `c349a54` (mis à jour le 2026-12-30).
 | D3d | Lab loopback opt-in, smoke, soak 4 h et runbook cible réelle | Oui, PR #76 (`3414ded`) |
 | D3b/D3d follow-ups | HTTP brut, `--skip-nuclei`, isolation réseau opt-in, gate, `portid` XML, CSRF/BeautifulSoup | Oui, PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), PR #81 (`b865414`) |
 | Validation quasi-réelle loopback | Runner opt-in désactivé par défaut, garde loopback interne, rapport JSON rédigé | Oui, PR #78 (`4ef177e`) |
+| Option A | Hygiène documentaire et packaging minimal | Oui, PR #93 (`8bc510e`) |
+| D5 | Cadre architectural et ADR post-D4 (docs-only, sans code runtime) | Non fusionné ; en revue sur `docs/lot-d5-architecture-adrs` |
 
 ## Avertissement de sécurité
 
@@ -249,6 +289,8 @@ garde loopback interne, rapport JSON rédigé), désactivée par défaut, tandis
 que `--loopback-only` reste le mode distinct d'isolation réseau de `pentx.py`
 (PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules
 legacy réintégrés et la modification finale `phase_vuln.py` fusionnée via PR #89 `5f1df3d`. D4 est
-fusionné via PR #64 (`1819bca`) et n'est plus
-une proposition ; D5 et E1–E4 restent des propositions. `main` est à `c349a54`
-(mis à jour le 2026-12-30).
+fusionné via PR #64 (`1819bca`) et n'est plus une proposition. Option A est
+fusionnée via PR #93 (`8bc510e`), portant `main` à `8bc510e`. D5 est un lot
+docs-only en revue sur `docs/lot-d5-architecture-adrs` (ADR-0018 Accepté,
+ADR-0019 à ADR-0024 Proposés, D2c différé) ; E1–E4 restent des propositions
+sans engagement d'implémentation (mis à jour le 2026-12-30).

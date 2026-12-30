@@ -30,7 +30,8 @@ loopback validation (`scripts/quasi_real_validation.py --opt-in` or
 `--loopback-only` remains the separate `pentx.py` network-isolation mode from
 PR #77). D3b and D3d are closed; D3c is closed with all seven legacy modules
 reintegrated. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`),
-and PR #92 (`c349a54`); `main` is at `c349a54` (updated 2026-12-30).
+and PR #92 (`c349a54`); Option A is merged via PR #93 (`8bc510e`), which is
+current `main` (updated 2026-12-30). D5 is docs-only in review (not merged).
 This document defines the
 audit, scope, and acceptance contract for D3. It does not change runtime
 behavior, tests, or the coverage configuration.

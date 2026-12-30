@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import urlparse
 
+from findings_schema import normalize_engagement_mode
 from scope_context import ScopeContext
 from scope_resolver import ScopeResolver, canonical_root
 
@@ -204,15 +205,19 @@ class RunContext:
         target: Optional[str] = None,
         scope: Optional[Iterable[Any]] = None,
     ) -> None:
+        normalized_mode: Optional[str] = None
+        if engagement_mode is not None:
+            normalized_mode = normalize_engagement_mode(engagement_mode)
         metadata = self._runtime.setdefault("execution_metadata", {})
         for key, value in (
             ("mission_id", mission_id),
             ("action_id", action_id),
-            ("engagement_mode", engagement_mode),
             ("target", target),
         ):
             if value is not None:
                 metadata[key] = str(value or "")
+        if engagement_mode is not None:
+            metadata["engagement_mode"] = normalized_mode or ""
         if scope is not None:
             metadata["scope"] = _scope_items(scope)
 

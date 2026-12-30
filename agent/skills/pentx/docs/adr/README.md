@@ -23,6 +23,7 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0014](0014-compensation-runner-isolation.md) | Bounded fail-closed compensation runner and controller wiring | Accepted | [Résumé](../plan/adr-0014-summary.md) |
 | [0015](0015-storage-retention-compaction-and-config.md) | Storage retention, compaction, and configuration contract | Accepted | [Résumé](../plan/adr-0015-summary.md) |
 | [0016](0016-evidence-artifact-write-integrity-and-poc-refresh.md) | Evidence artifact write verification and idempotent PoC refresh | Accepted | [Résumé](../plan/adr-0016-summary.md) |
+| [0017](0017-findings-schema-v3-engagement-mode-and-evidence-audit.md) | Findings schema v3, engagement mode propagation, and evidence audit journal | Accepted | [Résumé](../plan/adr-0017-summary.md) |
 
 ## Status meanings
 

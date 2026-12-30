@@ -1,9 +1,17 @@
 # Statut du programme
 
-Dernière mise à jour : 2026-12-29
+Dernière mise à jour : 2026-12-30
 
 ## État courant
 
+**Lot 3 — schéma findings v3, propagation `engagement_mode` et journal d'audit
+des preuves : `done` ; alignement 3C en attente de revue.** Les lots 3A-1
+(`943685c`), 3A-2 (`5cde5ff`) et 3B (`a33d7df`) sont commités sur
+`feat/lot3-schema-audit` : compatibilité v1/v2 et rejet fail-closed des
+versions futures, modes `client`/`lab`/`ctf` propagés et conflits rejetés,
+journal `evidence_audit.jsonl` hash-chaîné et vérifié. Le lot 3C ajoute
+ADR-0017, son résumé FR, l'alignement design/plan/opérateur et les assertions
+de cohérence documentaire (ADR-0017).
 **Phase 0 et Sprints 0 à 3 : terminés.** S0 et S3 sont promus dans `main` sous
 les tags `pentx-autonomy-s0` et `pentx-autonomy-s3` ; S1, S2 et S3 sont intégrés
 dans `feat/pentx-autonomy` et inclus dans la promotion S3 (`main` à `d08bfbd`,
@@ -589,3 +597,4 @@ dans S5) :
 | 2026-12-28 | PR [#88](https://github.com/BrigadeXFantome/shadow-hunter/pull/88) fusionnée dans `main` (`f3bdc93`) ; sixième module D3c `phase_exploit.py` `done`, cœur 87,5 % (37 067 statements, 4 644 manqués), sûreté 93,4 % (11 388 statements, 746 manqués) |
 | 2026-12-28 | D3c réintégration progressive, septième et dernier module `phase_vuln.py` implémenté sur `feat/d3c-reintegrate-phase-vuln` (en attente de revue) : retrait de `omit` dans `pyproject.toml` (`omit = []`), `test_legacy_coverage.py` aligné (liste vide et absence de `phase_vuln.py`), tests directs et indirects existants (`test_hermetic_phases.py`, `test_security_hygiene.py` et appelants) ; validation locale 1363 tests OK, cœur 87,3 % (37 499 statements, 4 746 manqués), sûreté 93,4 % (11 388 statements, 746 manqués), `phase_vuln.py` 330/432 = 76,4 %, rapport dédié six wrappers 84,1 % / `pentx_common.py` 80,9 %, `ruff`/`mypy` (73 fichiers)/`bandit`/`compileall`/`benchmark_planner.py`/`test_docs_consistency.py` OK ; seuils inchangés ; D3c clôturé |
 | 2026-12-29 | Lot 2B contrats packaging sur `feat/lot2-packaging-contracts` : vérification stricte des hashes déclarés avant écriture, canonicalisation `artifact_sha256`/`sha256`/`artifact_path`, downgrade public `Confirmed` → `Suspected` conservé, `set_poc()` idempotent (timestamps et preuve conservés à l'identique, timestamps UTC rafraîchis sur changement de contenu, aucun champ de chaînage/compaction), provenance de redaction unie sur brut/commande/cible et `redaction.applied=false` fail-closed ; ADR-0016 et résumé FR, data-model, reporting, README/SKILL/CHANGELOG alignés ; tests ciblés ajoutés | ADR-0016 |
+| 2026-12-30 | Lot 3 sur `feat/lot3-schema-audit` : 3A-1 (`943685c`) schéma findings v3, validation/propagation de `engagement_mode` et rejet des conflits ; 3A-2 (`5cde5ff`) persistance/fusion v3 avec compatibilité legacy v2 ; 3B (`a33d7df`) journal `evidence_audit.jsonl` hash-chaîné, verrouillé et vérifié bloquant les mutations en cas d'échec ; 3C alignement ADR-0017, résumé FR et documentation (en attente de revue) | ADR-0017 |

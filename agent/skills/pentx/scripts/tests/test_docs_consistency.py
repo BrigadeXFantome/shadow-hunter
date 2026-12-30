@@ -61,6 +61,10 @@ def _python_constant(path: Path, name: str):
             targets = [node.target]
             value = node.value
         if any(isinstance(target, ast.Name) and target.id == name for target in targets):
+            if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mult):
+                left = ast.literal_eval(value.left)
+                right = ast.literal_eval(value.right)
+                return left * right
             return ast.literal_eval(value)
     raise AssertionError(f"constant {name!r} not found in {path}")
 
@@ -207,6 +211,138 @@ class DocumentationClaimsTests(unittest.TestCase):
         self.assertIn("Design/plan/status updated", template)
         self.assertIn("Links valid", template)
         self.assertIn("D6 guardrail", template)
+
+    def test_findings_schema_v3_documentation_matches_runtime_contract(self):
+        schema = SCRIPTS_DIR / "lib" / "findings_schema.py"
+        version = _python_constant(schema, "SCHEMA_VERSION")
+        legacy = _python_constant(schema, "LEGACY_SCHEMA_VERSION")
+        supported = _python_constant(schema, "SUPPORTED_SCHEMA_VERSIONS")
+        modes = _python_constant(schema, "ENGAGEMENT_MODES")
+        forbidden = _python_constant(schema, "FORBIDDEN_ARTIFACT_CHAIN_FIELDS")
+        self.assertEqual(version, 3)
+        self.assertEqual(legacy, 2)
+        self.assertEqual(supported, (1, 2, 3))
+        self.assertEqual(modes, ("client", "lab", "ctf"))
+
+        adr = _collapsed(
+            (ADR_DIR / "0017-findings-schema-v3-engagement-mode-and-evidence-audit.md")
+            .read_text(encoding="utf-8")
+        )
+        summary = _collapsed(
+            (PLAN_DIR / "adr-0017-summary.md").read_text(encoding="utf-8")
+        )
+        data_model = _collapsed((DOCS_ROOT / "design" / "data-model.md").read_text(encoding="utf-8"))
+        self.assertRegex(adr, r"Amends:\*{0,2} ADR-0016")
+        for text in (adr, summary, data_model):
+            with self.subTest(document=text[:40]):
+                self.assertIn(f"SCHEMA_VERSION = {version}", text)
+                self.assertIn("engagement_mode", text)
+                for mode in modes:
+                    self.assertIn(mode, text)
+        modes_literal = "(" + ", ".join(f'"{mode}"' for mode in modes) + ")"
+        for text in (adr, data_model):
+            with self.subTest(schema_contract=text[:40]):
+                self.assertIn(f"LEGACY_SCHEMA_VERSION = {legacy}", text)
+                self.assertIn(f"SUPPORTED_SCHEMA_VERSIONS = {supported}", text)
+                self.assertIn(f"ENGAGEMENT_MODES = {modes_literal}", text)
+        for field in forbidden:
+            with self.subTest(forbidden_field=field):
+                self.assertIn(field, adr)
+        self.assertIn("versions greater than 3 MUST fail closed", adr)
+        self.assertIn("MUST NOT invent or backfill engagement_mode", adr)
+        self.assertIn("engagement_mode conflict", adr)
+        self.assertNotIn("engagement_mode is not required in artifacts", data_model)
+        self.assertNotIn("SCHEMA_VERSION remains 2", data_model)
+
+    def test_evidence_audit_journal_documentation_matches_runtime_contract(self):
+        audit = SCRIPTS_DIR / "lib" / "audit_journal.py"
+        version = _python_constant(audit, "SCHEMA_VERSION")
+        filename = _python_constant(audit, "AUDIT_FILENAME")
+        genesis = _python_constant(audit, "GENESIS_HASH")
+        self.assertEqual(version, 1)
+        self.assertEqual(filename, "evidence_audit.jsonl")
+        self.assertEqual(genesis, "0" * 64)
+
+        adr = _collapsed(
+            (ADR_DIR / "0017-findings-schema-v3-engagement-mode-and-evidence-audit.md")
+            .read_text(encoding="utf-8")
+        )
+        summary = _collapsed(
+            (PLAN_DIR / "adr-0017-summary.md").read_text(encoding="utf-8")
+        )
+        data_model = _collapsed(
+            (DOCS_ROOT / "design" / "data-model.md").read_text(encoding="utf-8")
+        )
+        interfaces = _collapsed(
+            (DOCS_ROOT / "design" / "interfaces.md").read_text(encoding="utf-8")
+        )
+        reporting = _collapsed(
+            (DOCS_ROOT / "design" / "reporting.md").read_text(encoding="utf-8")
+        )
+        for text in (adr, summary, data_model, interfaces, reporting):
+            with self.subTest(document=text[:40]):
+                self.assertIn(filename, text)
+        for text in (adr, summary, data_model):
+            with self.subTest(contract=text[:40]):
+                self.assertIn(f"SCHEMA_VERSION = {version}", text)
+                self.assertIn("GENESIS_HASH", text)
+        self.assertIn(f'AUDIT_FILENAME = "{filename}"', adr)
+        self.assertIn('GENESIS_HASH = "0" * 64', adr)
+        self.assertIn("MUST NOT create evidence_audit.jsonl or retention.jsonl", adr)
+        self.assertIn("failed audit append prevents the related write or deletion", adr)
+        for field in (
+            "raw_output",
+            "payload",
+            "headers",
+            "cookies",
+            "poc_request",
+            "password",
+            "secret",
+            "stderr",
+        ):
+            with self.subTest(forbidden_detail=field):
+                self.assertIn(field, adr)
+                self.assertIn(field, data_model)
+        for event in (
+            "artifact_stored",
+            "artifact_refreshed",
+            "artifact_prune_intent",
+            "artifact_pruned",
+            "proposal_prune_intent",
+            "proposal_pruned",
+        ):
+            with self.subTest(event=event):
+                self.assertIn(event, adr)
+                self.assertIn(event, data_model)
+                self.assertIn(event, interfaces)
+
+    def test_lot3_documents_reference_adr_0017(self):
+        documents = (
+            REPO_ROOT / "README.md",
+            SKILL_ROOT / "README.md",
+            SKILL_ROOT / "SKILL.md",
+            SKILL_ROOT / "CHANGELOG.md",
+            DOCS_ROOT / "README.md",
+            DOCS_ROOT / "design" / "data-model.md",
+            DOCS_ROOT / "design" / "reporting.md",
+            DOCS_ROOT / "design" / "interfaces.md",
+            DOCS_ROOT / "design" / "architecture.md",
+            DOCS_ROOT / "plan" / "README.md",
+            DOCS_ROOT / "plan" / "status.md",
+            DOCS_ROOT / "plan" / "backlog.md",
+            DOCS_ROOT / "plan" / "risks.md",
+            DOCS_ROOT / "plan" / "acceptance-criteria.md",
+            DOCS_ROOT / "plan" / "adr-0017-summary.md",
+            DOCS_ROOT / "dev" / "testing.md",
+            DOCS_ROOT / "dev" / "release.md",
+            ADR_DIR / "0017-findings-schema-v3-engagement-mode-and-evidence-audit.md",
+        )
+        for document in documents:
+            with self.subTest(document=document.relative_to(REPO_ROOT)):
+                self.assertIn(
+                    "0017",
+                    _collapsed(document.read_text(encoding="utf-8")),
+                )
 
 
 if __name__ == "__main__":

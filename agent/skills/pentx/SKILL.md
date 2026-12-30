@@ -101,6 +101,19 @@ refreshes coherent UTC timestamps; `redaction.patterns` covers raw output,
 command, and target, and `redaction.applied = false` MUST never be promoted to
 `true`.
 
+Finding and evidence provenance is fail-closed under schema v3 (ADR-0017): new
+writes with an `engagement_mode` (`client`, `lab`, or `ctf`) MUST use
+`schema_version: 3` and carry the same mode on the finding and evidence
+artifact; missing, invalid, or conflicting modes and schema versions above `3`
+MUST fail closed. Legacy v1/v2 findings remain readable without invented modes
+and v2 findings without a mode may remain `Confirmed` when their artifact
+validates. Evidence writes, refreshes, and prunes append to the locked,
+private, hash-chained `evidence_audit.jsonl` journal (`schema_version: 1`);
+raw content, payloads, headers, cookies, tokens, passwords, secrets, and
+stdout/stderr MUST NOT be journaled, and a corrupt chain or failed append MUST
+block the related evidence mutation. Read-only verification MUST NOT create
+`evidence_audit.jsonl` or `mission/retention.jsonl`.
+
 ---
 
 ## Execution-Centric Mission Mode (default-first)

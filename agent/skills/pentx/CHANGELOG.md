@@ -7,6 +7,34 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Added
 
+- Lot 3A-1 engagement mode propagation and findings schema v3 (ADR-0017):
+  `findings_schema.py` adds `SCHEMA_VERSION = 3`, legacy `SUPPORTED_SCHEMA_VERSIONS`
+  `(1, 2, 3)`, `client`/`lab`/`ctf` mode normalization, fail-closed future
+  versions, mode validation on findings/artifacts, forbidden hash-chain fields
+  in artifacts, and merge conflict rejection without inventing modes.
+  `run_context.py`, `action_executor.py`, `technique_actions.py`,
+  `phase_exploit.py`, and `pentx_common.py` propagate context/explicit/artifact
+  modes into stored findings and PoCs; legacy v1/v2 findings remain readable
+  and v2 additions without a mode stay `Confirmed`.
+- Lot 3A-2 store merge and persistence compatibility: `FindingsStore` keeps
+  legacy v2 writes without a mode, promotes explicit-mode writes to v3,
+  propagates modes through `add()`/`set_poc()`/directory merges, rejects
+  conflicts without rewriting sources, and fails closed on future archive
+  schema versions.
+- Lot 3B evidence audit journal: `audit_journal.py` (compatibility surface
+  `evidence_audit.py`) implements the private, locked, append-only,
+  hash-chained `evidence_audit.jsonl` (`SCHEMA_VERSION = 1`,
+  `GENESIS_HASH = "0" * 64`) with canonical hashing, bounded secret/raw-field
+  rejection, typed errors, and chain verification. `FindingsStore` journals
+  `artifact_stored`, `artifact_refreshed`, `artifact_prune_intent`,
+  `artifact_pruned`, `proposal_prune_intent`, and `proposal_pruned`; corrupt
+  chains or failed appends block writes and prunes, while read-only checks
+  create no ledger files.
+- Lot 3C documentation alignment: new ADR-0017 and French summary, updated
+  ADR index, design/plan/status/backlog/risk/acceptance/release/testing docs,
+  README/SKILL/CHANGELOG, and expanded `test_docs_consistency.py` assertions
+  binding schema/mode/journal constants and ADR-0017 references to runtime
+  contracts.
 - Lot 2B evidence packaging contracts (ADR-0016):
   `FindingsStore._store_artifact()` verifies every declared SHA-256 alias
   (`artifact_sha256`, `sha256`, legacy `hash`) against persisted bytes before

@@ -389,3 +389,31 @@ Critères complets dans
   shell/Kali, outils/skills/MCP dynamiques en deux temps via `tool.propose`,
   planificateur événementiel persistant et orchestration hiérarchique bornée
   après D1/D2b-2) restent des propositions et n'importent aucun code AGPL.
+
+## Lot 3 — schéma findings v3, mode d'engagement et audit des preuves (2026-12-30)
+
+Référence normative : [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md)
+et [résumé FR](adr-0017-summary.md).
+
+- **3A-1 — schéma v3 et propagation (`done`, `943685c`)** :
+  `SCHEMA_VERSION = 3`, compatibilité v1/v2, modes `client`/`lab`/`ctf`,
+  validation finding/artefact, rejet des versions futures et des conflits,
+  propagation contexte/exécution, champs de chaînage interdits dans les
+  artefacts.
+- **3A-2 — persistance et fusion (`done`, `5cde5ff`)** : nouvelle écriture avec
+  mode en v3, ajout legacy sans mode en v2 `Confirmed`, propagation par
+  `add()`/`set_poc()`/fusion de répertoires sans réécriture des sources,
+  archivage futur refusé fail-closed.
+- **3B — journal d'audit (`done`, `a33d7df`)** : `evidence_audit.jsonl`
+  append-only hash-chaîné (`schema_version = 1`, `GENESIS_HASH = "0" * 64`),
+  JSONL canonique, verrouillage, fsync et permissions privées, vérification de
+  chaîne, rejet des champs bruts/secrets, événements store/prune, échec
+  d'audit bloquant les mutations et lectures seules sans effet de bord.
+- **3C — documentation et garde-fous (en attente de revue)** : ADR-0017 et
+  résumé FR, index ADR, alignement data-model/reporting/interfaces/architecture,
+  plan/statut/backlog/risques/acceptation/release/testing, README/SKILL/
+  CHANGELOG, et `test_docs_consistency.py` vérifiant les constantes et
+  références documentaires.
+- **Critères de sortie** : tests ciblés des lots 3A/3B/3C verts, suite complète
+  verte, `git diff --check` propre, aucun secret ni contenu brut dans le
+  journal, aucune régression de compatibilité legacy v1/v2.

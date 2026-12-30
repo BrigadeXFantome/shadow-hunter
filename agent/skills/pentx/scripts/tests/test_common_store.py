@@ -29,6 +29,7 @@ class FindingsStoreTests(unittest.TestCase):
             target="https://example.com",
             mission_id="m-1",
             action_id="a-1",
+            engagement_mode="lab",
         )
 
     def _add(self, store, name="SQLi", status="Confirmed", severity="High", cvss=8.2, **kwargs):
@@ -48,7 +49,8 @@ class FindingsStoreTests(unittest.TestCase):
 
         finding = store.get_all()[0]
         self.assertEqual(finding["key"], key)
-        self.assertEqual(finding["schema_version"], 2)
+        self.assertEqual(finding["schema_version"], 3)
+        self.assertEqual(finding["engagement_mode"], "lab")
         self.assertEqual(finding["confidence"], 1.0)
         self.assertEqual(finding["capability"], "sqli")
         self.assertEqual(finding["effects"], ["data_read", "db_access"])
@@ -79,8 +81,74 @@ class FindingsStoreTests(unittest.TestCase):
         self._add(store, name="New SQLi")
         lines = (self.out_dir / "findings.jsonl").read_text().splitlines()
         self.assertEqual(len(lines), 2)
-        for line in lines:
-            self.assertEqual(json.loads(line)["schema_version"], 2)
+        versions = sorted(json.loads(line)["schema_version"] for line in lines)
+        self.assertEqual(versions, [2, 3])
+        legacy_line = [
+            json.loads(line)
+            for line in lines
+            if json.loads(line)["name"] == "Old SQLi"
+        ][0]
+        self.assertNotIn("engagement_mode", legacy_line)
+
+    def test_add_without_mode_keeps_legacy_v2_and_confirmed(self):
+        store = FindingsStore(self.out_dir)
+        legacy_artifact = self._artifact()
+        legacy_artifact.pop("engagement_mode")
+        self._add(
+            store,
+            name="Legacy",
+            evidence_artifact=legacy_artifact,
+        )
+        finding = store.get_all()[0]
+        self.assertEqual(finding["schema_version"], 2)
+        self.assertNotIn("engagement_mode", finding)
+        self.assertNotIn("engagement_mode", finding["evidence_artifact"])
+        self.assertEqual(finding["status"], "Confirmed")
+        self.assertEqual(store.validate(), [])
+
+    def test_reload_preserves_legacy_v2_without_mode_and_promotes_explicitly(self):
+        store = FindingsStore(self.out_dir)
+        legacy_artifact = self._artifact()
+        legacy_artifact.pop("engagement_mode")
+        key = self._add(
+            store,
+            name="Legacy",
+            evidence_artifact=legacy_artifact,
+        )
+        reopened = FindingsStore(self.out_dir)
+        loaded = reopened.get_all()[0]
+        self.assertEqual(loaded["schema_version"], 2)
+        self.assertEqual(loaded["status"], "Confirmed")
+        self.assertNotIn("engagement_mode", loaded)
+        self.assertNotIn("engagement_mode", loaded["evidence_artifact"])
+
+        reopened.set_poc(
+            key,
+            "GET /?id='",
+            "SQL syntax error",
+            engagement_mode="LAB",
+        )
+        promoted = reopened.get_all()[0]
+        self.assertEqual(promoted["schema_version"], 3)
+        self.assertEqual(promoted["engagement_mode"], "lab")
+        self.assertEqual(
+            promoted["evidence_artifact"]["engagement_mode"], "lab"
+        )
+        self.assertEqual(promoted["status"], "Confirmed")
+        self.assertEqual(reopened.validate(), [])
+
+    def test_future_schema_version_in_archive_fails_closed(self):
+        store = FindingsStore(self.out_dir)
+        self._add(store)
+        finding = store.get_all()[0]
+        finding["schema_version"] = 4
+        (self.out_dir / "findings.jsonl").write_text(
+            json.dumps(finding) + "\n"
+        )
+        with self.assertRaises(ValueError):
+            FindingsStore(self.out_dir)
+        with self.assertRaises(ValueError):
+            FindingsStore.merge_dirs([self.out_dir])
 
     def test_dedup_keeps_strongest_fields(self):
         store = FindingsStore(self.out_dir)

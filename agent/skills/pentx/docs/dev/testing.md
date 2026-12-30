@@ -301,6 +301,32 @@ sequence is:
   replay across restarts, bounded fan-out/depth/timeouts, duplicate-work and
   stale-lease rejection, audit correlation.
 
+## Lot 3 evidence schema, mode propagation, and audit journal
+
+Reference: [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md).
+
+- `test_findings_schema.py`: v3 mode requirements on findings/artifacts, legacy
+  v2 without mode remains valid and `Confirmed`, v1 migration, future schema
+  versions fail closed, migration/merge reject mode conflicts, strongest signal
+  wins, and artifact chain fields are forbidden.
+- `test_engagement_mode_propagation.py`: mode normalization/encoding, no
+  invented modes, explicit conflict rejection, store and directory merge
+  behavior without source rewrites, and context-to-finding/artifact propagation
+  through `RunContext`, `ActionExecutor`, technique actions, and PoC recapture.
+- `test_common_store.py`: new writes use v3 with mode, legacy additions without
+  mode stay v2 `Confirmed`, future archives fail closed, and dedup/merge keep
+  strongest fields.
+- `test_audit_journal.py` (`AuditJournalCoreTests`,
+  `EvidenceAuditStoreIntegrationTests`, `EvidenceAuditPruneIntegrationTests`):
+  canonical chain/aliases, tamper/delete/reorder/truncate detection, private
+  permissions, concurrent thread/process appends, secret/raw-field rejection,
+  read-only operations not creating journals, metadata-only events,
+  corruption/write failure blocking store writes and pruning, and prune
+  intent/result records.
+- `test_docs_consistency.py`: asserts runtime schema/mode/journal constants and
+  ADR-0017/index/summary references match the documentation, including the
+  absence of stale schema-v2/optional-mode claims.
+
 ## Required security tests
 
 - Out-of-scope target denied; CNAME/CDN/IPv6/IDN cases.

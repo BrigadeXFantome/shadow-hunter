@@ -166,6 +166,14 @@ class ActionExecutor:
             return str(self.engagement_mode or "")
         return str(normalized or "")
 
+    def _findings_engagement_mode(self) -> Optional[str]:
+        from compensation import normalize_engagement_mode
+
+        try:
+            return normalize_engagement_mode(self.engagement_mode)
+        except Exception:
+            return None
+
     def set_technique_actions(self, action_ids: Any = None) -> None:
         self.technique_actions = {
             str(item).strip()
@@ -178,7 +186,11 @@ class ActionExecutor:
             self.out_dir / PHASE_DIRECTORIES[phase]
             for phase in (1, 2, 3, 4)
         ]
-        return FindingsStore.merge_dirs(dirs)
+        return FindingsStore.merge_dirs(
+            dirs,
+            engagement_mode=self._findings_engagement_mode(),
+            context=self.context,
+        )
 
     @staticmethod
     def _keys(findings: List[Dict[str, Any]]) -> set:

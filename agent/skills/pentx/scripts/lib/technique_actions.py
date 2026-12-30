@@ -20,6 +20,13 @@ def _phase_dir(out_dir: Path, phase: int) -> Path:
     return path
 
 
+def _context_store(directory: Path, context: Any, base_url: str) -> FindingsStore:
+    store = FindingsStore(directory)
+    if context is not None:
+        store.set_evidence_context(context, target=base_url)
+    return store
+
+
 def _host(base_url: str) -> str:
     return urlparse(base_url).hostname or str(base_url)
 
@@ -45,7 +52,7 @@ def _write_json(path: Path, payload: Any) -> None:
 def _web_http_surface(target: str, out_dir: Path, base_url: str, context: Any) -> None:
     import phase_vuln
 
-    store = FindingsStore(_phase_dir(out_dir, 3))
+    store = _context_store(_phase_dir(out_dir, 3), context, base_url)
     phase_vuln.security_headers(base_url, store)
     phase_vuln._weak_auth_checks(base_url, store)
     phase_vuln.auth_bypass_checks(base_url, store, _phase_dir(out_dir, 3))
@@ -54,7 +61,7 @@ def _web_http_surface(target: str, out_dir: Path, base_url: str, context: Any) -
 def _web_tls_posture(target: str, out_dir: Path, base_url: str, context: Any) -> None:
     import phase_vuln
 
-    store = FindingsStore(_phase_dir(out_dir, 3))
+    store = _context_store(_phase_dir(out_dir, 3), context, base_url)
     phase_vuln.tls_check(base_url, store)
 
 
@@ -62,7 +69,7 @@ def _web_auth_flow(target: str, out_dir: Path, base_url: str, context: Any) -> N
     import phase_vuln
 
     d = _phase_dir(out_dir, 3)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     phase_vuln.jwt_analysis(base_url, store, d)
     phase_vuln.token_security_checks(base_url, store)
     phase_vuln.csrf_checks(base_url, store, d)
@@ -79,7 +86,7 @@ def _api_schema(target: str, out_dir: Path, base_url: str, context: Any) -> None
     if endpoint_path.exists():
         endpoints = [line.strip() for line in endpoint_path.read_text().splitlines() if line.strip()]
     if endpoints:
-        store = FindingsStore(d)
+        store = _context_store(d, context, base_url)
         store.add(
             _host(base_url),
             _port(base_url),
@@ -98,7 +105,7 @@ def _api_authz(target: str, out_dir: Path, base_url: str, context: Any) -> None:
     import phase_vuln
 
     d = _phase_dir(out_dir, 3)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     phase_vuln.privilege_escalation_checks(base_url, store)
     phase_vuln.graphql_rpc_checks(base_url, store, d)
 
@@ -107,7 +114,7 @@ def _cloud_metadata(target: str, out_dir: Path, base_url: str, context: Any) -> 
     import phase_recon
 
     d = _phase_dir(out_dir, 1)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     assets = _assets(out_dir, _host(base_url))
     phase_recon.cloud_metadata(d, assets, base_url)
     path = d / "cloud-metadata.txt"
@@ -161,7 +168,7 @@ def _cloud_storage(target: str, out_dir: Path, base_url: str, context: Any) -> N
         f"https://storage.googleapis.com/{host}/",
     ]
     d = _phase_dir(out_dir, 2)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     observed = []
     for url in candidates:
         request, response, code = http_request("GET", url, timeout=8)
@@ -189,7 +196,7 @@ def _infra_network_services(target: str, out_dir: Path, base_url: str, context: 
     import phase_scan
 
     d = _phase_dir(out_dir, 2)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     xml_path = phase_scan.nmap_scan(_host(base_url), phase_scan.DEFAULT_PORT_RANGE, d)
     phase_scan.parse_nmap(xml_path, store)
 
@@ -200,7 +207,7 @@ def _infra_remote_access(target: str, out_dir: Path, base_url: str, context: Any
     d = _phase_dir(out_dir, 2)
     remote_dir = d / "remote-access"
     remote_dir.mkdir(parents=True, exist_ok=True)
-    store = FindingsStore(d)
+    store = _context_store(d, context, base_url)
     xml_path = phase_scan.nmap_scan(
         _host(base_url),
         "22,445,3389,5985,5900",

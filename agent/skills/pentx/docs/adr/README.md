@@ -24,6 +24,13 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0015](0015-storage-retention-compaction-and-config.md) | Storage retention, compaction, and configuration contract | Accepted | [Résumé](../plan/adr-0015-summary.md) |
 | [0016](0016-evidence-artifact-write-integrity-and-poc-refresh.md) | Evidence artifact write verification and idempotent PoC refresh | Accepted | [Résumé](../plan/adr-0016-summary.md) |
 | [0017](0017-findings-schema-v3-engagement-mode-and-evidence-audit.md) | Findings schema v3, engagement mode propagation, and evidence audit journal | Accepted | [Résumé](../plan/adr-0017-summary.md) |
+| [0018](0018-d5-post-d4-architecture-decision-and-performance-matrix.md) | D5 post-D4 architecture framework, decision and performance matrix | Accepted | [Résumé](../plan/adr-0018-summary.md) |
+| [0019](0019-versioned-evolving-scope-and-scope-propose.md) | Versioned evolving scope and `scope.propose` | Proposed | [Résumé](../plan/adr-0019-summary.md) |
+| [0020](0020-mandatory-traffic-proxy-and-replayable-evidence.md) | Mandatory traffic proxy and replayable network evidence | Proposed | [Résumé](../plan/adr-0020-summary.md) |
+| [0021](0021-sandboxed-shell-kali-execution-contract.md) | Sandboxed shell and Kali execution contract | Proposed | [Résumé](../plan/adr-0021-summary.md) |
+| [0022](0022-two-stage-dynamic-tools-skills-mcp-promotion.md) | Two-stage dynamic tools, skills, and MCP promotion | Proposed | [Résumé](../plan/adr-0022-summary.md) |
+| [0023](0023-persistent-event-driven-planner.md) | Persistent event-driven planner state | Proposed | [Résumé](../plan/adr-0023-summary.md) |
+| [0024](0024-bounded-hierarchical-orchestration.md) | Bounded hierarchical orchestration | Proposed | [Résumé](../plan/adr-0024-summary.md) |
 
 ## Status meanings
 

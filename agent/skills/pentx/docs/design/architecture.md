@@ -178,32 +178,55 @@ The gate is a hard boundary. The planner cannot call the executor directly.
 - `lib/findings_schema.py` owns finding schema versions, legacy compatibility, `engagement_mode` normalization/validation/propagation, merge conflict rules, and evidence artifact validation. `lib/audit_journal.py` owns canonical hashing, locking, private durable appends, verification, and secret-field rejection for `evidence_audit.jsonl`; `lib/evidence_audit.py` is its compatibility surface. `lib/pentx_common.py` composes both and must not bypass either contract.
 - New runtime dependencies require an ADR.
 
-## Deferred architecture proposals (D5 / E1–E4 — not implemented)
+## Deferred post-D4 architecture (D5 in review / E1–E4 proposals — not implemented)
 
-The following ideas are recorded as proposals to validate, inspired by
-`artex-phantom` concepts without importing AGPL code. None is part of S5 or the
-current runtime; each requires D5 analysis, an explicit ADR, and fail-closed
-tests before implementation.
+D5 is a docs-only lot in review on `docs/lot-d5-architecture-adrs`, based on
+`main` `8bc510e` (Option A, PR #93): [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+is **Accepted** for the decision framework and matrix, while
+[ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md) to
+[ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md) are **Proposed**.
+No runtime code, dependency, AGPL import or E1–E4 behavior is added; D2c remains
+deferred. Each future implementation requires acceptance of its target ADR, a
+separate lot, explicit gates, and fail-closed tests. Current runtime remains
+single-agent, single-branch, with a closed static module catalog.
 
-- **Versioned evolving scope (`scope.propose`)**: the agent may only propose a
-  target with evidence and justification; auto-inclusion is strictly limited to
-  targets already covered by the initial signed mandate; any expansion requires
-  asynchronous operator approval; any denylist or forbidden zone is rejected
-  fail-closed. The LLM never mutates scope freely.
-- **Mandatory traffic proxy**: a central network checkpoint enforcing active
-  scope filtering and rate limiting, and producing replayable evidence for
-  `ObservationService`; bypass fails closed.
-- **Sandboxed shell / Kali execution**: a dedicated contract running in an
-  isolated ephemeral container, traced by `BranchLease`, `ActorRef`, and
-  `request_id`, with bounded resources and no host secret exposure.
-- **Two-stage dynamic tools, skills, and MCP**: sandbox prototyping via
-  `tool.propose`, followed by static analysis/validation and operator approval
-  before promotion into `ModuleRegistry`; no direct runtime loading.
-- **Persistent event-driven planner and bounded hierarchical orchestration**:
-  durable planning state/events and bounded planner/worker hierarchy, to be
-  studied only after D1 (process isolation/compensation) and D2b-2 (ops
-  rotation, evidence pruning and storage CLI), both complete. No open-ended
-  swarm is proposed.
+- **E2a — versioned evolving scope (`scope.propose`, ADR-0019, proposed,
+  priority GO)**: the agent may only propose a target with evidence and
+  justification; auto-inclusion is strictly limited to the initial signed
+  mandate; any expansion requires asynchronous operator approval; denylist or
+  forbidden-zone hits fail closed; immutable versions/CAS and audit. Off the hot
+  path, gate p95 < 20 ms (R-22).
+- **E2b — mandatory traffic proxy and replayable evidence (ADR-0020, proposed,
+  conditional GO after E2a)**: active traffic routing through a central proxy
+  enforcing the active scope and rate limiting, with durable/ordered/offline-
+  replayable evidence; bypass, unavailability, missing policy or invalid proof
+  fails closed without direct fallback; dedicated proxy budget p95 < 50 ms CI /
+  < 150 ms Termux, ADR-0012 budgets unchanged, no TLS interception (R-23).
+- **E3a — sandboxed shell/Kali execution (ADR-0021, proposed, conditional GO
+  under container runtime and security review)**: ephemeral per-action
+  container by default, read-only root, bounded workspace/tmpfs and explicit
+  resource limits, pinned image digest, no host secret/path/runtime socket,
+  correlation with `BranchLease`/`ActorRef`/`request_id`, orphan cleanup, no
+  host fallback. ADR-0014 compensation remains distinct and is not an OS
+  sandbox; Termux without isolation marks E3a unavailable (R-24/R-28).
+- **E3b — two-stage dynamic tools/skills/MCP (ADR-0022, proposed, conditional
+  GO after E3a/E2b)**: sandbox-only `tool.propose`, then freeze/hash, static and
+  supply-chain analysis, sandbox validation, explicit operator approval bound
+  to hashes, and declarative promotion into `ModuleRegistry` bound to reviewed
+  handlers or the sandbox contract; no dynamic import/plugin, untrusted MCP
+  without auto-launch, fail-closed revocation (R-25).
+- **E1 — persistent event-driven planner (ADR-0023, proposed, study/ADR GO,
+  implementation in a separate lot after D5)**: durable versioned/hashed state
+  and events, mandate/scope/policy/budget/graph bindings, deterministic replay
+  without network/tools/mutations, intent durable before gate dispatch,
+  single-writer/lease fencing, duplicate reconciliation, integrity failure
+  fails closed, ADR-0015 retention, planner p95 < 100 ms and graph budgets
+  unchanged (R-26).
+- **E4 — bounded hierarchical orchestration (ADR-0024, proposed, deferred
+  after E1)**: explicit depth ≤ 2, fan-out ≤ 4, total nodes ≤ 21, active workers
+  ≤ 4, lease TTL default/max 30 s/300 s, work-item timeout default/max 60 s/300 s,
+  atomic budget subdivision, every action re-gated/audited, stale results
+  rejected, cascade stop/kill/reap. No swarm (R-26/R-18).
 
 ## Open questions
 

@@ -3,7 +3,7 @@
 These are target contracts. Implementations may use Python function/class
 interfaces, but the semantics are normative.
 
-Current status (2026-12-27): C1–C3 were delivered on `feat/s5-business-ux`
+Current status (2026-12-30): C1–C3 were delivered on `feat/s5-business-ux`
 (PR #59–#61) and are included in S5, promoted to `main` via PR #62 (`66a2416`,
 tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR #63
 (`44c34cb`); it adds the operator CLI over the closed command service and
@@ -12,9 +12,13 @@ via PR #64 (`1819bca`) and D6 is merged via PR #65 (`c8c7869`) with the
 documentation drift guardrail. D1 (ADR-0014) is complete: D1a is merged via
 PR #66 (`517f34b`) and D1b controller wiring is merged via PR #67 (`9f55d68`).
 D2 (ADR-0015) is complete: D2a (PR #69), D2b-1 (PR #70, `3e5eba3`), and D2b-2
-(PR #71, `4136d0a`) are merged into `main`; D2c is deferred.
-The contracts under "Deferred post-D4
-contracts" are proposals only and are not implemented.
+(PR #71, `4136d0a`) are merged into `main`; D2c is deferred. Lots 1–3 are
+merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`) and PR #92 (`c349a54`);
+Option A is merged via PR #93 (`8bc510e`), which is the current `main`.
+D5 is a docs-only lot in review on `docs/lot-d5-architecture-adrs` (not merged):
+ADR-0018 is Accepted, ADR-0019 to ADR-0024 are Proposed, and no runtime code is
+added. The contracts under "Deferred post-D4 contracts" are proposals only and
+are not implemented; D2c remains deferred.
 
 Lot 3 evidence contracts (2026-12-30, ADR-0017): `findings_schema.py` exposes
 schema v3 with explicit `client`/`lab`/`ctf` `engagement_mode` propagation and
@@ -180,76 +184,116 @@ bounded-thread compatibility path traced as `in-process-explicit` with
 
 ## Deferred post-D4 contracts (proposals only — not implemented)
 
-The following target semantics are proposals for D5 and E1–E4, inspired by
-concepts reviewed in `artex-phantom` without importing AGPL code. They are not
-part of S5, C1–C3, or the current runtime, and they grant no authority by
-themselves. Each requires explicit validation, an ADR (new or superseding), and
-fail-closed tests before implementation. The current runtime remains
-single-agent, single-branch, with a closed static module catalog.
+The following target semantics are proposals from D5 (docs-only lot in review,
+base `main` `8bc510e`), inspired by concepts reviewed in `artex-phantom` without
+importing AGPL code. ADR-0018 is Accepted as the decision framework/matrix;
+ADR-0019 to ADR-0024 are **Proposed**. They are not part of S5, C1–C3, D5 code
+(no runtime code exists in D5), or the current runtime, and they grant no
+authority by themselves. Each requires acceptance of its ADR, a separate lot,
+and fail-closed tests before implementation. The current runtime remains
+single-agent, single-branch, with a closed static module catalog. D2c remains
+deferred and ADR-0012 budgets are unchanged.
 
-### Versioned scope proposals (`scope.propose`)
+### E2a — Versioned scope proposals (`scope.propose`, ADR-0019, Proposed)
 
 - The agent cannot mutate scope directly. It may only submit a `scope.propose`
-  containing an explicit target, justification, and supporting evidence.
-- The scope is versioned; accepted proposals produce a new immutable scope
-  version with provenance, decision, and audit linkage.
-- Auto-inclusion is allowed only when the proposed target is already covered by
-  the initial signed mandate. Any expansion beyond that mandate requires
-  asynchronous operator approval.
-- Any denylist entry or forbidden zone is rejected fail-closed, including when
-  evidence claims a legitimate need; operator approval cannot silently bypass a
-  denylist without an explicit signed mandate change.
-- No mission may execute against a proposed target before the relevant version
-  is accepted; ambiguous, stale, or conflicting proposals fail closed.
+  containing an explicit target, justification, and supporting evidence; LLM
+  input is never authority.
+- The scope is versioned; accepted proposals produce a new immutable version
+  with mandate/scope/policy bindings, provenance, decision and audit linkage,
+  using compare-and-swap (CAS) and rejecting stale, ambiguous or conflicting
+  transitions.
+- Auto-inclusion is allowed only when the target is already covered by the
+  initial signed mandate. Any expansion beyond that mandate requires
+  asynchronous operator approval; no mission executes against a proposed target
+  before the relevant version is accepted.
+- Any denylist entry or forbidden zone is rejected fail-closed, even with
+  evidence or operator approval; only a separate explicit signed mandate change
+  can alter that.
+- The feature is off the hot path: gate p95 < 20 ms, and normal actions must not
+  call the proposal service (R-22).
 
-### Mandatory traffic proxy
+### E2b — Mandatory traffic proxy and replayable evidence (ADR-0020, Proposed)
 
-- All target network traffic for supported capabilities must traverse a central
-  proxy checkpoint. It enforces active-scope filtering and rate limiting at the
-  network boundary, independently of planner intent.
-- The proxy records tamper-evident, content-addressed or hash-chained
-  replayable evidence suitable for `ObservationService` and report generation.
-- Bypass, missing policy, proxy unavailability, or unverifiable evidence fails
-  closed for active actions; observation remains read-only.
-- The proxy is a proposed control for D5/E2, not a current S5 component.
+- Only the E2b-capable execution profile enables mandatory proxying; every
+  supported active network action traverses the central proxy, enforcing the
+  active scope and rate limiting at the network boundary, independently of
+  planner intent. Direct bypass or fallback is forbidden; a host unable to
+  isolate traffic (e.g. plain Termux) marks E2b unavailable and fails closed.
+- The proxy records durable, ordered, tamper-evident/hash-chained evidence
+  suitable for offline `ObservationService`/report replay; evidence contains
+  metadata, never raw payloads or secrets. Decision records are durable before
+  forwarding and the outcome is recorded at the end. Missing policy, proxy
+  unavailability, bypass or invalid evidence fails closed for active actions;
+  audit/evidence failure blocks.
+- Dedicated proxy budget: p95 < 50 ms CI loopback / < 150 ms Termux,
+  end-to-end minus direct baseline, 20 samples after 2 warm-ups on a fixed local
+  fixture; ADR-0012 budgets remain unchanged. TLS interception is out of scope;
+  D2c audit is not modified (R-23).
 
-### Sandboxed shell / Kali execution contract
+### E3a — Sandboxed shell / Kali execution contract (ADR-0021, Proposed)
 
-- Shell and Kali tool execution would use a dedicated contract running in an
-  isolated ephemeral container with bounded CPU, memory, time, filesystem, and
-  network access.
+- Shell and Kali execution uses an ephemeral per-action container by default
+  (no persistent container), read-only root, bounded workspace/tmpfs, and
+  explicit CPU, memory, pids, time, filesystem and output/network bounds. The
+  image is pinned by digest; startup/cleanup and orphan recovery are verified.
 - Every execution is correlated with an active `BranchLease`, `ActorRef`, and
   `ExecutionContext.request_id`; stale leases, mismatched actors/missions, or
-  missing correlation identifiers fail closed before execution.
-- Host secrets, session credentials, and unbounded host paths are not mounted;
-  outputs are redacted and recorded as bounded evidence references.
-- This contract is a proposal for D5/E3; current S5 execution paths are
-  unchanged and no container sandbox is implemented.
+  missing correlation fail closed before execution.
+- No host secrets, session credentials, host paths, or runtime/daemon socket
+  are mounted; outputs are redacted and recorded as bounded evidence
+  references. If the container/isolation capability is unavailable, E3a is
+  unavailable and there is no host fallback (plain Termux cannot run E3a).
+- ADR-0014 compensation is a separate bounded worker, not an OS sandbox;
+  enforcing OS-level isolation is a precondition of E3a, not an ADR-0014 change.
+- This contract is Proposed (conditional GO under container runtime and
+  security review); current S5 execution paths are unchanged and no container
+  sandbox is implemented (R-24/R-28).
 
-### Two-stage dynamic tools, skills, and MCP (`tool.propose`)
+### E3b — Two-stage dynamic tools, skills, and MCP (`tool.propose`, ADR-0022, Proposed)
 
-- Stage 1: the agent may prototype in an isolated sandbox via `tool.propose`; no
-  prototype is loaded by the runtime or able to act outside the sandbox.
-- Stage 2: promotion requires static analysis/validation, explicit operator
-  approval, and an auditable promotion record into `ModuleRegistry`.
-- Promoted tools remain declarative catalog entries bound to reviewed handlers
-  under ADR-0013 rules; there is no implicit dynamic import, plugin loading, or
-  authority grant. Rejection or failed validation leaves the prototype
-  unrunnable outside the sandbox.
-- This is a proposal for D5/E3, not a change to C2/C3; current S5 supports no
-  dynamic tool, skill, or MCP loading.
+- Stage 1: the agent may prototype only in the isolated sandbox via
+  `tool.propose`; no prototype is loaded by the runtime or able to act outside
+  the sandbox.
+- Stage 2: the artifact is frozen and hashed, statically and supply-chain
+  analysed (including AGPL/dependency bans), validated in the sandbox, and
+  explicitly approved by an operator bound to the exact hashes.
+- Promotion is declarative into `ModuleRegistry` only, bound to reviewed static
+  handlers or the reviewed sandbox contract; there is no dynamic
+  import/plugin/entrypoint execution and no implicit authority grant.
+- MCP servers/tools are untrusted by default, never auto-launched, and go
+  through the same promotion gate; revocation is immediate and fail-closed.
+  Rejected or failed validation leaves the prototype unrunnable outside the
+  sandbox. This is conditional GO after E3a/E2b; C2/C3 and ADR-0013 remain
+  unchanged and no dynamic loading exists today (R-25).
 
-### Persistent event-driven planner and bounded hierarchical orchestration
+### E1 — Persistent event-driven planner (ADR-0023, Proposed)
 
-- The planner would persist structured planning state and events so restarts
-  are deterministic, replayable, and auditable rather than relying on
-  process-local memory.
-- Hierarchical orchestration would be bounded in fan-out, depth, leases,
-  timeouts, and budgets; every action carries explicit mission, branch, actor,
-  and request identifiers. Open-ended swarms and ambient identity are excluded.
-- This work is to be studied only after D1 (process isolation/compensation) and
-  D2b-2 (ops rotation, evidence pruning, storage CLI, now merged via PR #71
-  `4136d0a`); it is a proposal for D5/E1/E4, not current S5 behavior.
+- Reference design: durable event-sourced planner state with explicit schema
+  versions and canonical hashing, bindings to mandate, scope version, policy,
+  budget, and graph/plan identity; deterministic replay of events uses no
+  network, tools, or state mutations.
+- Intent is durable before gate dispatch; dispatch/outcome events reconcile
+  duplicates idempotently and one writer owns each planner stream via
+  lease/epoch fencing. Stale writes and inconsistent/corrupt state fail closed
+  (`Integrity-Error`) with no fallback; retention follows ADR-0015 and WAL/
+  recovery remains ADR-0011.
+- Gate, approval, lease and budget checks remain authoritative (ADR-0012,
+  ADR-0014); the planner adds no authority. Planner p95 < 100 ms, graph budgets
+  unchanged. Implementation is a separate lot after D5 (R-26).
+
+### E4 — Bounded hierarchical orchestration (ADR-0024, Proposed, deferred after E1)
+
+- Reference limits: `MAX_DEPTH = 2`, `MAX_FANOUT = 4`, `MAX_TOTAL_NODES = 21`,
+  `MAX_ACTIVE_WORKERS = 4`, `DEFAULT_WORKER_LEASE_TTL = 30 s`,
+  `MAX_WORKER_LEASE_TTL = 300 s`, `DEFAULT_WORK_ITEM_TIMEOUT = 60 s`,
+  `MAX_WORK_ITEM_TIMEOUT = 300 s`. Child budgets are subdivided atomically and
+  must not exceed the parent budget; no action bypasses the full gate/approval/
+  lease checks, and results carry explicit mission, branch, actor and request
+  identities.
+- Stale results and mismatched identities are rejected; cancellation cascades
+  stop/kill/reap and orphan recovery is verified. Implementation is deferred
+  after E1; open-ended swarms and ambient identity are excluded (R-26/R-18).
 
 ## Gate pipeline
 
@@ -314,7 +358,8 @@ example `Auto-Approved-Ephemeral`), `policy_version`, `epoch`.
 - Pin addresses; re-check before execution.
 - Attestation must bind to the mandate nonce.
 - Current S5 scope remains the signed mandate plus operator-approved amendments;
-  `scope.propose` and versioned scope versions are deferred proposals only.
+  `scope.propose` and versioned scope versions are deferred proposals only
+  (ADR-0019, Proposed; no runtime change in D5).
 
 `verify_ephemeral_attestation(target, mandate, now, tier=3, evidence...) ->
 AttestationResult`

@@ -134,8 +134,9 @@ pre-existing production defects recorded in the D3b baseline are fixed by PR
 #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81
 (`b865414`); D3b and D3d are closed, and D3c is closed with all seven legacy
 modules reintegrated. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91
-(`3775e23`), and PR #92 (`c349a54`); `main` is at `c349a54` (updated
-2026-12-30).
+(`3775e23`), and PR #92 (`c349a54`); Option A is merged via PR #93 (`8bc510e`),
+which is current `main` (updated 2026-12-30). D5 is docs-only in review (not
+merged).
 
 ## Related documents
 

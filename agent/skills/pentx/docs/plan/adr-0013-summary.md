@@ -64,9 +64,11 @@ partagés imposent un échec fermé avant tout effet de bord.
   sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés, dont
   `phase_vuln.py` fusionné via PR #89 (`5f1df3d`) ; D3 n'est plus une proposition.
   Lots 1–3 sont fusionnés via PR #90 (`1ccf40d`), PR #91 (`3775e23`) et PR #92
-  (`c349a54`). D4 est fusionné (PR #64) et n'est plus une proposition. D2c est
-  différé ; seules D5 et E1–E4 restent à valider. `main` est à `c349a54` (mis à
-  jour le 2026-12-30). Voir [`status.md`](status.md) pour l'état courant unique.
+  (`c349a54`) ; Option A est fusionnée via PR #93 (`8bc510e`). D4 est fusionné
+  (PR #64) et n'est plus une proposition. D2c est différé ; D5 est un lot
+  docs-only en revue (ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés) et
+  E1–E4 restent des propositions à valider. `main` est à `8bc510e` (mis à jour
+  le 2026-12-30). Voir [`status.md`](status.md) pour l'état courant unique.
 
 ## Points de vigilance
 

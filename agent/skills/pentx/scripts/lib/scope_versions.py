@@ -23,7 +23,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union, cast
 from urllib.parse import urlparse
 
 from graph_events import (
@@ -1037,7 +1037,7 @@ def _merge_roots(
 ) -> Tuple[Dict[str, Any], ...]:
     merged: Dict[str, Dict[str, Any]] = {}
     for item in list(base) + list(additions):
-        root = {
+        root: Dict[str, Any] = {
             "value": str(item.get("value", "")),
             "mode": str(item.get("mode", "active")),
             "ephemeral": bool(item.get("ephemeral", False)),
@@ -1478,7 +1478,7 @@ class ScopeVersion:
             )
         try:
             return cls(
-                version=raw.get("version"),
+                version=cast(int, raw.get("version")),
                 scope_roots=tuple(raw.get("scope_roots", raw.get("roots", [])) or ()),
                 excluded=tuple(raw.get("excluded", []) or ()),
                 ports=tuple(raw.get("ports", DEFAULT_INITIAL_PORTS) or ()),
@@ -1663,7 +1663,7 @@ class ScopeProposal:
             "justification",
             max_length=MAX_TEXT_LENGTH,
         )
-        evidence_items = self.evidence
+        evidence_items: Any = self.evidence
         if isinstance(evidence_items, (str, Mapping)):
             evidence_items = [evidence_items]
         normalized_evidence: List[Dict[str, Any]] = []
@@ -2431,9 +2431,11 @@ class ScopeVersionStore:
     ) -> None:
         if state.initialized:
             raise ScopeIntegrityError("duplicate initial scope version")
-        baseline = InitialMandateBaseline.from_dict(payload.get("initial_mandate"))
+        baseline = InitialMandateBaseline.from_dict(
+            cast(Mapping[str, Any], payload.get("initial_mandate"))
+        )
         raw_version = payload.get("version")
-        version = ScopeVersion.from_dict(raw_version)
+        version = ScopeVersion.from_dict(cast(Mapping[str, Any], raw_version))
         if version.version != 1 or version.source != "initial_mandate" or version.parent_version != 0:
             raise ScopeIntegrityError("initial scope version is malformed")
         if version.initial_mandate_hash != baseline.content_hash:
@@ -2488,16 +2490,19 @@ class ScopeVersionStore:
         if not state.initialized:
             raise ScopeIntegrityError("proposal before scope initialization")
         raw = payload.get("proposal")
-        proposal = ScopeProposal.from_dict(raw)
+        proposal = ScopeProposal.from_dict(cast(Mapping[str, Any], raw))
         if proposal.status != "pending" or proposal.activated_version:
             raise ScopeIntegrityError("proposal creation event must be pending")
         if proposal.proposal_id in state.proposals:
             raise ScopeIntegrityError("duplicate proposal id")
-        if proposal.mission_id != state.initial_mandate.mission_id or proposal.mission_id != self._mission_id:
+        initial_mandate = state.initial_mandate
+        if initial_mandate is None:
+            raise ScopeIntegrityError("scope history has no initial mandate")
+        if proposal.mission_id != initial_mandate.mission_id or proposal.mission_id != self._mission_id:
             raise ScopeIntegrityError("proposal mission mismatch")
         if proposal.branch_id != state.versions[state.active_version].branch_id:
             raise ScopeIntegrityError("proposal branch mismatch")
-        if proposal.initial_mandate_hash != state.initial_mandate.content_hash:
+        if proposal.initial_mandate_hash != initial_mandate.content_hash:
             raise ScopeIntegrityError("proposal initial mandate mismatch")
         active = state.versions[state.active_version]
         if proposal.base_version != active.version or proposal.base_version_hash != active.content_hash:
@@ -2525,11 +2530,8 @@ class ScopeVersionStore:
                 raise ScopeIntegrityError("initial_mandate source requires auto-eligible proposal")
             if planned.ports != active.ports or planned.protocols != active.protocols:
                 raise ScopeIntegrityError("auto-inclusion cannot expand ports or protocols")
-            baseline = state.initial_mandate
             policy = state.policy
-            if baseline is None:
-                raise ScopeIntegrityError("scope history has no initial mandate")
-            if not all(baseline.covers(item, policy) for item in proposal.targets):
+            if not all(initial_mandate.covers(item, policy) for item in proposal.targets):
                 raise ScopeIntegrityError("auto-inclusion target is outside initial mandate")
         elif planned.source != "operator_approval":
             raise ScopeIntegrityError("proposal creation has invalid planned source")
@@ -2547,7 +2549,7 @@ class ScopeVersionStore:
     ) -> None:
         if not state.initialized:
             raise ScopeIntegrityError("proposal transition before initialization")
-        proposal = ScopeProposal.from_dict(payload.get("proposal"))
+        proposal = ScopeProposal.from_dict(cast(Mapping[str, Any], payload.get("proposal")))
         previous = state.proposals.get(proposal.proposal_id)
         if previous is None:
             raise ScopeIntegrityError("transition for unknown proposal")
@@ -2580,7 +2582,7 @@ class ScopeVersionStore:
     ) -> None:
         if not state.initialized:
             raise ScopeIntegrityError("activation before scope initialization")
-        proposal = ScopeProposal.from_dict(payload.get("proposal"))
+        proposal = ScopeProposal.from_dict(cast(Mapping[str, Any], payload.get("proposal")))
         previous = state.proposals.get(proposal.proposal_id)
         if previous is None:
             raise ScopeIntegrityError("activation of unknown proposal")
@@ -2602,7 +2604,7 @@ class ScopeVersionStore:
             or active.version != previous.base_version
         ):
             raise ScopeIntegrityError("activation CAS mismatch in history")
-        version = ScopeVersion.from_dict(payload.get("version"))
+        version = ScopeVersion.from_dict(cast(Mapping[str, Any], payload.get("version")))
         if (
             version.content_hash != previous.requested_version_hash
             or version.version != active.version + 1
@@ -2634,7 +2636,7 @@ class ScopeVersionStore:
         if not state.initialized:
             raise ScopeIntegrityError("rollback before scope initialization")
         active = state.versions[state.active_version]
-        version = ScopeVersion.from_dict(payload.get("version"))
+        version = ScopeVersion.from_dict(cast(Mapping[str, Any], payload.get("version")))
         if version.source != "rollback":
             raise ScopeIntegrityError("rollback event version has wrong source")
         if (
@@ -3937,6 +3939,7 @@ class ScopeVersionStore:
                 active = state.versions.get(state.active_version)
                 if active is None:
                     raise ScopeIntegrityError("active scope version is missing")
+                restored: Optional[ScopeVersion]
                 if isinstance(requested, str):
                     if HASH_RE.fullmatch(requested):
                         number = state.versions_by_hash.get(requested)

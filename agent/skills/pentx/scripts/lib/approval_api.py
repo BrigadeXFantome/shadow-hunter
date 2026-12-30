@@ -568,6 +568,7 @@ class ApprovalApiServer:
                                 or "agent:api"
                             )
                             approval_request = None
+                            metadata_value = payload.get("metadata")
                             proposal = store.propose(
                                 target_value,
                                 payload.get("justification", ""),
@@ -583,8 +584,8 @@ class ApprovalApiServer:
                                 auto_include=bool(payload.get("auto_include", False)),
                                 expires_at=payload.get("expires_at"),
                                 metadata=(
-                                    dict(payload.get("metadata"))
-                                    if isinstance(payload.get("metadata"), dict)
+                                    dict(metadata_value)
+                                    if isinstance(metadata_value, dict)
                                     else None
                                 ),
                             )

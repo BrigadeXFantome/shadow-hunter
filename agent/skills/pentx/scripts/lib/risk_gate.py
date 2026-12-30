@@ -2874,6 +2874,8 @@ class RiskGate:
 
     def _effective_store_scope(self) -> Tuple[Any, Dict[str, Any], ScopeResolver]:
         store = self.scope_version_store
+        if store is None:
+            raise ScopeIntegrityError("scope version store is not configured")
         version = store.current_version()
         if self.mission_id and str(version.mission_id) != str(self.mission_id):
             raise ScopeIntegrityError(

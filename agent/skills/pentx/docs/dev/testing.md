@@ -60,11 +60,13 @@ hard-deny override). Do not delete them blindly.
   core coverage 87.5% (36792 statements, 4585 missed) and safety 93.4% (11388
   statements, 746 missed). Sixth step merged via PR #88 (`f3bdc93`):
   `phase_exploit.py` removed from `omit` with existing direct and indirect tests
-  (218/275 statements, 79.3%). Seventh and final step (pending review):
+  (218/275 statements, 79.3%). Seventh and final step merged via PR #89
+  (`5f1df3d`):
   `phase_vuln.py` removed from `omit` with existing direct and indirect tests
   (330/432 statements, 76.4%), core coverage 87.3% (37499 statements, 4746
   missed) and safety 93.4% (11388 statements, 746 missed); no legacy module
-  remains excluded. D3c is closed pending review of that final change. D3d
+  remains excluded. D3c is closed with that final change merged via PR #89
+  (`5f1df3d`). D3d
   merged via PR
   #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge) with the opt-in loopback
   lab, short smoke profile, simulated 4-hour soak profile, and manual
@@ -150,26 +152,14 @@ rerun (thermal-throttling load+plan p95 failure reproduces on baseline
 rotation archives and the retention ledger remain fsynced). Local `ruff` was
 unavailable and local `mypy` aborted with an internal environment error; CI
 quality/mypy passed after the `1b400a3` fixes. D2 is complete and D2c is
-deferred. D3 is validated and split into D3a–D3d: D3a (docs-only
-audit/contract, PR #73 `ad35433`) is merged, D3b (hermetic harness and coverage
-baseline) is merged via PR #74 (`239320e`), D3c (dedicated coverage job/report)
-is merged via PR #75 (`ba699e2`) with progressive reintegration complete
-(`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` merged
-via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
-`phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending review), and D3d (opt-in
-loopback lab, short smoke, 4-hour soak, and manual
-authorized-target runbook) is merged via PR #76 (`3414ded`; 17 D3d tests, 1330
-tests OK at merge). The four D3b defects are fixed by PR #77 (`4a93593`),
-PR #79 (`3a41b15`), PR #80 (`78c80e8`), and PR #81 (`b865414`); PR #78
-(`4ef177e`) adds opt-in quasi-real loopback validation
-(`scripts/quasi_real_validation.py --opt-in` or `PENTX_QUASI_REAL_OPT_IN=1`,
-internal loopback guard, redacted JSON report), and `--loopback-only` is the
-separate `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
-D3c is closed with all seven legacy modules reintegrated and the final
-`phase_vuln.py` change pending review.
-`main` is at `f3bdc93` (updated 2026-12-28). D4 is merged (PR #64) and is not a
-proposal; D5 and E1–E4 remain proposals to validate. Before any implementation,
-each accepted proposal must add fail-closed tests. Required D2 coverage:
+deferred. D3a–D3d are merged and closed: D3c reintegrated all seven legacy
+modules, including the final `phase_vuln.py` via PR #89 (`5f1df3d`), leaving
+`omit = []`. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`),
+and PR #92 (`c349a54`). `main` is at `c349a54` (updated 2026-12-30); see
+[`../plan/status.md`](../plan/status.md) for the single source of truth. D4 is
+merged (PR #64) and is not a proposal; D2c is deferred; D5 and E1–E4 remain
+proposals to validate. Before any implementation, each accepted proposal must
+add fail-closed tests. Required D2 coverage:
 
 - **[D2b-1 and D2b-2 done] StorageRetentionConfig:** exact centralized
   defaults (`8 MiB` segment, `4` archives, `64 MiB` graph threshold, auto-purge
@@ -232,8 +222,8 @@ sequence is:
   merged via PR #83 `0a31a83`; `tool_manager.py` merged via PR #84 `61b8834`;
   `pentx_common.py` merged via PR #85 `32f3015`; `phase_scan.py` merged via
   PR #86 `03f2fd7`; `phase_recon.py` merged via PR #87 `7485490`;
-  `phase_exploit.py` merged via PR #88 `f3bdc93`; final `phase_vuln.py` pending
-  review):** the
+`phase_exploit.py` merged via PR #88 `f3bdc93`; final `phase_vuln.py` merged
+via PR #89 `5f1df3d`):** the
   dedicated coverage job enforces explicit floors (`>= 70%` aggregate and
   `>= 60%` per module for the six legacy wrappers; `>= 75%` separately for
   `pentx_common.py`) on Python 3.11–3.14. `scripts/tests/test_owscan_wrapper.py`
@@ -250,7 +240,7 @@ sequence is:
   tests, and measures 306/366 statements (83.6%). `phase_exploit.py` was merged
   via PR #88 (`f3bdc93`), removed from `omit` with existing direct and indirect
   tests, and measures 218/275 statements (79.3%). `phase_vuln.py` is removed
-  from `omit` pending review with existing direct and indirect tests and
+  from `omit` via PR #89 (`5f1df3d`) with existing direct and indirect tests and
   measures 330/432 statements (76.4%); core coverage is 87.3% (37499
   statements, 4746 missed) and safety 93.4% (11388 statements, 746 missed).
   No legacy module remains excluded; `omit` is empty. Core coverage `>= 85%`

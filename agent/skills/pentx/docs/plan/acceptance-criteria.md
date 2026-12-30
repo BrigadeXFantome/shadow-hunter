@@ -1,6 +1,6 @@
 # Critères d'acceptation
 
-## État d'avancement (2026-12-27)
+## État d'avancement (2026-12-30)
 
 - Phase 0 et Sprints S0 à S4b : terminés et fusionnés dans
   `feat/pentx-autonomy`. S0 (PR #20, `a1df4e7`, tag `pentx-autonomy-s0`) et S3
@@ -38,7 +38,7 @@
   via PR #75 (`ba699e2`) avec réintégration progressive en changements séparés
   (`owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py`
   fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85
-  `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue) ; D3d (lab
+  `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d`) ; D3d (lab
   loopback, smoke, soak 4 h et runbook
   cible réelle,
   [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)) est
@@ -50,11 +50,12 @@
   quasi-réelle loopback opt-in (`scripts/quasi_real_validation.py --opt-in` ou
   `PENTX_QUASI_REAL_OPT_IN=1`, garde loopback interne, rapport JSON rédigé),
   désactivée par défaut. D3b et D3d sont clôturés ; D3c est clôturé avec les
-  sept modules legacy réintégrés et la modification finale `phase_vuln.py` en
-  revue. D4 est fusionné (PR #64)
-  et ne fait plus partie des propositions ; D5 et E1–E4 restent à valider, sans
-  engagement d'implémentation. `main` est à `f3bdc93` (mis à jour le
-  2026-12-28).
+  sept modules legacy réintégrés, dont `phase_vuln.py` fusionné via PR #89
+  (`5f1df3d`). Lots 1–3 fusionnés via PR #90 (`1ccf40d`), PR #91 (`3775e23`)
+  et PR #92 (`c349a54`). D4 est fusionné (PR #64) et ne fait plus partie des
+  propositions ; D2c est différé ; D5 et E1–E4 restent à valider, sans
+  engagement d'implémentation. `main` est à `c349a54` (mis à jour le
+  2026-12-30). Voir [`status.md`](status.md) pour l'état courant unique.
 
 ## Definition of Done d'une tâche
 
@@ -112,13 +113,12 @@
 
 ## Revue et merge
 
-- PR de tâche → branche de sprint → branche programme. Les PR de tâche S1/S2
-  sont intégrées puis incluses dans la promotion S3 ; S4a et S4b restent dans le
-  programme sans porte `main`.
-- PR programme → `main` uniquement aux portes S0, S3, S5. S0 (PR #20), S3
-  (PR #40) et S5 (PR #62, `66a2416`, incluant PR #54–#61) sont promus dans
+- `main` (`c349a54`, 2026-12-30) est l’unique branche d’intégration active ;
+  les PR partent d’une branche courte `feat/`, `fix/` ou `chore/` et ciblent
   `main`.
-- CI verte, pas de force-push, squash merge.
+- Les anciennes branches de programme/sprint (`feat/pentx-autonomy`, `feat/s*`)
+  restent uniquement comme historique et ne sont plus des cibles de PR.
+- CI verte, pas de push direct sur `main`, pas de force-push, squash merge.
 - Revue sécurité explicite pour `mandate`, `scope_resolver`, `risk_gate`,
   `destruction_policy`, `action_journal`, `approval_api`, `runtime_contracts`,
   `command_service`, `module_registry`, `module_bindings`, `observation_service`,
@@ -235,7 +235,7 @@ Critères complets dans
   D2b-1 (PR #70 fusionnée), D2b-2 (PR #71 fusionnée), D3a (contrat docs-only
   fusionné via PR #73, [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md)),
   D3b (harnais hermétique et baseline fusionnés via PR #74, [`../dev/d3b-coverage-baseline.md`](../dev/d3b-coverage-baseline.md)),
-  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md), `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` en revue),
+  D3c (job/rapport dédié fusionné via PR #75 `ba699e2`, [`../dev/d3c-coverage-report.md`](../dev/d3c-coverage-report.md), `owscan_wrapper.py` fusionné via PR #83 `0a31a83`, `tool_manager.py` fusionné via PR #84 `61b8834`, `pentx_common.py` fusionné via PR #85 `32f3015`, `phase_scan.py` fusionné via PR #86 `03f2fd7`, `phase_recon.py` fusionné via PR #87 `7485490`, `phase_exploit.py` fusionné via PR #88 `f3bdc93`, dernier module `phase_vuln.py` fusionné via PR #89 `5f1df3d`),
   D3d (fusionné via PR #76 `3414ded`, [`../dev/d3d-validation-runbook.md`](../dev/d3d-validation-runbook.md)),
   correctifs D3b (PR #77, #79, #80, #81) et validation quasi-réelle loopback
   opt-in (PR #78, `quasi_real_validation.py --opt-in` ou
@@ -353,8 +353,8 @@ Critères complets dans
   via PR #87 (`7485490`, 306/366 statements, 83,6 %, cœur 87,5 %, 36 792
   statements, 4 585 manqués, sûreté 93,4 %, 11 388 statements, 746 manqués,
   1363 tests OK), `phase_exploit.py` est fusionné via PR #88 (`f3bdc93`,
-  218/275 statements, 79,3 %), et le dernier module `phase_vuln.py` est en revue
-  (330/432 statements, 76,4 %, cœur 87,3 %, 37 499 statements, 4 746 manqués,
+  218/275 statements, 79,3 %), et le dernier module `phase_vuln.py` est fusionné
+  via PR #89 (`5f1df3d`, 330/432 statements, 76,4 %, cœur 87,3 %, 37 499 statements, 4 746 manqués,
   sûreté 93,4 %, 11 388 statements, 746 manqués, 1363 tests OK) ; aucun module
   n'est exclu (`omit` vide), sans abaisser cœur `>= 85 %` ni sûreté `>= 90 %`.
 - D3d (lab loopback, smoke, soak 4 h, runbook cible réelle) : fusionné dans
@@ -379,8 +379,8 @@ Critères complets dans
   (désactivé par défaut via `--opt-in` ou `PENTX_QUASI_REAL_OPT_IN=1`,
   `--report`, garde loopback interne, rapport JSON rédigé) ; il n'accepte pas
   `--loopback-only`, qui appartient au mode réseau de `pentx.py`. D3b et D3d
-  sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés et la
-  modification finale `phase_vuln.py` en revue.
+  sont clôturés ; D3c est clôturé avec les sept modules legacy réintégrés, dont
+  `phase_vuln.py` fusionné via PR #89 (`5f1df3d`).
 - D5 et E1–E4 : propositions à valider uniquement, sans engagement
   d'implémentation, de calendrier ou de priorité ; elles ne modifient pas les
   critères de sortie S5. D4 est fusionné (PR #64, `1819bca`) et ne fait plus
@@ -409,11 +409,11 @@ et [résumé FR](adr-0017-summary.md).
   JSONL canonique, verrouillage, fsync et permissions privées, vérification de
   chaîne, rejet des champs bruts/secrets, événements store/prune, échec
   d'audit bloquant les mutations et lectures seules sans effet de bord.
-- **3C — documentation et garde-fous (en attente de revue)** : ADR-0017 et
-  résumé FR, index ADR, alignement data-model/reporting/interfaces/architecture,
+- **3C — documentation et garde-fous (`done`)** : ADR-0017 et résumé FR, index
+  ADR, alignement data-model/reporting/interfaces/architecture,
   plan/statut/backlog/risques/acceptation/release/testing, README/SKILL/
   CHANGELOG, et `test_docs_consistency.py` vérifiant les constantes et
-  références documentaires.
+  références documentaires ; Lot 3 complet fusionné via PR #92 (`c349a54`).
 - **Critères de sortie** : tests ciblés des lots 3A/3B/3C verts, suite complète
   verte, `git diff --check` propre, aucun secret ni contenu brut dans le
   journal, aucune régression de compatibilité legacy v1/v2.

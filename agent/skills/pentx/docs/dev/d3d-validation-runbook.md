@@ -10,11 +10,11 @@ modules reintegrated (`owscan_wrapper.py` merged via PR #83 `0a31a83`,
 `tool_manager.py` merged via PR #84 `61b8834`, `pentx_common.py` merged via PR
 #85 `32f3015`, `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py`
 merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`,
-final `phase_vuln.py` pending review). This runbook
+final `phase_vuln.py` merged via PR #89 `5f1df3d`). This runbook
 covers the opt-in loopback lab smoke run,
 the 4-hour manual/nightly soak, the manual authorized live-target procedure,
 and the related quasi-real/network opt-ins. Automated validation never
-contacts an external target (updated 2026-12-28).
+contacts an external target (updated 2026-12-30).
 
 ## Safety boundary
 

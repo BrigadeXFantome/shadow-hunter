@@ -49,7 +49,7 @@ done
 
 echo ""
 echo "─── Python Packages ───"
-for p in requests beautifulsoup4; do
+for p in requests beautifulsoup4 idna; do
   mod="${p//-/_}"
   # beautifulsoup4 imports as bs4
   [ "$p" = "beautifulsoup4" ] && mod="bs4"
@@ -126,7 +126,7 @@ echo "  Termux:  pkg install nmap nikto php"
 echo "  Go:      go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
 echo "           go install github.com/projectdiscovery/httpx/cmd/httpx@latest"
 echo "           go install github.com/ffuf/ffuf@latest"
-echo "  Python:  pip install sqlmap requests beautifulsoup4"
+echo "  Python:  pip install -r $SCRIPT_DIR/requirements.txt && pip install sqlmap"
 echo ""
 
 # Exit code: 1 if required tools missing

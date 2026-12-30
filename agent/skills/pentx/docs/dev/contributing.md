@@ -2,16 +2,14 @@
 
 ## Branch model
 
-- Program branch: `feat/pentx-autonomy` (dedicated integration branch).
-- Sprint branches: `feat/s0-fondations`, `feat/s1-scope-mandate`,
-  `feat/s2-risk-budget`, `feat/s3-destruction`,
-  `feat/s4a-asset-graph-core`, `feat/s4b-dynamic-cost-planner`,
-  `feat/s5-business-ux`.
-- Task branches: `feat/s{N}-{module}-{description}`.
-- Test-only doctrine refactor: `test/refactor-doctrine`.
-- Hotfix: `fix/pentx-{description}` from the program branch.
-- PRs: task → sprint → program branch. Program → `main` only at the S0, S3, S5
-  gates.
+- `main` is the single active integration branch.
+- Create a short-lived branch from `main`: `feat/{description}`,
+  `fix/{description}`, or `chore/{description}` (for example
+  `chore/option-a-docs-packaging-hygiene`).
+- Open a PR into `main`; merge only after CI is green and review is complete.
+- Legacy program/sprint branches (`feat/pentx-autonomy`, `feat/s*`) are kept for
+  history only and are not PR targets.
+- Do not push directly to `main` or force-push shared branches.
 
 ## Commits
 
@@ -46,13 +44,12 @@ Use `.github/PULL_REQUEST_TEMPLATE.md`. A PR must include:
 
 Review:
 
-- CI must be green on Python 3.11–3.14, including pull requests into sprint
-  branches.
+- CI must be green on Python 3.11–3.14 for pull requests into `main`.
 - Security-sensitive modules require explicit review:
   `mandate`, `scope_resolver`, `risk_gate`, `destruction_policy`,
   `action_journal`, `approval_api`.
 - Squash merge; delete the branch after merge.
-- No force-push to `main` or `feat/pentx-autonomy`.
+- No force-push to `main`.
 
 ## Documentation
 
@@ -60,7 +57,7 @@ Review:
   decisions.
 - Update the design document and the sprint plan/backlog.
 - Add a French summary for every new ADR.
-- Update `docs/plan/status.md` at the end of each sprint.
+- Update `docs/plan/status.md` at the end of each merged lot.
 - Keep relative links valid.
 
 ## Tests

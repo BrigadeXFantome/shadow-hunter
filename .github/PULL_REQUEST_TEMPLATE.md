@@ -42,7 +42,7 @@
 
 ## Checklist
 
-- [ ] Branch targets the correct sprint/program branch.
-- [ ] No direct push to `main` or `feat/pentx-autonomy`.
+- [ ] Branch is a short-lived `feat/`, `fix/`, or `chore/` branch targeting `main`.
+- [ ] No direct push to `main`.
 - [ ] Security review requested for critical modules.
 - [ ] Changelog updated.

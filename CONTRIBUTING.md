@@ -15,17 +15,13 @@ This repository is a monorepo of Pi skills. The Pentx Autonomy program lives in
 
 ## Branch model
 
-- Program branch: `feat/pentx-autonomy`.
-- Sprint branches: `feat/s0-fondations`, `feat/s1-scope-mandate`,
-  `feat/s2-risk-budget`, `feat/s3-destruction`,
-  `feat/s4a-asset-graph-core`, `feat/s4b-dynamic-cost-planner`,
-  `feat/s5-business-ux`.
-- Task branches: `feat/s{N}-{module}-{description}`.
-- Hotfix: `fix/pentx-{description}`.
-
-PRs go task → sprint → program branch. The program branch merges to `main` only
-at the S0, S3, and S5 gates. Do not push directly to `main` or the program
-branch.
+- `main` is the single active integration branch.
+- Create a short-lived branch from `main`: `feat/{description}`,
+  `fix/{description}`, or `chore/{description}`.
+- Open a PR into `main`; merge only after CI is green and review is complete.
+- Legacy program/sprint branches (`feat/pentx-autonomy`, `feat/s*`) are kept for
+  history only and are not PR targets.
+- Do not push directly to `main`.
 
 ## Commits
 

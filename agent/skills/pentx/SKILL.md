@@ -1,7 +1,7 @@
 ---
 name: pentx
 description: Advanced 5-phase VAPT (Vulnerability Assessment & Penetration Testing) agent that uses advanced web-app and server pentest tools (nmap, nuclei, sqlmap, httpx, ffuf, nikto, amass) to perform recon, scanning, vuln assessment, exploitation with captured PoC evidence, and reporting. Produces evidence-backed reports: Confirmed findings require a replayable proof-of-concept artifact; heuristic Phase 4 outputs remain Suspected. Only run against authorized targets.
-compatibility: Requires python3 with requests+beautifulsoup4. Works best with nmap nuclei httpx sqlmap ffuf nikto amass subfinder installed.
+compatibility: Requires python3 with requests+beautifulsoup4+idna. Works best with nmap nuclei httpx sqlmap ffuf nikto amass subfinder installed.
 metadata:
   phases: "5"
   category: "security/vapt"
@@ -13,61 +13,14 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Sprints 0–5, C1–C4, D1, D2, D4, and D6 are complete; D3a–D3d are merged, with D3b/D3d closed and D3c progressive reintegration complete (`owscan_wrapper.py` merged PR #83, `tool_manager.py` merged PR #84 `61b8834`, `pentx_common.py` merged PR #85 `32f3015`, `phase_scan.py` merged PR #86 `03f2fd7`, `phase_recon.py` merged PR #87 `7485490`, `phase_exploit.py` merged PR #88 `f3bdc93`, final `phase_vuln.py` pending review): S0 (PR #20) and
-> S3 (PR #40, `d08bfbd`) are on `main` under tags `pentx-autonomy-s0` and
-> `pentx-autonomy-s3`; S1 (PR #26) and S2 (PR #27–#32) shipped in the S3
-> milestone; S4a/S4b were delivered via PR #44–#52. S5 tasks and C1–C3 were
-> delivered via PR #54–#61 and promoted to `main` via PR
-> [#62](https://github.com/BrigadeXFantome/shadow-hunter/pull/62) (`66a2416`,
-> tag `pentx-autonomy-s5`). C4 (`pentx command`) is merged into `main` via PR
-> #63 (`44c34cb`): it adds `list`, `leases`, `lease acquire`, `lease release`,
-> and `run branch.resume` with durable leases and hash-chained audit, without
-> dynamic loading or extra authority. D4 (benchmark stability and graph
-> snapshot performance) is merged into `main` via PR #64 (`1819bca`): 20
-> measured samples / 2 warm-ups by default, CI JSON assertions, and
-> validation-preserving snapshot fast paths. D6 (documentation drift guardrail)
-> is merged via PR #65 (`c8c7869`) and adds
-> `scripts/tests/test_docs_consistency.py` and PR-template claim checks. D1
-> (bounded compensation runner and controller wiring, ADR-0014) is complete:
-> D1a is merged via PR #66 (`517f34b`), D1b is merged via PR #67
-> (`9f55d68`), D1 closeout via PR #68 (`006f83b`), and D2a (ADR-0015,
-> docs-only) via PR #69 (`7746dad`). D2b-1 (runtime `StorageRetentionConfig`
-> with sources, hash-chained `mission/retention.jsonl` ledger, SQLite snapshot
-> v2 with explicit migration/`.v1.bak`, checkpointed graph compaction with
-> immutable archives) is merged into `main` via PR #70 (`3e5eba3`). D2b-2 (ops
-> rotation, evidence pruning, `pentx storage status|compact|prune` CLI) is
-> merged into `main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`;
-> 1280 tests, 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic
-> rotation of other audit chains) is deferred. Planner benchmark passes; graph
-> benchmark remains pending clean-device confirmation under thermal throttling.
-> D3 is validated and split into D3a–D3d: D3a (docs-only audit/contract in
-> [`docs/dev/legacy-wrapper-harness.md`](docs/dev/legacy-wrapper-harness.md))
-> is merged via PR #73 (`ad35433`); D3b (hermetic harness and baseline in
-> [`docs/dev/d3b-coverage-baseline.md`](docs/dev/d3b-coverage-baseline.md)) is
-> merged via PR #74 (`239320e`); D3c (dedicated coverage job/report in
-> [`docs/dev/d3c-coverage-report.md`](docs/dev/d3c-coverage-report.md)) is
-> merged via PR #75 (`ba699e2`), with progressive reintegration in separate
-> changes (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py`
-> merged via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
-> `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending review); D3d (opt-in
-> loopback lab, short
-> smoke, 4-hour soak, and manual runbook in
-> [`docs/dev/d3d-validation-runbook.md`](docs/dev/d3d-validation-runbook.md))
-> is merged via PR #76 (`3414ded`; 17 D3d tests, 1330 tests OK at merge). Four
-> pre-existing D3b defects are fixed by PR #77 (`4a93593`, raw HTTP,
-> `--skip-nuclei`, opt-in `--offline`/`--loopback-only` network isolation),
-> PR #79 (`3a41b15`, gate profile before runtime profile), PR #80 (`78c80e8`,
-> nmap XML `portid`), and PR #81 (`b865414`, guarded BeautifulSoup import with
-> CSRF protection). PR #78 (`4ef177e`) adds opt-in quasi-real loopback
-> validation (`scripts/quasi_real_validation.py --opt-in` or
-> `PENTX_QUASI_REAL_OPT_IN=1`), disabled by default, with an internal loopback
-> guard and redacted JSON report; `--loopback-only` remains the separate
-> opt-in `pentx.py` network-isolation mode from PR #77. D3b and D3d are closed;
-> D3c is closed with all seven legacy modules reintegrated, and the final
-> `phase_vuln.py` change is pending review. D4 is merged via PR #64 (`1819bca`)
-> and is no longer a proposal; D5 and E1–E4 remain proposals only, not committed
-> functionality. `main` is at `f3bdc93`
-> (updated 2026-12-28).
+> replayable artifact. Current status (2026-12-30): `main` is at `c349a54`.
+> Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, and Lots 1–3 are
+> complete and merged. D3c is closed with all seven legacy modules reintegrated
+> (`phase_vuln.py` via PR #89 `5f1df3d`, `omit = []`); Lot 1 is merged via PR
+> #90 (`1ccf40d`), Lot 2 (ADR-0016) via PR #91 (`3775e23`), and Lot 3
+> (ADR-0017) via PR #92 (`c349a54`). D2c is deferred; D5 and E1–E4 remain
+> proposals only. See [`docs/plan/status.md`](docs/plan/status.md) for the
+> single source of truth.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
@@ -259,7 +212,7 @@ signed auto-approval cases.
 | `httpx` | probing + tech-stack `-tech-detect` + TLS fingerprint + title + server. Precise live-host inventory. | 1,2 |
 | `sqlmap` | SQLi detection + exploitation + DB fingerprint + controlled dump. The gold standard for SQLi accuracy. | 3,4 |
 | `ffuf` | directory/file + vhost + parameter fuzzing with status filters to cut false-positives. | 2,3 |
-| `python3 (requests,bs4)` | PoC replay, custom probes, TLS check, auth checks. **Authoritative output source.** | 3,4,5 |
+| `python3 (requests,bs4,idna)` | PoC replay, custom probes, TLS check, auth checks. **Authoritative output source.** | 3,4,5 |
 
 ### Optional Tools (Install via onex)
 | Tool | Why it's chosen | Phase(s) |

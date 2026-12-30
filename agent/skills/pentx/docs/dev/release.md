@@ -9,7 +9,7 @@
 
 ## Gates
 
-| Gate | Required | Status (2026-12-28) |
+| Gate | Required | Status (2026-12-30) |
 |---|---|---|
 | Phase 0 docs | Docs reviewed; links/schemas valid; PR merged into program branch | Done — PR #7 |
 | S0 | Safety invariants tested; CI green; baseline performance; program → `main`; tag `pentx-autonomy-s0` | Done — PR #20 (`a1df4e7`) |
@@ -63,39 +63,21 @@ evidence pruning, `pentx storage status|compact|prune` CLI) is merged into
 `main` via PR #71 (`4136d0a`, squash of `0e72d13` + `1b400a3`; 1280 tests,
 87.6% coverage, CI 7/7 green). D2 is complete; D2c (generic rotation of other
 audit chains) is deferred. Planner benchmark passes; graph benchmark remains
-pending clean-device confirmation under thermal throttling. D3 is validated
-and split into D3a–D3d; D3a is merged via PR #73 (`ad35433`, docs-only
-audit/contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md)),
-D3b (hermetic harness and informational baseline) is merged via PR #74
-(`239320e`), D3c (dedicated coverage job/report in
-[`d3c-coverage-report.md`](d3c-coverage-report.md)) is merged via PR #75
-(`ba699e2`) with progressive reintegration in separate changes
-(`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` merged via
-PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
-`phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending review),
-and D3d (opt-in loopback
-lab/smoke/4-hour soak and manual
-authorized-target runbook in
-[`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is merged via PR #76
-(`3414ded`; 17 D3d tests, 1330 tests OK at merge). The four pre-existing D3b
-defects are fixed by PR #77 (`4a93593`, raw HTTP, `--skip-nuclei`, opt-in
-`--offline`/`--loopback-only` network isolation), PR #79 (`3a41b15`, gate
-profile before runtime profile), PR #80 (`78c80e8`, nmap XML `portid`), and
-PR #81 (`b865414`, guarded BeautifulSoup import with CSRF protection); PR #78
-(`4ef177e`) adds opt-in quasi-real loopback validation
-(`scripts/quasi_real_validation.py --opt-in` or
-`PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
-redacted JSON report). `--loopback-only` remains the separate `pentx.py`
-network-isolation mode from PR #77 and is not a flag of the quasi-real runner.
-D3b and D3d are closed; D3c is closed with all seven legacy modules
-reintegrated and the final `phase_vuln.py` change pending review. D4 is merged
-via PR #64 (`1819bca`) and is no longer a
-proposal; D5 and E1–E4 remain proposals only. `main` is at `f3bdc93`.
+pending clean-device confirmation under thermal throttling. D3a–D3d are merged
+and closed: D3a via PR #73 (`ad35433`), D3b via PR #74 (`239320e`), D3c via
+PR #75 (`ba699e2`) with all seven legacy modules reintegrated, including
+`phase_vuln.py` via PR #89 (`5f1df3d`, `omit = []`), and D3d via PR #76
+(`3414ded`). The D3b defects and quasi-real runner are merged via PR #77–#81
+and #83–#89. Lots 1–3 are merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`),
+and PR #92 (`c349a54`). D4 is merged via PR #64 (`1819bca`) and is no longer a
+proposal; D2c is deferred; D5 and E1–E4 remain proposals only. `main` is at
+`c349a54` (updated 2026-12-30). See [`../plan/status.md`](../plan/status.md)
+for the single source of truth.
 
 ## Lot 3 evidence schema and audit journal (2026-12-30)
 
-Branch `feat/lot3-schema-audit`; decision [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md).
-Lots 3A-1 (`943685c`), 3A-2 (`5cde5ff`) and 3B (`a33d7df`) implement:
+Merged via PR #92 (`c349a54`); decision [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md).
+Lots 3A-1 (`943685c`), 3A-2 (`5cde5ff`), 3B (`a33d7df`), and 3C implement:
 
 - Findings schema v3 with explicit `client`/`lab`/`ctf` `engagement_mode`
   propagation and conflict rejection; v1/v2 findings remain readable without
@@ -247,7 +229,7 @@ completing D2 (D2c deferred).
   (`ba699e2`) with progressive reintegration in separate changes
   (`owscan_wrapper.py` merged via PR #83 `0a31a83`, `tool_manager.py` merged
   via PR #84 `61b8834`, `pentx_common.py` merged via PR #85 `32f3015`,
-  `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending review), and D3d (opt-in
+  `phase_scan.py` merged via PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`, `phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` merged via PR #89 `5f1df3d`), and D3d (opt-in
   loopback lab/smoke/4-hour soak and manual
   authorized-target runbook in
   [`d3d-validation-runbook.md`](d3d-validation-runbook.md)) is merged via
@@ -258,9 +240,11 @@ completing D2 (D2c deferred).
   or `PENTX_QUASI_REAL_OPT_IN=1`, disabled by default, internal loopback guard,
   redacted JSON report). `--loopback-only` is the separate `pentx.py`
   network-isolation mode from PR #77, not a quasi-real runner flag. D3b and
-  D3d are closed; D3c is closed with all seven legacy modules reintegrated and
-  the final `phase_vuln.py` change pending review. D4 is merged via PR #64 (`1819bca`) and is no longer a proposal; D5
-  and E1–E4 remain proposals only, not committed functionality.
+  D3d are closed; D3c is closed with all seven legacy modules reintegrated,
+  including `phase_vuln.py` via PR #89 (`5f1df3d`). Lots 1–3 are merged via
+  PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`). D4 is merged
+  via PR #64 (`1819bca`) and is no longer a proposal; D2c is deferred; D5 and
+  E1–E4 remain proposals only, not committed functionality.
 - Phase 4 heuristic JSON outputs remain `Suspected` and do not produce
   replayable confirmation artifacts; any `Confirmed` finding without valid
   replayable evidence is downgraded to `Suspected`.
@@ -269,7 +253,7 @@ completing D2 (D2c deferred).
   `tool_manager.py` via PR #84 `61b8834`, `pentx_common.py` via PR #85
   `32f3015`, `phase_scan.py` via PR #86 `03f2fd7`, `phase_recon.py` via
   PR #87 `7485490`, `phase_exploit.py` via PR #88 `f3bdc93`, final
-  `phase_vuln.py` pending review, leaving `omit` empty); benchmark fixtures are synthetic and do
+  `phase_vuln.py` via PR #89 `5f1df3d`, leaving `omit` empty); benchmark fixtures are synthetic and do
   not replace the D3d loopback lab, manually authorized live validation, or
   4-hour manual/nightly soak. D3a defines the contract in
   [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md); D3b merged the
@@ -294,11 +278,11 @@ completing D2 (D2c deferred).
   statements, 4585 missed), and safety coverage 93.4% (11388 statements, 746
   missed); sixth module `phase_exploit.py` was merged via PR #88 (`f3bdc93`)
   with existing direct and indirect tests, 218/275 statements (79.3%); seventh
-  and final module `phase_vuln.py` is pending review with existing direct and
-  indirect tests, 330/432 statements (76.4%), core coverage 87.3% (37499
-  statements, 4746 missed), and safety coverage 93.4% (11388 statements, 746
-  missed). D3b and D3d are closed; D3c is closed with all seven legacy modules
-  reintegrated and the final `phase_vuln.py` change pending review.
+  and final module `phase_vuln.py` was merged via PR #89 (`5f1df3d`) with
+  existing direct and indirect tests, 330/432 statements (76.4%), core
+  coverage 87.3% (37499 statements, 4746 missed), and safety coverage 93.4%
+  (11388 statements, 746 missed). D3b and D3d are closed; D3c is closed with
+  all seven legacy modules reintegrated.
 - The CI graph-benchmark margin on Python 3.12 is a watchpoint: the first S5-5
   run measured p95 cold load+plan 896.457 ms against the 750 ms CI budget and
   passed on rerun; D4 addressed benchmark stability and snapshot performance

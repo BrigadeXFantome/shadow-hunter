@@ -11,12 +11,12 @@ its progressive reintegration is complete (`owscan_wrapper.py` merged via
 PR #83 `0a31a83`, `tool_manager.py` merged via PR #84 `61b8834`,
 `pentx_common.py` merged via PR #85 `32f3015`, `phase_scan.py` merged via
 PR #86 `03f2fd7`, `phase_recon.py` merged via PR #87 `7485490`,
-`phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` pending
-review).
+`phase_exploit.py` merged via PR #88 `f3bdc93`, final `phase_vuln.py` merged
+via PR #89 `5f1df3d`).
 It is linked from the
 D3 contract in [`legacy-wrapper-harness.md`](legacy-wrapper-harness.md).
 
-Date: 2026-12-27.
+Date: 2026-12-27 (updated 2026-12-30).
 
 ## Scope and method
 

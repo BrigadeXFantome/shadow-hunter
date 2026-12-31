@@ -178,14 +178,16 @@ class SecurityHygieneTests(unittest.TestCase):
                 mock.patch.object(owscan_wrapper, "OWSCAN_EXE", self.out / "missing"), \
                 mock.patch.object(owscan_wrapper, "_which", return_value=True), \
                 mock.patch.object(owscan_wrapper.shutil, "which", return_value=str(fake_php)), \
-                mock.patch.object(owscan_wrapper.subprocess, "run") as run:
-            run.return_value.stdout = "clean"
-            run.return_value.stderr = ""
+                mock.patch.object(owscan_wrapper, "run_command") as run:
+            run.return_value = mock.Mock(
+                stdout="clean", stderr="", returncode=0,
+                timed_out=False, error="",
+            )
             owscan_wrapper.run_owscan(self.payload, str(self.out))
         command = run.call_args.args[0]
         self.assertEqual(command[:3], [str(fake_php), str(script), "-u"])
         self.assertEqual(command[3], self.payload)
-        self.assertFalse(run.call_args.kwargs["shell"])
+        self.assertNotIn("shell", run.call_args.kwargs)
 
     def test_onex_install_uses_cwd_instead_of_cd(self):
         package = "nmap; touch pwned"

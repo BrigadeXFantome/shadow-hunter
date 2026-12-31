@@ -10,10 +10,11 @@ import sys
 import json
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
+
+from execution_backend import run_command
 
 # ── OWScan paths ──
 OWSCAN_DIR = Path(__file__).resolve().parent.parent.parent / "tools" / "owscan"
@@ -65,14 +66,20 @@ def run_owscan(target: str, output_dir: Optional[str] = None, timeout: int = 300
     
     # Run with timeout
     try:
-        proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
-                            timeout=timeout, cwd=str(OWSCAN_DIR))
-        output = proc.stdout + proc.stderr
-        log_file.write_text(output)
-    except subprocess.TimeoutExpired:
-        return {"error": "owscan timed out", "findings": []}
+        result = run_command(
+            cmd,
+            timeout=timeout,
+            cwd=str(OWSCAN_DIR),
+            tool="owscan",
+        )
     except Exception as e:
         return {"error": str(e), "findings": []}
+    if result.timed_out:
+        return {"error": "owscan timed out", "findings": []}
+    if result.error and result.returncode != 0:
+        return {"error": result.error, "findings": []}
+    output = result.stdout + result.stderr
+    log_file.write_text(output)
     
     # Parse findings
     findings = _parse_owscan_output(output, target)

@@ -27,8 +27,11 @@ ici, en français.
 | Lot 3 — schéma findings v3, mode d'engagement et audit des preuves | `done` ; lots 3A-1, 3A-2, 3B et 3C fusionnés dans `main` via PR #92 (`c349a54`, ADR-0017) |
 | Lots 1–3 post-S5 | `done` ; PR #89 (`5f1df3d`, `phase_vuln.py`), PR #90 (`1ccf40d`, Lot 1), PR #91 (`3775e23`, Lot 2), PR #92 (`c349a54`, Lot 3) |
 | Option A — hygiène documentaire et packaging | Fusionnée dans `main` via PR #93 (`8bc510e`) : dépendances runtime déclarées et contrôlées, doublon `LICENSE.md` retiré, documents resynchronisés |
-| D5 — cadre architectural et ADR post-D4 | Docs-only en revue sur `docs/lot-d5-architecture-adrs` (non fusionné) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés ; aucun code E1–E4, D2c différé |
-| `main` | `8bc510e` (PR #93) ; état courant détaillé et unique dans [`status.md`](status.md) (mis à jour le 2026-12-30) |
+| D5 — cadre architectural et ADR post-D4 | Fusionné dans `main` via PR #94 (`ff11141`) : ADR-0018 Accepté, ADR-0019 à ADR-0025 Proposés ; aucun code E1–E4, D2c différé |
+| E2a — scope évolutif versionné et `scope.propose` | Fusionné dans `main` via PR #95 (`773ad50`) : versions immuables/hash-chaînées, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action |
+| E2b — proxy trafic et preuves réseau rejouables | Fusionné dans `main` via PR #96 (`9533a92`) : proxy local-first zéro-config et preuves réseau rejouables, échec fermé |
+| E3a — profils adaptatifs et backend local borné | En revue sur `feat/lot-e3a-adaptive-exec` : ADR-0025 (E3a.0) et `local-process-group` non-sandboxed (E3a.1), sonde sans effet de bord, sélection persistée, CLI `--execution-profile` ; backend isolé/remote indisponibles |
+| `main` | `9533a92` (PR #96) ; état courant détaillé et unique dans [`status.md`](status.md) (mis à jour le 2026-12-31) ; base historique Option A `8bc510e` |
 | Runtime actuel | ScopeResolver complet (modes par root, IDNA 2008, IPv4/IPv6/CIDR, CNAME/CDN vhost, exclusions, pinning DNS et anti-rebinding), attestation ephemeral Tier 3 à deux signaux, mandat signé HMAC-SHA256 vérifié à chaque décision, CLI `pentx mandate` avec questionnaire, amendements signés et fenêtres signées, ledger d'approbations v2, API loopback authentifiée, preuves content-addressed, refus hard-deny, budget de risque atomique, calibration bornée, DetectionScore, circuit breaker par branche, planner v1 orienté coût avec alternatives et fallback dégradé, profils de destruction autoritaires, batchs destructifs bornés, compensation vérifiée, suspension étendue typée et statuts d'action canoniques dans le rapport ; AssetGraph event-sourced avec snapshots/replay, ingestion/corrélation et cycle de vie mission, confiance noisy-OR versionnée avec fraîcheur/conflits/`min_confidence` et invalidation politique/scope/preuve, benchmark graphe 10k/50k, budgets ADR-0012, caches bornés, mode dégradé explicite et exports sans secrets ; coût dynamique, goal selectors et alternatives (S4a/S4b fusionnés dans le programme, non promus dans `main`) ; S5-1 ajoute les modèles de coût locaux versionnés et l'impact business pondéré optionnellement par le planner (fusionné via PR #54) ; S5-2 ajoute le résumé exécutif A4 imprimable et son miroir Markdown avec contexte mission, labels/statuts/preuves et rédaction/échappement (fusionné via PR #55) ;   S5-3 ajoute le service d'observation en lecture seule, la CLI `pentx observe`
   et la console web locale authentifiée (fusionné via PR #56, `c351543`) ;
   S5-4 ajoute les modes canoniques, le parcours opérateur lié au hash, les
@@ -102,11 +105,12 @@ que `--loopback-only` reste le mode distinct d'isolation réseau de `pentx.py`
 (PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules
 legacy réintégrés et la modification finale `phase_vuln.py` fusionnée via PR #89 `5f1df3d`.
 D4 est fusionné via PR #64 (`1819bca`) et n'est plus une proposition ; Option A
-est fusionnée via PR #93 (`8bc510e`), qui porte `main` à `8bc510e`. D5 est un
-lot docs-only en revue sur `docs/lot-d5-architecture-adrs` : ADR-0018 est
-Accepté et ADR-0019 à ADR-0024 sont Proposés. E1–E4 restent des propositions
-sans engagement d'implémentation ; aucun code runtime n'est ajouté par D5.
-D2c reste différé.
+est fusionnée via PR #93 (`8bc510e`), base historique de `main`. D5 est fusionné
+via PR #94 (`ff11141`) : ADR-0018 est Accepté et ADR-0019 à ADR-0025 sont
+Proposés. E2a (PR #95 `773ad50`) et E2b (PR #96 `9533a92`) sont fusionnés ;
+`main` est à `9533a92`. E3a est en revue sur `feat/lot-e3a-adaptive-exec`
+(ADR-0025 et backend local borné ; isolé/remote indisponibles). E3b, E1 et E4
+restent des propositions sans engagement d'implémentation. D2c reste différé.
 
 ## Prochaines étapes
 
@@ -125,37 +129,41 @@ D2c reste différé.
    modifier les seuils de
    couverture cœur `>= 85 %` et
    sûreté `>= 90 %`.
-3. Valider le lot D5 docs-only (ADR-0018 Accepté, ADR-0019 à ADR-0024
-   Proposés) et poursuivre séparément l'étude/validation d'E1–E4 ; aucune
-   implémentation n'est engagée. D4 est fusionné (PR #64, `1819bca`) et
-   Option A via PR #93 (`8bc510e`). D1 est cadré par ADR-0014, D2 par
-   ADR-0015 et D3 par
+3. D5 est fusionné (PR #94 `ff11141` : ADR-0018 Accepté, ADR-0019 à
+   ADR-0025 Proposés), E2a via PR #95 (`773ad50`) et E2b via PR #96
+   (`9533a92`). E3a est en revue sur `feat/lot-e3a-adaptive-exec` (ADR-0025,
+   backend local borné, isolé/remote indisponibles) ; E3b, E1 et E4 restent à
+   valider séparément. D4 est fusionné (PR #64, `1819bca`) et Option A via
+   PR #93 (`8bc510e`). D1 est cadré par ADR-0014, D2 par ADR-0015 et D3 par
    [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md).
 
-## D5 (docs-only, en revue) et propositions E1–E4 (sans engagement)
+## D5 (fusionné), E2a/E2b (fusionnés) et E3a (en revue)
 
-- **D5 — cadre architectural/ADR** : docs-only sur
-  `docs/lot-d5-architecture-adrs`, sans code runtime, dépendance ni import
-  AGPL. [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+- **D5 — cadre architectural/ADR** : fusionné via PR #94 (`ff11141`), sans code
+  runtime, dépendance ni import AGPL.
+  [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
   (Accepté) fixe la matrice décision/perf et les portes d'entrée ; D2c reste
   différé.
-- **E2a — scope évolutif versionné et `scope.propose`** : Proposé,
-  [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), GO
-  prioritaire, R-22. Preuve/justification obligatoires, auto-inclusion limitée
-  au mandat initial signé, approbation opérateur asynchrone pour tout
-  élargissement, denylist/zone interdite rejetée fail-closed, versions
-  immuables et CAS.
-- **E2b — proxy trafic obligatoire et preuves rejouables** : Proposé,
+- **E2a — scope évolutif versionné et `scope.propose`** : fusionné via PR #95
+  (`773ad50`),
+  [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22.
+  Preuve/justification obligatoires, auto-inclusion limitée au mandat initial
+  signé, approbation opérateur asynchrone pour tout élargissement, denylist/zone
+  interdite rejetée fail-closed, versions immuables et CAS.
+- **E2b — proxy trafic et preuves réseau rejouables** : fusionné via PR #96
+  (`9533a92`),
   [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md),
-  GO conditionnel après E2a, R-23. Trafic actif via proxy, preuves réseau
-  rejouables sans secret, budget dédié proxy p95 < 50 ms CI / < 150 ms Termux,
-  budgets ADR-0012 inchangés (750/1 000 ms graphe, 100 ms planner, 20 ms gate).
-- **E3a — sandbox shell/Kali** : Proposé,
-  [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), GO
-  conditionnel (runtime conteneur et revue sécurité requis), R-24/R-28.
-  Conteneur éphémère isolé, ressources bornées, corrélation
-  `BranchLease`/`ActorRef`/`request_id`, aucun secret/chemin hôte, aucun repli
-  hôte si indisponible.
+  R-23. Proxy local-first zéro-config et preuves réseau rejouables sans secret ;
+  échec fermé sur contournement/indisponibilité/preuve invalide, budgets
+  ADR-0012 inchangés.
+- **E3a — sandbox shell/Kali et profils adaptatifs** : en revue sur
+  `feat/lot-e3a-adaptive-exec`,
+  [ADR-0025](../adr/0025-adaptive-execution-profiles.md) (E3a.0) et backend
+  local borné (E3a.1), cible initiale
+  [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28.
+  `local_constrained` est explicitement `non-sandboxed` ; le backend isolé
+  éphémère et `remote` restent indisponibles/différés, sans repli hôte
+  silencieux.
 - **E3b — outils/skills/MCP dynamiques en deux temps** : Proposé,
   [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), GO
   conditionnel après E3a/E2b, R-25. `tool.propose` en sandbox uniquement, puis
@@ -203,6 +211,7 @@ D2c reste différé.
 | [0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md) | Outils/skills/MCP dynamiques en deux temps | [Résumé](adr-0022-summary.md) |
 | [0023](../adr/0023-persistent-event-driven-planner.md) | Planificateur événementiel persistant | [Résumé](adr-0023-summary.md) |
 | [0024](../adr/0024-bounded-hierarchical-orchestration.md) | Orchestration hiérarchique bornée | [Résumé](adr-0024-summary.md) |
+| [0025](../adr/0025-adaptive-execution-profiles.md) | Profils d'exécution adaptatifs et lancement local borné | [Résumé](adr-0025-summary.md) |
 
 ## Documents de pilotage
 
@@ -257,7 +266,10 @@ D2c reste différé.
 | D3b/D3d follow-ups | HTTP brut, `--skip-nuclei`, isolation réseau opt-in, gate, `portid` XML, CSRF/BeautifulSoup | Oui, PR #77 (`4a93593`), PR #79 (`3a41b15`), PR #80 (`78c80e8`), PR #81 (`b865414`) |
 | Validation quasi-réelle loopback | Runner opt-in désactivé par défaut, garde loopback interne, rapport JSON rédigé | Oui, PR #78 (`4ef177e`) |
 | Option A | Hygiène documentaire et packaging minimal | Oui, PR #93 (`8bc510e`) |
-| D5 | Cadre architectural et ADR post-D4 (docs-only, sans code runtime) | Non fusionné ; en revue sur `docs/lot-d5-architecture-adrs` |
+| D5 | Cadre architectural et ADR post-D4 (docs-only, sans code runtime) | Oui, PR #94 (`ff11141`) |
+| E2a | Scope évolutif versionné et `scope.propose` | Oui, PR #95 (`773ad50`) |
+| E2b | Proxy trafic et preuves réseau rejouables | Oui, PR #96 (`9533a92`) |
+| E3a | Profils adaptatifs et backend local borné (ADR-0025) | Non fusionné ; en revue sur `feat/lot-e3a-adaptive-exec` |
 
 ## Avertissement de sécurité
 
@@ -290,7 +302,9 @@ que `--loopback-only` reste le mode distinct d'isolation réseau de `pentx.py`
 (PR #77). D3b et D3d sont clôturés ; D3c est clôturé avec les sept modules
 legacy réintégrés et la modification finale `phase_vuln.py` fusionnée via PR #89 `5f1df3d`. D4 est
 fusionné via PR #64 (`1819bca`) et n'est plus une proposition. Option A est
-fusionnée via PR #93 (`8bc510e`), portant `main` à `8bc510e`. D5 est un lot
-docs-only en revue sur `docs/lot-d5-architecture-adrs` (ADR-0018 Accepté,
-ADR-0019 à ADR-0024 Proposés, D2c différé) ; E1–E4 restent des propositions
-sans engagement d'implémentation (mis à jour le 2026-12-30).
+fusionnée via PR #93 (`8bc510e`), base historique. D5 est fusionné via PR #94
+(`ff11141`), E2a via PR #95 (`773ad50`) et E2b via PR #96 (`9533a92`) ; `main`
+est à `9533a92` (ADR-0018 Accepté, ADR-0019 à ADR-0025 Proposés, D2c différé).
+E3a est en revue sur `feat/lot-e3a-adaptive-exec` (ADR-0025, backend local
+borné, isolé/remote indisponibles) ; E3b, E1 et E4 restent des propositions
+sans engagement d'implémentation (mis à jour le 2026-12-31).

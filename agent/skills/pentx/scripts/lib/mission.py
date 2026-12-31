@@ -27,6 +27,8 @@ import notifications
 from approvals import ApprovalError, ApprovalIntegrityError, ApprovalStatus
 from baseline_calibration import CalibrationResult
 from compensation import CompensationError, normalize_engagement_mode
+from execution_backend import execution_backend_scope
+from host_capabilities import PROFILE_AUTO, select_execution_profile
 from mandate import MandateError, MandateMissing
 from action_registry import ActionRegistry, ActionSpec
 from confidence import (
@@ -345,8 +347,11 @@ class MissionController:
         scope_store: Optional[Any] = None,
         scope_policy: Any = None,
         proxy_url: Optional[str] = None,
+        execution_profile: Optional[str] = PROFILE_AUTO,
     ):
         self.target = str(target)
+        self.execution_selection = select_execution_profile(execution_profile)
+        self.execution_profile = self.execution_selection.selected_profile
         self._requested_engagement_mode = normalize_engagement_mode(
             engagement_mode
         )
@@ -1609,6 +1614,64 @@ class MissionController:
         resolved = self._validate_state_engagement_mode(state)
         self._apply_engagement_mode(resolved, state)
 
+    def _execution_metadata_fields(self) -> Dict[str, Any]:
+        selection = self.execution_selection
+        return {
+            "execution_profile": selection.selected_profile,
+            "execution_backend": selection.backend_name,
+            "execution_assurance": selection.assurance,
+            "execution_reason": selection.reason,
+            "execution_sandboxed": selection.sandboxed,
+        }
+
+    def _apply_execution_selection(
+        self, state: Optional[MissionState] = None
+    ) -> None:
+        if state is not None:
+            state.metadata["execution"] = self.execution_selection.to_dict()
+        metadata_setter = getattr(self.context, "set_execution_metadata", None)
+        if callable(metadata_setter):
+            metadata_setter(**self._execution_metadata_fields())
+
+    def _validate_state_execution_selection(
+        self, state: MissionState
+    ) -> None:
+        if not isinstance(state.metadata, dict):
+            state.metadata = {}
+        if "execution" not in state.metadata:
+            state.metadata["execution"] = self.execution_selection.to_dict()
+            return
+        raw = state.metadata.get("execution")
+        if not isinstance(raw, dict) or not raw:
+            raise ValueError(
+                "execution_profile conflict: persisted mission state has an "
+                "invalid execution selection"
+            )
+        persisted_selected = str(raw.get("selected_profile") or "")
+        persisted_requested = str(raw.get("requested_profile") or "")
+        persisted_backend = str(raw.get("backend_name") or "")
+        persisted_assurance = str(raw.get("assurance") or "")
+        current = self.execution_selection
+        if not persisted_selected or not persisted_backend:
+            raise ValueError(
+                "execution_profile conflict: persisted mission state has an "
+                "incomplete execution selection"
+            )
+        if (
+            persisted_selected != current.selected_profile
+            or persisted_requested != current.requested_profile
+            or persisted_backend != current.backend_name
+            or persisted_assurance != current.assurance
+        ):
+            raise ValueError(
+                "execution_profile conflict: persisted mission state selected "
+                f"{persisted_selected!r} via {persisted_backend!r} with assurance "
+                f"{persisted_assurance!r} (requested {persisted_requested!r}), "
+                f"but current selection is {current.selected_profile!r} via "
+                f"{current.backend_name!r} with assurance {current.assurance!r} "
+                f"(requested {current.requested_profile!r}); refusing silent fallback"
+            )
+
     def _load_state(self) -> MissionState:
         if not self.fresh and self.resume and self.state_path.exists():
             loaded = None
@@ -1625,6 +1688,7 @@ class MissionController:
                 and state.goal == self.goal
             ):
                 self._validate_state_engagement_mode(state)
+                self._validate_state_execution_selection(state)
                 try:
                     state.session_id = self.session.session_id
                     state.out_dir = str(self.out_dir)
@@ -1648,6 +1712,7 @@ class MissionController:
                     loaded = None
             if loaded is not None:
                 self._restore_state_engagement_mode(loaded)
+                self._apply_execution_selection(loaded)
                 return loaded
         verified = getattr(self.gate, "mandate", None) if self.gate is not None else None
         state = MissionState(
@@ -1670,6 +1735,7 @@ class MissionController:
         )
         self._apply_engagement_mode(self.engagement_mode, state)
         self._sync_mandate_state(state)
+        self._apply_execution_selection(state)
         return state
 
     def _ensure_session_scope(self, state: MissionState) -> None:
@@ -2973,6 +3039,8 @@ class MissionController:
         else:
             current = state
             self._restore_state_engagement_mode(current)
+            self._validate_state_execution_selection(current)
+            self._apply_execution_selection(current)
         status = self.gate.resume_branch(
             operator_id=operator_id,
             reason=reason,
@@ -3356,7 +3424,8 @@ class MissionController:
 
     def run(self) -> MissionState:
         try:
-            return self._run()
+            with execution_backend_scope(self.execution_selection):
+                return self._run()
         finally:
             self._stop_traffic_proxy()
 
@@ -3370,6 +3439,7 @@ class MissionController:
                 engagement_mode=str(self.engagement_mode or ""),
                 target=self.target,
                 scope=self.context.scope or self.scope or [self.target],
+                **self._execution_metadata_fields(),
             )
         if not self._open_journal(state):
             self._write_summary(state)

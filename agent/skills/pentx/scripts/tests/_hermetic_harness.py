@@ -385,7 +385,7 @@ class HermeticHarness:
         self._real_getfqdn: Any = None
         self._real_gethostbyaddr: Any = None
         self._real_which: Any = None
-        self._real_run: Any = None
+        self._real_popen: Any = None
 
     @property
     def base_url(self) -> str:
@@ -478,7 +478,7 @@ class HermeticHarness:
         self._real_getfqdn = socket.getfqdn
         self._real_gethostbyaddr = socket.gethostbyaddr
         self._real_which = shutil.which
-        self._real_run = subprocess.run
+        self._real_popen = subprocess.Popen
 
         def getaddrinfo(host, *args, **kwargs):
             if not _is_loopback(host):
@@ -532,7 +532,7 @@ class HermeticHarness:
 
         self._stack.enter_context(mock.patch.object(shutil, "which", guarded_which))
 
-        def guarded_run(args, *pargs, **kwargs):
+        def guarded_popen(args, *pargs, **kwargs):
             assert self.fakebin is not None and self.root is not None
             if kwargs.get("shell"):
                 self.subprocess_violations.append(("shell", args))
@@ -555,9 +555,9 @@ class HermeticHarness:
             if not allowed:
                 self.subprocess_violations.append(("exec", executable))
                 raise AssertionError(f"subprocess executable outside fake PATH: {executable!r}")
-            return self._real_run(args, *pargs, **kwargs)
+            return self._real_popen(args, *pargs, **kwargs)
 
-        self._stack.enter_context(mock.patch.object(subprocess, "run", guarded_run))
+        self._stack.enter_context(mock.patch.object(subprocess, "Popen", guarded_popen))
 
     def make_gate(
         self,

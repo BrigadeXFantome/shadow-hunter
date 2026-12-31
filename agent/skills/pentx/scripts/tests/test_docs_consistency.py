@@ -360,6 +360,12 @@ class DocumentationClaimsTests(unittest.TestCase):
                 "Proposed",
                 "Proposé",
             ),
+            (
+                "0025",
+                "0025-adaptive-execution-profiles.md",
+                "Proposed",
+                "Proposé",
+            ),
         )
         required_sections = (
             "Context and problem statement",
@@ -467,6 +473,15 @@ class DocumentationClaimsTests(unittest.TestCase):
                 "DEFAULT_WORK_ITEM_TIMEOUT = 60 s",
                 "MAX_WORK_ITEM_TIMEOUT = 300 s",
                 "no open-ended swarm",
+            ),
+            "0025": (
+                "local_constrained",
+                "non-sandboxed",
+                "local-process-group",
+                "isolated-container",
+                "remote-deferred",
+                "no silent fallback",
+                "ADR-0021",
             ),
         }
         for adr_id, fragments in contracts.items():

@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **current status is maintained only in [`plan/status.md`](plan/status.md).** As of 2026-12-30, `main` is at `8bc510e`; D3c, Lots 1–3 and Option A are merged, D2c is deferred, D5 is a docs-only lot in review (ADR-0018 Accepted, ADR-0019–0024 Proposed), and E1–E4 remain proposals only.
+Status: **current status is maintained only in [`plan/status.md`](plan/status.md).** As of 2026-12-31, `main` is at `9533a92`; D3c, Lots 1–3, Option A (`8bc510e`), D5 (`ff11141`), E2a (`773ad50`) and E2b (`9533a92`) are merged, D2c is deferred, ADR-0018 is Accepted and ADR-0019–0025 are Proposed. E3a is in review on `feat/lot-e3a-adaptive-exec` (ADR-0025, bounded local backend, isolated/remote unavailable); E3b, E1 and E4 remain proposals only.
 
 > **Lot 3 evidence contracts (2026-12-30):** findings use schema v3 with
 > explicit `client`/`lab`/`ctf` `engagement_mode` propagation, legacy v1/v2
@@ -11,23 +11,25 @@ Status: **current status is maintained only in [`plan/status.md`](plan/status.md
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
-reference for the changes delivered on `main` (current head `8bc510e`, Option A
-PR #93; D5 is a docs-only lot in review, not merged).
+reference for the changes delivered on `main` (current head `9533a92`, PR #96;
+D5 merged via PR #94 `ff11141`; Option A historical base `8bc510e`, PR #93).
 
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
 > mandate, budget, and evidence checks must deny rather than silently continue.
 > The current implementation delivers Phase 0, Sprints 0–5, C1–C4, D1, D2, D4,
-> D6, D3a–D3d, Lots 1–3 and Option A on `main` at `8bc510e`. C1–C4 add runtime
-> contracts, the closed command service, immutable module registry/bindings,
-> and `pentx command`; D1 adds bounded compensation; D2 adds retention and
-> compaction; D3 closes the hermetic wrapper harness, coverage reintegration,
-> and loopback validation; Lots 2–3 deliver evidence packaging (ADR-0016) and
-> schema v3/engagement mode/audit journal (ADR-0017). Option A adds minimal
-> packaging/documentation hygiene. D2c is deferred; D5 is docs-only in review
-> (ADR-0018 Accepted, ADR-0019–0024 Proposed, no runtime code) and E1–E4 remain
-> proposals only. See [`plan/status.md`](plan/status.md) for the
-> single source of truth, [`VISION.md`](VISION.md), and the accepted ADRs.
+> D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`), D5 (`ff11141`), E2a (`773ad50`)
+> and E2b (`9533a92`) on `main`. C1–C4 add runtime contracts, the closed command
+> service, immutable module registry/bindings, and `pentx command`; D1 adds
+> bounded compensation; D2 adds retention and compaction; D3 closes the hermetic
+> wrapper harness, coverage reintegration, and loopback validation; Lots 2–3
+> deliver evidence packaging (ADR-0016) and schema v3/engagement mode/audit
+> journal (ADR-0017). Option A adds minimal packaging/documentation hygiene. D5
+> adds ADR-0018 (Accepted) and ADR-0019–ADR-0025 (Proposed). D2c is deferred;
+> E3a is in review on `feat/lot-e3a-adaptive-exec` (ADR-0025, bounded local
+> backend, isolated/remote unavailable); E3b, E1 and E4 remain proposals only.
+> See [`plan/status.md`](plan/status.md) for the single source of truth,
+> [`VISION.md`](VISION.md), and the accepted ADRs.
 
 ## Normative order
 
@@ -169,11 +171,13 @@ only by a new superseding ADR.
   report, while `--loopback-only` remains the separate `pentx.py`
   network-isolation mode from PR #77. D3b, D3d, and D3c are closed with all
   seven legacy modules reintegrated. D4 is merged via PR #64 (`1819bca`) and
-  is not a proposal; D5 is docs-only in review (ADR-0018 Accepted, ADR-0019–0024
-  Proposed, no runtime code) and E1–E4 are proposals only. Lots 1–3 are merged
-  via PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`); Option A
-  is merged via PR #93 (`8bc510e`), which is current `main` (updated
-  2026-12-30).
+  is not a proposal; D5 is merged via PR #94 (`ff11141`; ADR-0018 Accepted,
+  ADR-0019–ADR-0025 Proposed). Lots 1–3 are merged via PR #90 (`1ccf40d`),
+  PR #91 (`3775e23`), and PR #92 (`c349a54`); Option A is merged via PR #93
+  (`8bc510e`); E2a is merged via PR #95 (`773ad50`) and E2b via PR #96
+  (`9533a92`), which is current `main`. E3a is in review on
+  `feat/lot-e3a-adaptive-exec`; E3b, E1 and E4 remain proposals (updated
+  2026-12-31).
 
 ## Who should read what
 

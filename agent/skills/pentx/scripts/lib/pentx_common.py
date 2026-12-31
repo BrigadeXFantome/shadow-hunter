@@ -2422,48 +2422,9 @@ def run_cmd(
     timeout: int = 120,
     cwd: Optional[Union[str, Path]] = None,
 ) -> Tuple[str, str, int]:
-    if network_policy.subprocess_blocked():
-        return (
-            "",
-            f"BLOCKED: network policy '{network_policy.current_mode()}' "
-            "forbids subprocess execution",
-            126,
-        )
-    if isinstance(cmd, str):
-        try:
-            args = shlex.split(cmd)
-        except ValueError as exc:
-            return "", f"INVALID COMMAND: {exc}", 2
-    elif isinstance(cmd, (list, tuple)):
-        args = [str(part) for part in cmd]
-    else:
-        return "", "INVALID COMMAND: expected a string or argument list", 2
-    if not args:
-        return "", "INVALID COMMAND: empty command", 2
-    env = None
-    proxy_url = _active_proxy_url()
-    if proxy_url:
-        env = dict(os.environ)
-        for key in (
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "ALL_PROXY",
-            "http_proxy",
-            "https_proxy",
-            "all_proxy",
-        ):
-            env[key] = proxy_url
-        for key in ("NO_PROXY", "no_proxy"):
-            env[key] = ""
-        env["PENTX_NETWORK_PROXY"] = proxy_url
-    try:
-        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
-                              timeout=timeout, cwd=cwd, env=env)
-        return proc.stdout, proc.stderr, proc.returncode
-    except subprocess.TimeoutExpired:
-        return "", f"TIMEOUT after {timeout}s", 124
-    except Exception as e:
-        return "", f"EXCEPTION: {e}", 1
+    from execution_backend import run_legacy_command
+
+    return run_legacy_command(cmd, timeout=timeout, cwd=cwd)
 
 
 # ──────────────────────────────────────────────────────────────────────

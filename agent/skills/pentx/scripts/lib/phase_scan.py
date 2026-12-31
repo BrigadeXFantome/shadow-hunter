@@ -30,7 +30,6 @@ from pentx_common import (
     http_tool_identity,
     port_scan,
     dir_brute,
-    proxy_active,
 )
 from run_context import ensure_context
 
@@ -54,7 +53,7 @@ def nmap_scan(host, port_range, d):
     gnmp_out = d/"nmap_vuln.gnmap"
     console_out = d/"nmap_console.txt"
     rc = 1
-    if have("nmap") and not proxy_active():
+    if have("nmap"):
         # -O (OS detect) requires root; run without it for non-root
         _, stderr, rc = run_cmd(
             ["nmap", "-sV", "-p", str(port_range),

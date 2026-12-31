@@ -48,8 +48,8 @@ class OwscanDirectContractTests(unittest.TestCase):
                         owscan_wrapper.shutil, "which", return_value="/fixture/php"
                     ), \
                     mock.patch.object(
-                        owscan_wrapper.subprocess,
-                        "run",
+                        owscan_wrapper,
+                        "run_command",
                         side_effect=OSError("fixture exec failure"),
                     ):
                 result = owscan_wrapper.run_owscan(

@@ -59,6 +59,7 @@ sys.path.insert(0, str(LIB_DIR))
 
 from session import SessionStore, format_sessions
 import network_policy
+from host_capabilities import EXECUTION_PROFILES
 
 def tools_check():
     """Print which pentx tools are available / missing."""
@@ -276,7 +277,8 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 approval_id=None, skill_packs=None, retention_config=None,
                 config_path=None, compensation_controller=None,
                 compensation_plans=None, compensation_plan=None,
-                engagement_mode=None, proxy_url=None):
+                engagement_mode=None, proxy_url=None,
+                execution_profile="auto"):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
@@ -329,6 +331,7 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         compensation_plans=resolved_plans,
         engagement_mode=engagement_mode,
         proxy_url=proxy_url,
+        execution_profile=execution_profile,
     )
     return controller.run()
 
@@ -1417,6 +1420,15 @@ def _main_impl():
             "behind the mandatory embedded PentX traffic proxy"
         ),
     )
+    parser.add_argument(
+        "--execution-profile",
+        choices=list(EXECUTION_PROFILES),
+        default="auto",
+        help=(
+            "Execution profile (default: auto). local_constrained runs on the "
+            "host without sandbox isolation; isolated/remote fail closed"
+        ),
+    )
     parser.add_argument("--skip-nmap", action="store_true", help="Skip nmap scan")
     parser.add_argument("--skip-nuclei", action="store_true", help="Skip nuclei scan")
     parser.add_argument("--no-rea", action="store_true", help="Skip REA (Reverse Engineer Anything) integration")
@@ -1586,6 +1598,7 @@ def _main_impl():
             compensation_plans=compensation_plans,
             engagement_mode=args.engagement_mode,
             proxy_url=args.proxy_url,
+            execution_profile=args.execution_profile,
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))

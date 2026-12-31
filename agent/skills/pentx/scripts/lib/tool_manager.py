@@ -8,9 +8,7 @@ tool_manager.py — onex integration for pentx tool installation
 """
 
 import sys
-import shlex
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any, List, Dict, Tuple, Optional
 
@@ -44,23 +42,9 @@ def have(tool: str) -> bool:
 
 def run_cmd(cmd, timeout: int = 120, cwd=None) -> Tuple[str, str, int]:
     """Run a command without a shell, return (stdout, stderr, returncode)."""
-    if isinstance(cmd, str):
-        try:
-            args = shlex.split(cmd)
-        except ValueError as exc:
-            return "", f"INVALID COMMAND: {exc}", 2
-    else:
-        args = [str(part) for part in cmd]
-    if not args:
-        return "", "INVALID COMMAND: empty command", 2
-    try:
-        proc = subprocess.run(args, shell=False, capture_output=True, text=True,
-                              timeout=timeout, cwd=cwd)
-        return proc.stdout, proc.stderr, proc.returncode
-    except subprocess.TimeoutExpired:
-        return "", f"TIMEOUT after {timeout}s", 124
-    except Exception as e:
-        return "", f"EXCEPTION: {e}", 1
+    from execution_backend import run_legacy_command
+
+    return run_legacy_command(cmd, timeout=timeout, cwd=cwd)
 
 def onex_available() -> bool:
     """Check if onex is installed and accessible."""

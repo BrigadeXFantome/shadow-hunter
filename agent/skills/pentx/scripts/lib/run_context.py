@@ -233,6 +233,11 @@ class RunContext:
         scope: Optional[Iterable[Any]] = None,
         scope_version: Optional[int] = None,
         scope_version_hash: Optional[str] = None,
+        execution_profile: Optional[str] = None,
+        execution_backend: Optional[str] = None,
+        execution_assurance: Optional[str] = None,
+        execution_reason: Optional[str] = None,
+        execution_sandboxed: Optional[bool] = None,
     ) -> None:
         normalized_mode: Optional[str] = None
         if engagement_mode is not None:
@@ -243,9 +248,15 @@ class RunContext:
             ("action_id", action_id),
             ("request_id", request_id),
             ("target", target),
+            ("execution_profile", execution_profile),
+            ("execution_backend", execution_backend),
+            ("execution_assurance", execution_assurance),
+            ("execution_reason", execution_reason),
         ):
             if value is not None:
                 metadata[key] = str(value or "")
+        if execution_sandboxed is not None:
+            metadata["execution_sandboxed"] = bool(execution_sandboxed)
         if engagement_mode is not None:
             metadata["engagement_mode"] = normalized_mode or ""
         if scope is not None:

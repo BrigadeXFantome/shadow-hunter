@@ -31,6 +31,7 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0022](0022-two-stage-dynamic-tools-skills-mcp-promotion.md) | Two-stage dynamic tools, skills, and MCP promotion | Proposed | [Résumé](../plan/adr-0022-summary.md) |
 | [0023](0023-persistent-event-driven-planner.md) | Persistent event-driven planner state | Proposed | [Résumé](../plan/adr-0023-summary.md) |
 | [0024](0024-bounded-hierarchical-orchestration.md) | Bounded hierarchical orchestration | Proposed | [Résumé](../plan/adr-0024-summary.md) |
+| [0025](0025-adaptive-execution-profiles.md) | Adaptive execution profiles and bounded local tool launch | Proposed | [Résumé](../plan/adr-0025-summary.md) |
 
 ## Status meanings
 

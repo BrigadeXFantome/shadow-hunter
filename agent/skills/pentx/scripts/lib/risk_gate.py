@@ -119,7 +119,14 @@ from scope_context import (
     host as canonical_host,
     host_in_scope,
 )
+from scope_resolver import canonical_root
 from scope_resolver import ScopeResolver
+from scope_versions import (
+    ScopeIntegrityError,
+    ScopeVersionError,
+    ScopeVersionStore,
+    normalize_policy as normalize_scope_policy,
+)
 
 
 DEFAULT_SCOPE: Tuple[str, ...] = ()
@@ -645,6 +652,8 @@ class GateDecision:
     execution_brief: Optional[Dict[str, Any]] = None
     policy_version: str = ""
     epoch: int = 0
+    scope_version: int = 0
+    scope_version_hash: str = ""
     cache_key: str = ""
     cache_hit: bool = False
     mandate_id: str = ""
@@ -730,6 +739,8 @@ class GateDecision:
             "directive": self.directive.to_dict() if self.directive else None,
             "policy_version": self.policy_version,
             "epoch": int(self.epoch),
+            "scope_version": int(self.scope_version),
+            "scope_version_hash": self.scope_version_hash,
             "cache_key": self.cache_key,
             "cache_hit": bool(self.cache_hit),
             "reason_code": self.reason_code,
@@ -1008,6 +1019,9 @@ class RiskGate:
         human_authorization: Optional[Any] = None,
         scope_context: Optional[Any] = None,
         scope_resolver: Optional[Any] = None,
+        scope_version_store: Optional[Any] = None,
+        scope_store: Optional[Any] = None,
+        scope_policy: Any = None,
         mandate: Optional[Any] = None,
         mandate_path: Optional[Any] = None,
         mandate_key: Optional[Any] = None,
@@ -1090,6 +1104,19 @@ class RiskGate:
         self.human_authorization = self._coerce_authorization(human_authorization)
         self.scope_context = scope_context
         self.scope_resolver = scope_resolver
+        selected_scope_store = (
+            scope_version_store if scope_version_store is not None else scope_store
+        )
+        if isinstance(selected_scope_store, (str, Path)):
+            selected_scope_store = ScopeVersionStore(
+                selected_scope_store,
+                policy=scope_policy,
+            )
+        self.scope_version_store = selected_scope_store
+        self.scope_store = selected_scope_store
+        self.scope_policy = (
+            copy.deepcopy(scope_policy) if scope_policy is not None else None
+        )
         self._scope_contexts: Dict[str, ScopeContext] = {}
         self.mission_id = str(mission_id or "")
         self.mandate_id = str(mandate_id or "")
@@ -1188,6 +1215,8 @@ class RiskGate:
         self._evaluation_budget_detection: Optional[float] = None
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision: Optional[ScopeDecision] = None
+        self._evaluation_scope_version = 0
+        self._evaluation_scope_version_hash = ""
         self._calibration_state = "uncalibrated"
         self._calibration_fallback = False
         self._calibration_reason = ""
@@ -2812,6 +2841,298 @@ class RiskGate:
             **kwargs,
         )
 
+    def _scope_store_info(self) -> Dict[str, Any]:
+        store = getattr(self, "scope_version_store", None)
+        if store is None:
+            return {"configured": False, "version": 0, "content_hash": "", "error": ""}
+        try:
+            version = store.current_version()
+            return {
+                "configured": True,
+                "version": int(version.version),
+                "content_hash": str(version.content_hash),
+                "error": "",
+            }
+        except Exception as exc:
+            message = str(exc) or type(exc).__name__
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            return {
+                "configured": True,
+                "version": 0,
+                "content_hash": "",
+                "error": message,
+            }
+
+    @staticmethod
+    def _scope_exclusion_text(raw: Any) -> str:
+        if isinstance(raw, Mapping):
+            value = raw.get("value", raw.get("root", raw.get("target", "")))
+        else:
+            value = raw
+        return str(value or "").strip()
+
+    def _effective_store_scope(self) -> Tuple[Any, Dict[str, Any], ScopeResolver]:
+        store = self.scope_version_store
+        if store is None:
+            raise ScopeIntegrityError("scope version store is not configured")
+        version = store.current_version()
+        if self.mission_id and str(version.mission_id) != str(self.mission_id):
+            raise ScopeIntegrityError(
+                "active scope version mission_id does not match gate mission"
+            )
+        if self.branch_id and str(version.branch_id) != str(self.branch_id):
+            raise ScopeIntegrityError(
+                "active scope version branch_id does not match gate branch"
+            )
+        baseline = store.initial_mandate
+        mandate = self.mandate
+        if mandate is not None:
+            if baseline is not None and str(baseline.mission_id) != str(mandate.mission_id):
+                raise ScopeIntegrityError(
+                    "scope history mandate mission does not match active mandate"
+                )
+            if str(version.mission_id) != str(mandate.mission_id):
+                raise ScopeIntegrityError(
+                    "active scope version mission does not match active mandate"
+                )
+        if self.scope_policy is not None:
+            supplied_policy = normalize_scope_policy(
+                self.scope_policy,
+                default_version=str(version.policy_version or ""),
+                default_hash=str(version.policy_hash or ""),
+            )
+            if (
+                supplied_policy.get("policy_hash") != version.policy_hash
+                or supplied_policy.get("version") != version.policy_version
+            ):
+                raise ScopeIntegrityError(
+                    "active scope version policy does not match configured scope policy"
+                )
+        exclusions: List[str] = []
+        seen = set()
+
+        def add_exclusion(raw: Any) -> None:
+            text = self._scope_exclusion_text(raw)
+            if not text or text.startswith("special:"):
+                return
+            try:
+                canonical = canonical_root(text)
+            except Exception:
+                canonical = ""
+            if not canonical:
+                raise ScopeIntegrityError(
+                    f"invalid scope exclusion in active scope state: {text!r}"
+                )
+            if canonical not in seen:
+                seen.add(canonical)
+                exclusions.append(canonical)
+
+        for item in getattr(version, "excluded", ()) or ():
+            add_exclusion(item)
+        if baseline is not None:
+            for item in getattr(baseline, "scope_exclusions", ()) or ():
+                add_exclusion(item)
+        if mandate is not None:
+            for item in getattr(mandate, "scope_exclusions", ()) or ():
+                add_exclusion(item)
+        try:
+            store_policy = store.policy
+        except Exception as exc:
+            raise ScopeIntegrityError(f"cannot read active scope policy: {exc}") from exc
+        for item in (store_policy or {}).get("excluded", []) or []:
+            if not str(item).startswith("special:"):
+                add_exclusion(item)
+        if self.scope_policy is not None:
+            supplied_policy = normalize_scope_policy(
+                self.scope_policy,
+                default_version=str(version.policy_version or ""),
+                default_hash=str(version.policy_hash or ""),
+            )
+            for item in supplied_policy.get("excluded", []) or []:
+                if not str(item).startswith("special:"):
+                    add_exclusion(item)
+        context = self.scope_context
+        if isinstance(context, ScopeContext):
+            for item in context.excluded or []:
+                add_exclusion(item)
+        elif isinstance(context, Mapping):
+            for item in context.get("excluded", []) or []:
+                add_exclusion(item)
+        elif isinstance(context, ScopeResolver):
+            for root in context.excluded_roots:
+                add_exclusion(root.value)
+        if isinstance(self.scope_resolver, ScopeResolver):
+            for root in self.scope_resolver.excluded_roots:
+                add_exclusion(root.value)
+        roots = [dict(item) for item in version.scope_roots]
+        effective_mandate: Dict[str, Any] = {
+            "mandate_id": (
+                mandate.mandate_id
+                if mandate is not None
+                else (baseline.mandate_id if baseline is not None else version.mandate_id)
+            ),
+            "mission_id": str(version.mission_id),
+            "nonce": str(getattr(mandate, "nonce", "") or ""),
+            "expires_at": str(getattr(mandate, "expires_at", "") or ""),
+            "policy_version": str(version.policy_version),
+            "policy_hash": str(version.policy_hash),
+            "scope_roots": roots,
+            "scope_exclusions": sorted(exclusions),
+        }
+        kwargs = self._mandate_scope_attestation_kwargs()
+        resolver = ScopeResolver.from_mandate(
+            effective_mandate,
+            resolver=self._scope_resolver_callable(),
+            allow_unresolved=True,
+            **kwargs,
+        )
+        return version, effective_mandate, resolver
+
+    def _evaluate_store_scope(
+        self,
+        action: str,
+        target_host: str,
+        *,
+        active: bool,
+        tier: Optional[int],
+        authorization: bool,
+        attestation_evidence: Optional[Mapping[str, Any]],
+        machine: Any,
+        dns_txt: Any,
+        http_header: Any,
+        attestation: Any,
+    ) -> ScopeDecision:
+        self._evaluation_scope_version = 0
+        self._evaluation_scope_version_hash = ""
+        try:
+            version, effective_mandate, resolver = self._effective_store_scope()
+            kwargs: Dict[str, Any] = {
+                "action": action,
+                "active": active,
+                "tier": tier,
+                "now": self.clock(),
+                "authorized": bool(authorization),
+            }
+            if attestation is not None:
+                kwargs["attestation"] = attestation
+            if attestation_evidence is not None:
+                kwargs["attestation_evidence"] = attestation_evidence
+            if machine is not None:
+                kwargs["machine"] = machine
+            if dns_txt is not None:
+                kwargs["dns_txt"] = dns_txt
+            if http_header is not None:
+                kwargs["http_header"] = http_header
+            decision = resolver.resolve(
+                target_host,
+                mandate=effective_mandate,
+                **kwargs,
+            )
+            explicit_resolver: Optional[ScopeResolver] = None
+            explicit_context: Optional[ScopeContext] = None
+            if isinstance(self.scope_context, ScopeResolver):
+                explicit_resolver = self.scope_context
+            elif (
+                isinstance(self.scope_context, ScopeContext)
+                and self.scope_context.source == "explicit"
+            ):
+                explicit_context = self.scope_context
+            elif isinstance(self.scope_resolver, ScopeResolver):
+                explicit_resolver = self.scope_resolver
+            if explicit_resolver is not None:
+                explicit_kwargs = {
+                    key: value
+                    for key, value in kwargs.items()
+                    if key != "tier"
+                }
+                explicit_kwargs.pop("now", None)
+                explicit_decision = explicit_resolver.resolve(
+                    target_host,
+                    **explicit_kwargs,
+                )
+                decision = self._merge_scope_decisions(
+                    explicit_decision, decision
+                )
+            elif explicit_context is not None:
+                explicit_kwargs = {
+                    key: value
+                    for key, value in kwargs.items()
+                    if key not in ("tier", "now")
+                }
+                explicit_decision = explicit_context.evaluate(
+                    target_host,
+                    **explicit_kwargs,
+                )
+                decision = self._merge_scope_decisions(
+                    explicit_decision, decision
+                )
+            if decision.allowed and self.grant.scope:
+                if not host_in_scope(target_host, self.grant.scope):
+                    decision = ScopeDecision(
+                        allowed=False,
+                        mode=decision.mode,
+                        matched_root="",
+                        canonical_host=decision.canonical_host,
+                        pinned_ips=list(decision.pinned_ips),
+                        reason_code="scope_denied",
+                        reason="target is outside the operator grant scope",
+                        policy_version=decision.policy_version,
+                        epoch=decision.epoch,
+                        cname_chain=list(decision.cname_chain),
+                        resolved=decision.resolved,
+                        attestation=decision.attestation,
+                        ephemeral=decision.ephemeral,
+                        labels=list(decision.labels),
+                        authorization_id=decision.authorization_id,
+                    )
+            self._evaluation_scope_version = int(version.version)
+            self._evaluation_scope_version_hash = str(version.content_hash)
+            self.audit.append(
+                {
+                    "type": "scope_decision",
+                    "action": action,
+                    "target": target_host,
+                    "mandate_id": (
+                        self.mandate.mandate_id if self.mandate is not None else ""
+                    ),
+                    "scope_version": int(version.version),
+                    "scope_version_hash": str(version.content_hash),
+                    "scope": decision.to_dict(),
+                }
+            )
+            return decision
+        except Exception as exc:
+            message = str(exc) or type(exc).__name__
+            if "Integrity-Error" not in message:
+                message = f"Integrity-Error: {message}"
+            self._maybe_downgrade_mode("integrity_error", message)
+            policy_version = str(getattr(self, "policy_version", "") or "unknown")
+            decision = ScopeDecision(
+                allowed=False,
+                mode="active",
+                matched_root="",
+                canonical_host=canonical_host(target_host),
+                reason_code="integrity_error",
+                reason=message,
+                policy_version=policy_version,
+            )
+            self.audit.append(
+                {
+                    "type": "scope_decision",
+                    "action": action,
+                    "target": target_host,
+                    "mandate_id": (
+                        self.mandate.mandate_id if self.mandate is not None else ""
+                    ),
+                    "scope_version": 0,
+                    "scope_version_hash": "",
+                    "integrity_error": message,
+                    "scope": decision.to_dict(),
+                }
+            )
+            return decision
+
     @staticmethod
     def _merge_scope_decisions(
         explicit: ScopeDecision, mandate: ScopeDecision
@@ -2891,6 +3212,12 @@ class RiskGate:
                     ).version
                 ),
                 "mandate": self._mandate_fingerprint(),
+                "scope_version": self._scope_store_info(),
+                "scope_policy": (
+                    copy.deepcopy(getattr(self, "scope_policy", None))
+                    if getattr(self, "scope_policy", None) is not None
+                    else None
+                ),
                 "calibration": self.calibration_status(),
             }
         )
@@ -3089,6 +3416,7 @@ class RiskGate:
                     if scope_decision is not None
                     else None
                 ),
+                "scope_version": self._scope_store_info(),
                 "grant": (
                     self.grant.to_dict()
                     if hasattr(self.grant, "to_dict")
@@ -3437,6 +3765,19 @@ class RiskGate:
         http_header: Any = None,
         attestation: Any = None,
     ) -> ScopeDecision:
+        if self.scope_version_store is not None:
+            return self._evaluate_store_scope(
+                action,
+                target_host,
+                active=active,
+                tier=tier,
+                authorization=authorization,
+                attestation_evidence=attestation_evidence,
+                machine=machine,
+                dns_txt=dns_txt,
+                http_header=http_header,
+                attestation=attestation,
+            )
         explicit_present = (
             self.scope_context is not None or self.scope_resolver is not None
         )
@@ -4230,6 +4571,10 @@ class RiskGate:
             execution_brief=dict(execution_brief or {}),
             policy_version=resolved_policy_version,
             epoch=resolved_epoch,
+            scope_version=int(getattr(self, "_evaluation_scope_version", 0) or 0),
+            scope_version_hash=str(
+                getattr(self, "_evaluation_scope_version_hash", "") or ""
+            ),
             cache_key=resolved_cache_key,
             cache_hit=False,
             mandate_id=mandate.mandate_id if mandate is not None else self.mandate_id,
@@ -4595,6 +4940,8 @@ class RiskGate:
     ) -> GateDecision:
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision = None
+        self._evaluation_scope_version = 0
+        self._evaluation_scope_version_hash = ""
         self.refresh_mandate()
         target_host = _host(target) or str(target or "")
         verdict = self.manager.assess("PASSIVE", goal, target=target)
@@ -4899,6 +5246,8 @@ class RiskGate:
         self._evaluation_policy_version = self.policy_version
         self._evaluation_reason_code = ""
         self._evaluation_scope_decision = None
+        self._evaluation_scope_version = 0
+        self._evaluation_scope_version_hash = ""
         self._evaluation_budget_cost = 1
         self._evaluation_budget_concurrency = 1
         self._evaluation_budget_destructive = 0.0
@@ -4949,6 +5298,8 @@ class RiskGate:
             self._evaluation_policy_version = ""
             self._evaluation_reason_code = ""
             self._evaluation_scope_decision = None
+            self._evaluation_scope_version = 0
+            self._evaluation_scope_version_hash = ""
             self._evaluation_allow_detection_recovery = False
             self._evaluation_circuit_guard = None
             self._evaluation_probe_released = False

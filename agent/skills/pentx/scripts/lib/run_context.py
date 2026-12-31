@@ -8,7 +8,11 @@ from urllib.parse import urlparse
 
 from findings_schema import normalize_engagement_mode
 from scope_context import ScopeContext
-from scope_resolver import ScopeResolver, canonical_root
+from scope_resolver import (
+    ScopeResolver,
+    canonical_root,
+    host_in_scope,
+)
 
 SAFE_PHASE_ACTIONS = frozenset({"PASSIVE", "SCAN"})
 
@@ -122,6 +126,8 @@ class RunContext:
         excluded: Optional[Iterable[Any]] = None,
         scope_context: Optional[Any] = None,
         scope_resolver: Optional[Any] = None,
+        scope_version_store: Optional[Any] = None,
+        scope_policy: Optional[Any] = None,
     ):
         self.target = str(target)
         self.out_dir = Path(out_dir)
@@ -134,9 +140,12 @@ class RunContext:
         self.excluded = _scope_items(excluded)
         self.scope_context = scope_context
         self.scope_resolver = scope_resolver
+        self.scope_version_store = scope_version_store
+        self.scope_policy = scope_policy
         self._phase_cache: Dict[Tuple[int, str, str], PhaseAuthorization] = {}
         self._action_cache: Dict[str, Any] = {}
         self._runtime: Dict[str, Any] = {}
+        self._scope_cache_marker: list = [None]
 
     @classmethod
     def create(
@@ -153,6 +162,8 @@ class RunContext:
         excluded: Optional[Iterable[Any]] = None,
         scope_context: Optional[Any] = None,
         scope_resolver: Optional[Any] = None,
+        scope_version_store: Optional[Any] = None,
+        scope_policy: Optional[Any] = None,
     ) -> "RunContext":
         return cls(
             target,
@@ -166,6 +177,8 @@ class RunContext:
             excluded=excluded,
             scope_context=scope_context,
             scope_resolver=scope_resolver,
+            scope_version_store=scope_version_store,
+            scope_policy=scope_policy,
         )
 
     def for_phase(
@@ -187,10 +200,13 @@ class RunContext:
             excluded=self.excluded,
             scope_context=self.scope_context,
             scope_resolver=self.scope_resolver,
+            scope_version_store=self.scope_version_store,
+            scope_policy=self.scope_policy,
         )
         child._phase_cache = self._phase_cache
         child._action_cache = self._action_cache
         child._runtime = self._runtime
+        child._scope_cache_marker = self._scope_cache_marker
         return child
 
     def set_directive(self, directive: Any) -> None:
@@ -204,6 +220,8 @@ class RunContext:
         engagement_mode: Optional[str] = None,
         target: Optional[str] = None,
         scope: Optional[Iterable[Any]] = None,
+        scope_version: Optional[int] = None,
+        scope_version_hash: Optional[str] = None,
     ) -> None:
         normalized_mode: Optional[str] = None
         if engagement_mode is not None:
@@ -220,10 +238,25 @@ class RunContext:
             metadata["engagement_mode"] = normalized_mode or ""
         if scope is not None:
             metadata["scope"] = _scope_items(scope)
+        if scope_version is not None:
+            metadata["scope_version"] = int(scope_version)
+        if scope_version_hash is not None:
+            metadata["scope_version_hash"] = str(scope_version_hash)
+        if scope_version is None and scope_version_hash is None:
+            version, version_hash = self.active_scope_version_info()
+            if version or version_hash:
+                metadata["scope_version"] = version
+                metadata["scope_version_hash"] = version_hash
 
     def execution_metadata(self) -> Dict[str, Any]:
         metadata = self._runtime.get("execution_metadata", {})
-        return dict(metadata) if isinstance(metadata, dict) else {}
+        result = dict(metadata) if isinstance(metadata, dict) else {}
+        if "scope_version" not in result and "scope_version_hash" not in result:
+            version, version_hash = self.active_scope_version_info()
+            if version or version_hash:
+                result["scope_version"] = version
+                result["scope_version_hash"] = version_hash
+        return result
 
     def grant_intrusive_authorization(
         self,
@@ -272,6 +305,119 @@ class RunContext:
     def clear_authorization_cache(self) -> None:
         self._phase_cache.clear()
         self._action_cache.clear()
+        self._scope_cache_marker[0] = None
+
+    def _scope_version_store(self) -> Any:
+        if self.scope_version_store is not None:
+            return self.scope_version_store
+        for attr in ("scope_version_store", "scope_store"):
+            store = getattr(self.gate, attr, None)
+            if store is not None and hasattr(store, "current_version"):
+                return store
+        return None
+
+    def active_scope_version_info(self) -> Tuple[int, str]:
+        store = self._scope_version_store()
+        if store is None:
+            return (0, "")
+        try:
+            if not bool(store.initialized):
+                return (0, "")
+            version = store.current_version()
+            return (int(version.version), str(version.content_hash))
+        except Exception:
+            return (0, "")
+
+    def _refresh_scope_authorization_cache(self) -> None:
+        version, version_hash = self.active_scope_version_info()
+        marker = (
+            version,
+            version_hash,
+            str(getattr(self.gate, "policy_version", "") or ""),
+            str(getattr(getattr(self.gate, "mandate", None), "mandate_id", "") or ""),
+            str(getattr(getattr(self.gate, "mandate", None), "nonce", "") or ""),
+            int(getattr(self.gate, "epoch", 0) or 0),
+            str(self.scope_policy or ""),
+        )
+        if marker != self._scope_cache_marker[0]:
+            self._phase_cache.clear()
+            self._action_cache.clear()
+            self._scope_cache_marker[0] = marker
+
+    def _version_scope_allows(self, target: Any, action: str) -> Optional[bool]:
+        store = self._scope_version_store()
+        if store is None:
+            return None
+        try:
+            if not bool(store.initialized):
+                return False
+            effective = getattr(self.gate, "_effective_store_scope", None)
+            if callable(effective):
+                _version, effective_mandate, resolver = effective()
+                clock = getattr(self.gate, "clock", None)
+                now = clock() if callable(clock) else None
+                decision = resolver.resolve(
+                    str(target or self.target),
+                    mandate=effective_mandate,
+                    action=str(action or ""),
+                    now=now,
+                )
+                if decision.allowed:
+                    grant_scope = getattr(
+                        getattr(self.gate, "grant", None), "scope", None
+                    )
+                    if grant_scope and not host_in_scope(
+                        str(target or self.target), grant_scope
+                    ):
+                        return False
+                return bool(decision.allowed)
+            version = store.current_version()
+            baseline = store.initial_mandate
+            excluded = list(version.excluded or ())
+            if baseline is not None:
+                excluded.extend(baseline.scope_exclusions or ())
+            try:
+                policy = store.policy or {}
+                excluded.extend(policy.get("excluded", []) or [])
+            except Exception:
+                pass
+            excluded.extend(self.excluded)
+            canonical_excluded = []
+            seen = set()
+            for item in excluded:
+                raw = item.get("value") if isinstance(item, dict) else item
+                text = str(raw or "")
+                if not text or text.startswith("special:"):
+                    continue
+                canonical = canonical_root(text)
+                if canonical and canonical not in seen:
+                    seen.add(canonical)
+                    canonical_excluded.append(canonical)
+            mandate = {
+                "mandate_id": str(version.mandate_id),
+                "mission_id": str(version.mission_id),
+                "scope_roots": [dict(item) for item in version.scope_roots],
+                "scope_exclusions": sorted(canonical_excluded),
+                "policy_version": str(version.policy_version),
+                "policy_hash": str(version.policy_hash),
+            }
+            resolver = ScopeResolver.from_mandate(
+                mandate,
+                resolver=self.scope_resolver
+                or getattr(self.gate, "scope_resolver", None),
+                allow_unresolved=True,
+            )
+            clock = getattr(self.gate, "clock", None)
+            now = clock() if callable(clock) else None
+            decision = resolver.resolve(
+                str(target or self.target),
+                mandate=mandate,
+                action=str(action or ""),
+                now=now,
+            )
+            return bool(decision.allowed)
+        except Exception:
+            return False
 
     def _scope_context(self) -> Any:
         if isinstance(self.scope_context, ScopeResolver):
@@ -299,6 +445,9 @@ class RunContext:
 
     def allows_host(self, target: Any = None, *, action: str = "") -> bool:
         try:
+            version_decision = self._version_scope_allows(target, action)
+            if version_decision is not None:
+                return version_decision
             return self._scope_context().allows(
                 target or self.target,
                 action=action,
@@ -317,6 +466,7 @@ class RunContext:
         findings: Any = None,
     ) -> PhaseAuthorization:
         action_name = str(action).strip().upper()
+        self._refresh_scope_authorization_cache()
         phase_no = int(phase) if phase is not None else (self.phase or 0)
         label = label or f"Phase {phase_no or '?'}"
         phase_target = target or self.base_url
@@ -375,6 +525,7 @@ class RunContext:
         if self.gate is None:
             return None
         action_name = str(action).strip().upper()
+        self._refresh_scope_authorization_cache()
         if action_name in self._action_cache:
             return self._action_cache[action_name]
         decision = self.gate.require(

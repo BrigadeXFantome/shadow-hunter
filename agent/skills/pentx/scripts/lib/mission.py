@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import inspect
 import json
@@ -53,6 +54,10 @@ from risk_engine import RiskManager
 from risk_gate import GateStatus, RiskGate
 from run_context import RunContext
 from scope_context import ScopeContext
+from scope_versions import (
+    ScopeIntegrityError,
+    ScopeVersionStore,
+)
 from session import SESSION_FILENAME, SessionRecord, SessionStore
 from skill_pack import SkillPackRegistry
 from storage_retention import (
@@ -122,6 +127,8 @@ class MissionState:
     mandate_nonce: str = ""
     mandate_status: str = "awaiting_mandate"
     mandate_expires_at: str = ""
+    scope_version: int = 0
+    scope_version_hash: str = ""
     human_authorization: Optional[Dict[str, Any]] = None
     human_authorizations: List[Dict[str, Any]] = field(default_factory=list)
     findings_hash: str = ""
@@ -170,6 +177,8 @@ class MissionState:
             "mandate_nonce": self.mandate_nonce,
             "mandate_status": self.mandate_status,
             "mandate_expires_at": self.mandate_expires_at,
+            "scope_version": int(self.scope_version),
+            "scope_version_hash": self.scope_version_hash,
             "human_authorization": self.human_authorization,
             "human_authorizations": list(self.human_authorizations),
             "findings_hash": self.findings_hash,
@@ -224,6 +233,8 @@ class MissionState:
             mandate_nonce=str(raw.get("mandate_nonce", "")),
             mandate_status=str(raw.get("mandate_status", "awaiting_mandate")),
             mandate_expires_at=str(raw.get("mandate_expires_at", "")),
+            scope_version=int(raw.get("scope_version", 0) or 0),
+            scope_version_hash=str(raw.get("scope_version_hash", "") or ""),
             human_authorization=raw.get("human_authorization"),
             human_authorizations=list(raw.get("human_authorizations", [])),
             findings_hash=str(raw.get("findings_hash", "")),
@@ -330,6 +341,9 @@ class MissionController:
         confidence_policy: Optional[Any] = None,
         retention_config: Optional[StorageRetentionConfig] = None,
         config_path: Optional[Any] = None,
+        scope_version_store: Optional[Any] = None,
+        scope_store: Optional[Any] = None,
+        scope_policy: Any = None,
     ):
         self.target = str(target)
         self._requested_engagement_mode = normalize_engagement_mode(
@@ -519,6 +533,31 @@ class MissionController:
         ).strip() or "main"
         self.calibrator = calibrator
         self.mission_dir = self.out_dir / "mission"
+        effective_scope_policy = scope_policy
+        if effective_scope_policy is None and self.gate is not None:
+            effective_scope_policy = getattr(self.gate, "scope_policy", None)
+        self.scope_policy = (
+            copy.deepcopy(effective_scope_policy)
+            if effective_scope_policy is not None
+            else None
+        )
+        selected_scope_store = (
+            scope_version_store if scope_version_store is not None else scope_store
+        )
+        if selected_scope_store is None and self.gate is not None:
+            selected_scope_store = getattr(
+                self.gate, "scope_version_store", None
+            ) or getattr(self.gate, "scope_store", None)
+        if selected_scope_store is None:
+            selected_scope_store = self.mission_dir / "scope_versions.jsonl"
+        if isinstance(selected_scope_store, (str, Path)):
+            selected_scope_store = ScopeVersionStore(
+                selected_scope_store,
+                clock=getattr(self.gate, "clock", None),
+                policy=effective_scope_policy,
+            )
+        self.scope_version_store = selected_scope_store
+        self.scope_store = selected_scope_store
         if self.gate is not None:
             self.gate._mode_ledger_path_override = (
                 self.mission_dir / autonomy_mode.MODE_LEDGER_FILENAME
@@ -1697,6 +1736,8 @@ class MissionController:
             "mandate_nonce": state.mandate_nonce,
             "mandate_status": state.mandate_status,
             "mandate_expires_at": state.mandate_expires_at,
+            "scope_version": int(state.scope_version),
+            "scope_version_hash": state.scope_version_hash,
             "human_authorization": state.human_authorization,
             "human_authorizations": list(state.human_authorizations),
             "completed_actions": list(state.completed_actions),
@@ -1743,6 +1784,7 @@ class MissionController:
     def _save_state(self, state: MissionState) -> None:
         state.session_id = self.session.session_id
         state.out_dir = str(self.out_dir)
+        self._sync_scope_version_state(state)
         gate_scope = (
             getattr(self.gate, "scope_context", None)
             if self.gate is not None
@@ -2071,6 +2113,106 @@ class MissionController:
         )
         self._record_mandate_invalidation(state)
 
+    def _sync_scope_version_state(self, state: MissionState) -> None:
+        store = getattr(self, "scope_version_store", None)
+        if store is None:
+            return
+        try:
+            if not store.initialized:
+                return
+            version = store.current_version()
+        except Exception:
+            return
+        state.scope_version = int(version.version)
+        state.scope_version_hash = str(version.content_hash)
+
+    def _halt_scope_integrity(self, state: MissionState, message: str) -> None:
+        text = str(message) or "scope version state is unavailable"
+        if "Integrity-Error" not in text:
+            text = f"Integrity-Error: {text}"
+        state.status = "halted"
+        state.branch_state = "integrity_error"
+        state.safe_mode = True
+        state.stop_reason = text
+        state.error = text
+        if not state.operator_notices or state.operator_notices[-1].get(
+            "notice"
+        ) != text:
+            state.operator_notices.append(
+                {
+                    "action_id": state.branch_id,
+                    "mode": "safe",
+                    "impact_class": "integrity",
+                    "notice": text,
+                    "reason_code": "scope_integrity_error",
+                }
+            )
+        self._record_safety_downgrade(
+            state, "integrity_error", text, action=state.branch_id
+        )
+        self._emit_mission_notification(
+            state,
+            event_type="integrity",
+            severity="critical",
+            dedupe_key=f"scope-integrity:{state.branch_id}:{text}",
+            message=text,
+            action_id=state.branch_id,
+            reason_code="scope_integrity_error",
+            details={"event": "scope_integrity_error"},
+        )
+        self._save_state(state)
+        print(f"  [MISSION] {text}")
+
+    def _ensure_scope_version_store(self, state: MissionState) -> bool:
+        store = getattr(self, "scope_version_store", None)
+        if store is None or self.gate is None:
+            return True
+        mandate = getattr(self.gate, "mandate", None)
+        if mandate is None:
+            return True
+        try:
+            if not store.initialized:
+                clock = getattr(self.gate, "clock", None)
+                now = clock() if callable(clock) else None
+                expected_branch = str(
+                    state.branch_id or self.branch_id or "main"
+                ).strip() or "main"
+                store.initialize(
+                    mandate,
+                    now=now,
+                    mission_id=str(state.mission_id or ""),
+                    branch_id=expected_branch,
+                    policy=self.scope_policy,
+                )
+            version = store.current_version()
+            if str(version.mission_id) != str(state.mission_id):
+                raise ScopeIntegrityError(
+                    "active scope version mission_id does not match mission state"
+                )
+            expected_branch = str(
+                state.branch_id or self.branch_id or "main"
+            ).strip() or "main"
+            if str(version.branch_id) != expected_branch:
+                raise ScopeIntegrityError(
+                    "active scope version branch_id does not match mission branch"
+                )
+            baseline = store.initial_mandate
+            if baseline is not None and str(baseline.mission_id) != str(
+                state.mission_id
+            ):
+                raise ScopeIntegrityError(
+                    "scope history mission does not match mission state"
+                )
+            self.gate.scope_version_store = store
+            self.gate.scope_store = store
+            if self.scope_policy is not None:
+                self.gate.scope_policy = copy.deepcopy(self.scope_policy)
+            self._sync_scope_version_state(state)
+            return True
+        except Exception as exc:
+            self._halt_scope_integrity(state, str(exc) or type(exc).__name__)
+            return False
+
     def _ensure_mandate(self, state: MissionState) -> bool:
         if self.gate is None:
             self._sync_mandate_state(state)
@@ -2083,6 +2225,8 @@ class MissionController:
         if self.gate.mandate is not None:
             if not state.mandate_id:
                 state.mandate_id = str(self.gate.mandate.mandate_id)
+            if not self._ensure_scope_version_store(state):
+                return False
             return True
         error = getattr(self.gate, "mandate_error", None)
         status = "awaiting_mandate"

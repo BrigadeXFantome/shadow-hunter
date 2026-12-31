@@ -7,6 +7,21 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Added
 
+- E2a versioned evolving scope (2026-12-30, pending review on
+  `feat/lot-e2a-versioned-scope`): `scope_versions.py` provides immutable
+  hash-chained scope versions, evidence-bearing `scope.propose` proposals,
+  bounded auto-inclusion limited to the initial signed mandate, asynchronous
+  operator approval with compare-and-swap activation, audited rollback without
+  history deletion, and fail-closed denylist/forbidden-zone and integrity
+  handling. `risk_gate.py`, `mission.py`, `run_context.py`, and
+  `action_executor.py` propagate active scope version/hash into decisions,
+  cache fingerprints, execution metadata, action fingerprints, journal details,
+  and mission integrity halts; `approval_api.py`, `approval_client.py`, and
+  `approval_cli.py` expose scope proposal/version/rollback routes and commands.
+  Compatibility aliases cover `initialize(mandate=...)`, `rollback(target=...)`,
+  `propose_scope`, and `submit_proposal`; `propose(policy=...)` rejects active
+  policy modification. Added `tests/test_scope_versions.py` (13 tests); full
+  suite 1458 tests OK.
 - Documentation/status hygiene (2026-12-30): `docs/plan/status.md` is the single
   current source of truth (main `c349a54`, Lots 1–3 merged, D2c deferred,
   D5/E1–E4 proposals); README/SKILL/VISION/plan/dev docs now point to it or

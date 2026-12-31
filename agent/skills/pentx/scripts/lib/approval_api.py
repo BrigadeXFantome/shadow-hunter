@@ -35,6 +35,15 @@ from approvals import (
     ApprovalIntegrityError,
     ApprovalLedger,
     ApprovalNotFound,
+    ApprovalRequest,
+)
+from scope_versions import (
+    ScopeConflict,
+    ScopeIntegrityError,
+    ScopeNotFound,
+    ScopeValidationError,
+    ScopeVersionError,
+    ScopeVersionStore,
 )
 
 
@@ -193,6 +202,14 @@ class _IPv6ThreadingHTTPServer(ThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
+def _resolve_scope_store(scope_store: Any, scope_policy: Any = None) -> Any:
+    if scope_store is None:
+        return None
+    if isinstance(scope_store, (str, Path)):
+        return ScopeVersionStore(scope_store, policy=scope_policy)
+    return scope_store
+
+
 class ApprovalApiServer:
     def __init__(
         self,
@@ -204,8 +221,15 @@ class ApprovalApiServer:
         operator: str = "api-operator",
         source: str = "http",
         token_path: Optional[Union[str, Path]] = None,
+        scope_store: Optional[Any] = None,
+        scope_version_store: Optional[Any] = None,
+        scope_policy: Any = None,
     ):
         self.ledger = ledger
+        if scope_store is None:
+            scope_store = scope_version_store
+        self.scope_store = _resolve_scope_store(scope_store, scope_policy)
+        self.scope_version_store = self.scope_store
         self.bind = str(bind or "127.0.0.1")
         if not is_loopback(self.bind):
             raise ValueError(
@@ -363,19 +387,26 @@ class ApprovalApiServer:
                 return payload
 
             def _send_error(self, exc: Exception) -> None:
-                if isinstance(exc, ApprovalIntegrityError):
+                if isinstance(exc, (ApprovalIntegrityError, ScopeIntegrityError)):
                     status = 500
-                elif isinstance(exc, ApprovalNotFound):
+                elif isinstance(exc, (ApprovalNotFound, ScopeNotFound)):
                     status = 404
-                elif isinstance(exc, ApprovalConflict):
+                elif isinstance(exc, (ApprovalConflict, ScopeConflict)):
                     status = 409
-                elif isinstance(exc, ApprovalError):
+                elif isinstance(exc, (ApprovalError, ScopeVersionError)):
                     status = 400
                 elif isinstance(exc, ValueError):
                     status = 400
                 else:
                     status = 500
                 self._send(status, {"error": str(exc) or type(exc).__name__})
+
+            def _require_scope_store(self) -> Any:
+                store = api.scope_store
+                if store is None:
+                    self._send(404, {"error": "scope store not configured"})
+                    return None
+                return store
 
             def do_GET(self) -> None:
                 if not self._rate_limit():
@@ -396,6 +427,81 @@ class ApprovalApiServer:
                 if not self._require_auth():
                     return
                 try:
+                    if path == "/v1/scope" or path.startswith("/v1/scope/"):
+                        store = self._require_scope_store()
+                        if store is None:
+                            return
+                        if path == "/v1/scope":
+                            if not store.initialized:
+                                self._send(404, {"error": "scope history is not initialized"})
+                                return
+                            version = store.current_version()
+                            snapshot = store.active_snapshot()
+                            self._send(
+                                200,
+                                {
+                                    "initialized": True,
+                                    "version": version.version,
+                                    "content_hash": version.content_hash,
+                                    "scope_version": version.to_dict(),
+                                    "active_version": version.to_dict(),
+                                    "policy": store.policy,
+                                    "snapshot": snapshot,
+                                },
+                            )
+                            return
+                        scope_parts = [part for part in path.split("/") if part]
+                        if scope_parts == ["v1", "scope", "versions"]:
+                            rows = store.list_versions()
+                            self._send(
+                                200,
+                                {
+                                    "versions": [item.to_dict() for item in rows[:MAX_LIST_RESULTS]],
+                                    "count": min(len(rows), MAX_LIST_RESULTS),
+                                    "active_version": (
+                                        store.current_version().version
+                                        if store.initialized
+                                        else 0
+                                    ),
+                                },
+                            )
+                            return
+                        if len(scope_parts) == 4 and scope_parts[:3] == ["v1", "scope", "versions"]:
+                            version_ref = unquote(scope_parts[3])
+                            version_row = store.get_version(version_ref)
+                            self._send(
+                                200,
+                                {
+                                    "version": version_row.to_dict(),
+                                    "scope_version": version_row.to_dict(),
+                                },
+                            )
+                            return
+                        if scope_parts == ["v1", "scope", "proposals"]:
+                            query = parse_qs(parsed.query)
+                            status = (query.get("status") or [""])[0] or None
+                            rows = store.list_proposals(status=status)
+                            self._send(
+                                200,
+                                {
+                                    "proposals": [item.to_dict() for item in rows[:MAX_LIST_RESULTS]],
+                                    "count": min(len(rows), MAX_LIST_RESULTS),
+                                },
+                            )
+                            return
+                        if len(scope_parts) == 4 and scope_parts[:3] == ["v1", "scope", "proposals"]:
+                            proposal_id = unquote(scope_parts[3])
+                            proposal = store.get_proposal(proposal_id)
+                            self._send(
+                                200,
+                                {
+                                    "proposal": proposal.to_dict(),
+                                    "status": proposal.effective_status(store.clock()),
+                                },
+                            )
+                            return
+                        self._send(404, {"error": "not found"})
+                        return
                     if path == "/v1/approvals":
                         query = parse_qs(parsed.query)
                         status = (query.get("status") or [""])[0] or None
@@ -441,6 +547,137 @@ class ApprovalApiServer:
                     return
                 parsed = urlsplit(self.path)
                 parts = [part for part in parsed.path.split("/") if part]
+                if parts[:2] == ["v1", "scope"]:
+                    store = self._require_scope_store()
+                    if store is None:
+                        return
+                    if parts in (
+                        ["v1", "scope", "proposals"],
+                        ["v1", "scope", "propose"],
+                    ):
+                        payload = self._read_json()
+                        if payload is None:
+                            return
+                        try:
+                            target_value = payload.get("targets")
+                            if target_value is None:
+                                target_value = payload.get("target")
+                            actor_value = (
+                                payload.get("actor")
+                                or payload.get("requested_by")
+                                or "agent:api"
+                            )
+                            approval_request = None
+                            metadata_value = payload.get("metadata")
+                            proposal = store.propose(
+                                target_value,
+                                payload.get("justification", ""),
+                                payload.get("evidence"),
+                                actor=actor_value,
+                                mission_id=str(payload.get("mission_id", "") or ""),
+                                branch_id=str(payload.get("branch_id", "") or ""),
+                                request_id=str(payload.get("request_id", "") or ""),
+                                ports=payload.get("ports"),
+                                protocols=payload.get("protocols"),
+                                mode=str(payload.get("mode", "active") or "active"),
+                                policy=payload.get("policy"),
+                                auto_include=bool(payload.get("auto_include", False)),
+                                expires_at=payload.get("expires_at"),
+                                metadata=(
+                                    dict(metadata_value)
+                                    if isinstance(metadata_value, dict)
+                                    else None
+                                ),
+                            )
+                            if proposal.status == "pending" and not proposal.activated_version:
+                                baseline = store.initial_mandate
+                                approval_request = ApprovalRequest.create(
+                                    "SCOPE_PROPOSE",
+                                    proposal.target,
+                                    mission_id=proposal.mission_id,
+                                    goal=str(payload.get("goal") or "RECON").upper(),
+                                    kind="scope",
+                                    authorization_scope="scope",
+                                    targets=[item["value"] for item in proposal.targets],
+                                    actions=["SCOPE_PROPOSE"],
+                                    mandate_id=(
+                                        baseline.mandate_id if baseline is not None else ""
+                                    ),
+                                    requested_by=proposal.actor.actor_id,
+                                    expires_at=proposal.expires_at,
+                                    reason=proposal.justification[:1000],
+                                    metadata={
+                                        "proposal_id": proposal.proposal_id,
+                                        "proposal_hash": proposal.proposal_hash,
+                                        "requested_version_hash": proposal.requested_version_hash,
+                                        "base_version": proposal.base_version,
+                                        "base_version_hash": proposal.base_version_hash,
+                                        "scope_basis": proposal.scope_basis,
+                                        "auto_eligible": proposal.auto_eligible,
+                                        "requires_approval": proposal.requires_approval,
+                                    },
+                                    now=api.ledger.clock(),
+                                )
+                                approval_request = api.ledger.create(approval_request)
+                            response: Dict[str, Any] = {
+                                "proposal": proposal.to_dict(),
+                                "proposal_id": proposal.proposal_id,
+                                "status": proposal.status,
+                                "activated": bool(proposal.activated_version),
+                                "requested_version_hash": proposal.requested_version_hash,
+                                "approval": (
+                                    approval_request.to_dict()
+                                    if approval_request is not None
+                                    else None
+                                ),
+                                "approval_id": (
+                                    approval_request.approval_id
+                                    if approval_request is not None
+                                    else ""
+                                ),
+                            }
+                            if store.initialized:
+                                response["active_version"] = store.current_version().to_dict()
+                            self._send(200, response)
+                        except Exception as exc:
+                            self._send_error(exc)
+                        return
+                    if parts == ["v1", "scope", "rollback"]:
+                        payload = self._read_json()
+                        if payload is None:
+                            return
+                        try:
+                            version_ref = payload.get("version")
+                            if version_ref is None:
+                                version_ref = payload.get("target_version")
+                            if version_ref is None:
+                                version_ref = payload.get("version_or_hash")
+                            actor_value = (
+                                payload.get("operator")
+                                or payload.get("actor")
+                                or api.operator
+                            )
+                            rolled = store.rollback(
+                                version_ref,
+                                actor=actor_value,
+                                reason=str(payload.get("reason", ""))[:1000],
+                                policy=payload.get("policy"),
+                                now=api.ledger.clock(),
+                            )
+                            self._send(
+                                200,
+                                {
+                                    "version": rolled.to_dict(),
+                                    "scope_version": rolled.to_dict(),
+                                    "active_version": rolled.version,
+                                    "content_hash": rolled.content_hash,
+                                },
+                            )
+                        except Exception as exc:
+                            self._send_error(exc)
+                        return
+                    self._send(404, {"error": "not found"})
+                    return
                 if len(parts) != 4 or parts[0] != "v1" or parts[1] != "approvals":
                     self._send(404, {"error": "not found"})
                     return
@@ -453,6 +690,12 @@ class ApprovalApiServer:
                     return
                 operator = str(payload.get("operator") or api.operator)[:80]
                 try:
+                    existing_request = api.ledger.get(approval_id)
+                    scope_request = (
+                        existing_request is not None
+                        and existing_request.kind == "scope"
+                    )
+                    scope_proposal = None
                     if action == "revoke":
                         request = api.ledger.revoke(
                             approval_id,
@@ -460,6 +703,21 @@ class ApprovalApiServer:
                             source=api.source,
                             reason=str(payload.get("reason", ""))[:1000],
                         )
+                        if scope_request and api.scope_store is not None:
+                            metadata = dict(existing_request.metadata or {})
+                            proposal_id = str(metadata.get("proposal_id", "") or "")
+                            if proposal_id:
+                                try:
+                                    proposal = api.scope_store.get_proposal(proposal_id)
+                                    if proposal.status == "pending":
+                                        api.scope_store.withdraw(
+                                            proposal_id,
+                                            actor=operator,
+                                            reason=str(payload.get("reason", ""))[:1000],
+                                            now=api.ledger.clock(),
+                                        )
+                                except (ScopeNotFound, ScopeConflict):
+                                    pass
                     else:
                         decision = str(payload.get("decision", "")).strip().lower()
                         if decision not in ALLOWED_DECISIONS:
@@ -468,6 +726,45 @@ class ApprovalApiServer:
                                 {"error": "decision must be approve or deny"},
                             )
                             return
+                        if scope_request:
+                            store = self._require_scope_store()
+                            if store is None:
+                                return
+                            metadata = dict(existing_request.metadata or {})
+                            proposal_id = str(metadata.get("proposal_id", "") or "")
+                            requested_hash = str(
+                                metadata.get("requested_version_hash", "") or ""
+                            )
+                            proposal_hash = str(metadata.get("proposal_hash", "") or "")
+                            if not proposal_id or not requested_hash or not proposal_hash:
+                                raise ScopeConflict(
+                                    "scope approval request is missing exact proposal hash binding"
+                                )
+                            supplied_version_hash = str(
+                                payload.get("expected_version_hash")
+                                or payload.get("requested_version_hash")
+                                or ""
+                            )
+                            if supplied_version_hash and supplied_version_hash != requested_hash:
+                                raise ScopeConflict(
+                                    "approval requested_version_hash does not match scope proposal"
+                                )
+                            supplied_proposal_hash = str(
+                                payload.get("expected_proposal_hash")
+                                or payload.get("proposal_hash")
+                                or ""
+                            )
+                            if supplied_proposal_hash and supplied_proposal_hash != proposal_hash:
+                                raise ScopeConflict(
+                                    "approval proposal_hash does not match scope proposal"
+                                )
+                            if decision == "approve":
+                                store.preflight_approval(
+                                    proposal_id,
+                                    expected_version_hash=requested_hash,
+                                    expected_proposal_hash=proposal_hash,
+                                    now=api.ledger.clock(),
+                                )
                         request = api.ledger.decide(
                             approval_id,
                             decision,
@@ -476,14 +773,56 @@ class ApprovalApiServer:
                             reason=str(payload.get("reason", ""))[:1000],
                             metadata={"remote": self.client_address[0]},
                         )
+                        if scope_request:
+                            store = api.scope_store
+                            metadata = dict(existing_request.metadata or {})
+                            proposal_id = str(metadata.get("proposal_id", "") or "")
+                            if decision == "approve":
+                                scope_proposal = store.approve(
+                                    proposal_id,
+                                    actor=operator,
+                                    reason=str(payload.get("reason", ""))[:1000],
+                                    approval_id=approval_id,
+                                    expected_version_hash=str(
+                                        metadata.get("requested_version_hash", "") or ""
+                                    ),
+                                    expected_proposal_hash=str(
+                                        metadata.get("proposal_hash", "") or ""
+                                    ),
+                                    now=api.ledger.clock(),
+                                )
+                            elif decision == "deny":
+                                try:
+                                    scope_proposal = store.reject(
+                                        proposal_id,
+                                        actor=operator,
+                                        reason=str(payload.get("reason", ""))[:1000],
+                                        now=api.ledger.clock(),
+                                    )
+                                except ScopeConflict:
+                                    scope_proposal = None
                     request.status = request.effective_status(api.ledger.clock())
-                    self._send(
-                        200,
-                        {
-                            "status": request.status,
-                            "approval": request.to_dict(),
-                        },
-                    )
+                    response_payload: Dict[str, Any] = {
+                        "status": request.status,
+                        "approval": request.to_dict(),
+                    }
+                    if scope_request and api.scope_store is not None:
+                        metadata = dict((existing_request.metadata or {}))
+                        proposal_id = str(metadata.get("proposal_id", "") or "")
+                        if proposal_id:
+                            try:
+                                current_proposal = api.scope_store.get_proposal(proposal_id)
+                                response_payload["proposal"] = current_proposal.to_dict()
+                                response_payload["proposal_id"] = proposal_id
+                            except ScopeNotFound:
+                                pass
+                        if api.scope_store.initialized:
+                            try:
+                                active = api.scope_store.current_version()
+                                response_payload["active_version"] = active.to_dict()
+                            except ScopeIntegrityError:
+                                pass
+                    self._send(200, response_payload)
                 except Exception as exc:
                     self._send_error(exc)
 
@@ -557,6 +896,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--operator", default="api-operator", help="decision actor name")
     parser.add_argument("--source", default="http", help="decision source label")
     parser.add_argument(
+        "--scope-store",
+        default=None,
+        help="versioned scope history path (scope_versions.jsonl)",
+    )
+    parser.add_argument(
         "--token-file",
         default=None,
         help="approval token path (default: ~/.pentx/token)",
@@ -577,6 +921,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         operator=args.operator,
         source=args.source,
         token_path=args.token_file,
+        scope_store=args.scope_store,
     )
     try:
         server.start()

@@ -4,9 +4,9 @@ Dernière mise à jour : 2026-12-30
 
 ## État courant
 
-**État courant (source unique de vérité, 2026-12-30) : `main` est à `8bc510e`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3 et Option A sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est un lot **docs-only en revue** sur `docs/lot-d5-architecture-adrs` (non fusionné) : ADR-0018 est Accepté, ADR-0019 à ADR-0024 sont Proposés ; aucun code E1–E4 n'est implémenté ni engagé.
+**État courant (source unique de vérité, 2026-12-30) : `main` est à `ff11141`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3, Option A et D5 sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est fusionné en docs-only via PR #94 (`ff11141`) : ADR-0018 est Accepté, ADR-0019 à ADR-0024 restent Proposés. **E2a est implémenté sur la branche `feat/lot-e2a-versioned-scope` (non fusionné, en attente de revue)** : scope versionné immuable et hash-chaîné, `scope.propose` avec preuves/justification, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action/journal, API/CLI et tests dédiés ; aucun autre code E1–E4 (E2b, E3a, E3b, E1, E4) n'est implémenté ni engagé.
 
-Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal). Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
+Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal) ; PR #94 (`ff11141`) fusionne D5 (cadre architectural, ADR-0018 à ADR-0024 et alignement documentaire). Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
 
 ## Historique détaillé (sections datées)
 
@@ -377,7 +377,7 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 | 2026-12-26 | Contrat unique de configuration rétention/compaction, valeurs par défaut sans purge automatique, snapshot SQLite v2, migration explicite et audit de rétention | ADR-0015 |
 | 2026-12-29 | Vérification des hashes déclarés à l'écriture des preuves, rafraîchissement PoC idempotent et provenance de redaction complète | ADR-0016 |
 | 2026-12-27 | D3 validé et scindé en D3a–D3d : 7 modules exclus en périmètre avec `pentx_common.py` séparé, job/rapport de couverture dédié avec planchers explicites puis réintégration progressive sans abaisser cœur 85 %/sûreté 90 %, lab loopback automatisé et cible réelle manuelle autorisée, seams de test acceptés et correctifs sécurité isolés, smoke opt-in et soak 4 h manuel/nightly | [`../dev/legacy-wrapper-harness.md`](../dev/legacy-wrapper-harness.md) |
-| 2026-12-30 | D5 docs-only (en revue, non fusionné) : cadre et matrice décision/perf, ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement documentaire ; aucun code E1–E4, D2c différé | ADR-0018 à ADR-0024 |
+| 2026-12-30 | D5 docs-only (fusionné via PR #94, `ff11141`) : cadre et matrice décision/perf, ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement documentaire ; E2a implémenté sur branche en revue, autres E1–E4 non engagés, D2c différé | ADR-0018 à ADR-0024 |
 
 ## Blocages
 
@@ -391,20 +391,21 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
   sur appareil au repos pour D2b-2 (échec p95 load+plan sous throttling, reproduit
   sur la base `3e5eba3`).
 
-## D5 (docs-only, en revue) et propositions E1–E4 (sans engagement)
+## D5 (fusionné) et propositions E1–E4 (sans engagement)
 
-D5 est un lot **docs-only en revue** sur `docs/lot-d5-architecture-adrs`, basé
-sur `main` à `8bc510e` (Option A, PR #93) ; il n'est ni fusionné ni implémenté.
-[ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
-est Accepté ; les ADR-0019 à ADR-0024 sont Proposés. E1–E4 ne sont ni planifiés,
-ni engagés, ni inclus dans S5 ; aucun code ne doit être écrit avant acceptation
-de l'ADR cible et validation explicite d'un lot séparé. D2c reste différé ;
-les budgets ADR-0012 restent inchangés.
+D5 est un lot **docs-only fusionné** dans `main` via PR #94 (`ff11141`), basé
+sur l'état Option A (`8bc510e`, PR #93). [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
+est Accepté ; les ADR-0019 à ADR-0024 restent Proposés. E2a est implémenté sur la
+branche `feat/lot-e2a-versioned-scope` (en attente de revue, non fusionné) ; les
+autres propositions E2b, E3a, E3b, E1 et E4 ne sont ni planifiées, ni engagées,
+ni incluses dans S5. Toute implémentation supplémentaire exige la validation
+explicite d'un lot séparé. D2c reste différé ; les budgets ADR-0012 restent
+inchangés.
 
 | ID | Proposition | Notes et cible |
 |---|---|---|
-| D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only en revue : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
-| E2a | Scope évolutif versionné et `scope.propose` | **GO prioritaire**, cible [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22. Preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, hors chemin chaud (gate p95 < 20 ms). |
+| D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only fusionné via PR #94 (`ff11141`) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
+| E2a | Scope évolutif versionné et `scope.propose` | **GO prioritaire**, cible [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22. Implémentation en attente de revue sur `feat/lot-e2a-versioned-scope` : preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, rollback audité, intégration gate/mission/run-context/action, API/CLI, hors chemin chaud (gate p95 < 20 ms). |
 | E2b | Proxy trafic obligatoire et preuves réseau rejouables | **GO conditionnel après E2a**, cible [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md), R-23. Routage obligatoire sans repli, échec fermé sur contournement/indisponibilité/preuve invalide, preuves rejouables sans secret, budget dédié proxy p95 < 50 ms CI / < 150 ms Termux, budgets ADR-0012 inchangés. |
 | E3a | Contrat d'exécution sandboxée shell/Kali | **GO conditionnel** (runtime conteneur + revue sécurité requis), cible [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28. Conteneur éphémère isolé, ressources bornées, corrélation `BranchLease`/`ActorRef`/`request_id`, aucun secret/chemin hôte, aucun repli hôte si indisponible. |
 | E3b | Outils/skills/MCP dynamiques en deux temps | **GO conditionnel après E3a/E2b**, cible [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), R-25. `tool.propose` en sandbox uniquement, puis analyse statique/validation/approbation explicite liée aux hashes avant promotion déclarative dans `ModuleRegistry` via handlers revus. |
@@ -432,11 +433,13 @@ ci-dessus, [backlog](backlog.md), [acceptance-criteria](acceptance-criteria.md),
    `phase_vuln.py` fusionné via PR #89 `5f1df3d`, cœur 87,3 %, sûreté 93,4 %,
    `omit` vide). Ne jamais abaisser les seuils cœur `>= 85 %` et sûreté `>= 90 %`.
 3. Lots 1 à 3 fusionnés dans `main` : PR #90 (`1ccf40d`), PR #91 (`3775e23`),
-   PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). `main` est à
-   `8bc510e` (2026-12-30).
-4. Faire valider le lot D5 docs-only (ADR-0018 Accepté, ADR-0019 à ADR-0024
-   Proposés) puis étudier/valider E1–E4 séparément ; aucune implémentation n'est
-   engagée. Suivre la marge du benchmark graphe CI après D4.
+   PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). Après D5,
+   `main` est à `ff11141` (PR #94, 2026-12-30).
+4. D5 est fusionné (PR #94 `ff11141`, docs-only : ADR-0018 Accepté, ADR-0019 à
+   ADR-0024 Proposés). E2a est implémenté sur `feat/lot-e2a-versioned-scope` et
+   attend la revue/validation ; E2b, E3a, E3b, E1 et E4 restent non engagés et
+   nécessitent chacun une validation séparée. Suivre la marge du benchmark
+   graphe CI après D4.
 
 ## Journal
 
@@ -587,3 +590,4 @@ courant, qui fait foi dans « État courant ».
 | 2026-12-30 | PR #90 (`1ccf40d`), PR #91 (`3775e23`) et PR #92 (`c349a54`) fusionnées dans `main` : Lots 1 (nettoyage single executor), 2 (contrats packaging/preuves, ADR-0016) et 3 (schéma v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) | Lots 1–3 |
 | 2026-12-30 | Hygiène documentaire et packaging : dépendances runtime `requests`/`beautifulsoup4`/`idna` déclarées et contrôlées, doublon `LICENSE.md` retiré ; fusionnée dans `main` via PR #93 (`8bc510e`) | A1/A2 |
 | 2026-12-30 | D5 docs-only sur `docs/lot-d5-architecture-adrs` (en revue, non fusionné) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement plan/design/dev/garde-fou documentaire ; aucun code runtime, D2c différé | D5 / ADR-0018 à ADR-0024 |
+| 2026-12-30 | D5 fusionné via PR #94 (`ff11141`, docs-only : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés) ; E2a implémenté sur `feat/lot-e2a-versioned-scope` (en attente de revue, sans commit/push) : `scope_versions.py` (versions immuables hash-chaînées, `scope.propose`, preuves/justification, auto-inclusion bornée au mandat initial signé, approbation asynchrone/CAS, rollback audité, denylists/zones interdites fail-closed), intégration `risk_gate.py`, `mission.py`, `run_context.py`, `action_executor.py`, API/client/CLI d'approbation et tests `test_scope_versions.py` (13) ; validation locale : suite complète 1458 tests OK (223,857 s), `test_scope_versions` 13 OK, `test_docs_consistency` 11 OK, `git diff --check` OK ; `ruff`/`mypy`/`bandit` indisponibles localement | E2a / ADR-0019 |

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import http.client
 import io
 import json
@@ -12,8 +13,10 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -35,16 +38,25 @@ from network_evidence import (
     NetworkEvidenceIntegrityError,
     NetworkEvidenceLog,
     NetworkEvidenceWriteError,
+    compute_hash,
     replay_network_evidence,
     verify_network_evidence,
 )
 from scope_versions import ScopeVersionStore
 from traffic_proxy import (
     LocalTrafficProxy,
+    ProxyDecision,
+    ProxyPolicyError,
     ProxyRequest,
     ProxyStartupError,
     ScopeTrafficPolicy,
+    TokenBucket,
     TrafficProxyError,
+    _normalize_policy_hash,
+    _select_pinned,
+    active_proxy_url,
+    proxy_environment,
+    system_dns_lookup,
 )
 
 BRANCH_ID = "main"
@@ -967,3 +979,1154 @@ class LocalTrafficProxyTests(_ProxyTestCase):
         last = json.loads(raw_lines[-1])
         self.assertEqual(last.get("pinned_ip"), "")
 
+
+
+class NetworkEvidenceCoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / EVIDENCE_FILENAME
+        self.log = NetworkEvidenceLog(
+            self.path, mission_id=FIXTURE_MISSION_ID, branch_id=BRANCH_ID
+        )
+
+    def _write_chain(self, records, *, sequences=None):
+        previous = GENESIS_HASH
+        lines = []
+        for index, raw in enumerate(records, 1):
+            record = copy.deepcopy(raw)
+            record.pop("hash", None)
+            record.pop("content_hash", None)
+            record["sequence"] = sequences[index - 1] if sequences else index
+            record["prev_hash"] = previous
+            digest = compute_hash(record)
+            record["hash"] = digest
+            record["content_hash"] = digest
+            lines.append(json.dumps(record, sort_keys=True, separators=(",", ":")))
+            previous = digest
+        self.path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _seed_records(self):
+        decision = self.log.append_decision(decision_payload())
+        self.log.append_outcome(
+            decision["attempt_id"],
+            outcome="completed",
+            status_code=200,
+            bytes_sent=10,
+            bytes_received=20,
+            duration_ms=1.5,
+        )
+        return [
+            json.loads(line)
+            for line in self.path.read_text(encoding="utf-8").splitlines()
+        ]
+
+    def test_payload_errors_and_alternate_normalizations(self):
+        unbound = NetworkEvidenceLog(self.root / "unbound.jsonl")
+        with self.assertRaisesRegex(
+            NetworkEvidenceError, "mission_id and branch_id correlation are required"
+        ):
+            unbound._validate_correlation(
+                decision_payload(mission_id="", branch_id="")
+            )
+        bad_cases = [
+            ({"mission_id": "other"}, "mission_id does not match"),
+            ({"branch_id": "other"}, "branch_id does not match"),
+            ({"actor": "   "}, "actor is required"),
+            ({"actor": {"kind": "agent"}}, "actor_id is required"),
+            ({"actor": {"actor_id": "x", "kind": "root"}}, "unsupported actor kind"),
+            (
+                {"actor": SimpleNamespace(actor_id="x", kind="root")},
+                "unsupported actor kind",
+            ),
+            ({"actor": "a" * 600}, "actor is too long"),
+            ({"actor": "a\x01b"}, "actor contains control characters"),
+            ({"request_id": "bad id"}, "request_id is invalid"),
+            ({"action_id": ""}, "action_id is required"),
+            ({"action_id": "bad id"}, "action_id is invalid"),
+            ({"canonical_host": "Example.COM"}, "canonical_host must be canonical"),
+            ({"port": True}, "port must be an integer"),
+            ({"port": "bad"}, "port must be an integer"),
+            ({"port": 0}, "port must be between 1 and 65535"),
+            ({"port": 65536}, "port must be between 1 and 65535"),
+            ({"protocol": "ftp"}, "unsupported protocol"),
+            ({"decision": "maybe"}, "decision must be allow or deny"),
+            ({"pinned_ip": ""}, "pinned_ip is required"),
+            ({"pinned_ip": "not-an-ip"}, "pinned_ip must be an IP address"),
+            ({"scope_version": True}, "scope_version is invalid"),
+            ({"scope_version": 0}, "scope_version is invalid"),
+            ({"scope_version_hash": ""}, "scope_version_hash is required"),
+            ({"scope_version_hash": "bad"}, "scope_version_hash must be a SHA-256"),
+            ({"scope_policy_hash": ""}, "scope_policy_hash is required"),
+            ({"scope_policy_hash": "bad"}, "scope_policy_hash must be a SHA-256"),
+            ({"policy_hash": ""}, "policy_hash is required"),
+            ({"policy_hash": "bad"}, "policy_hash must be a SHA-256"),
+            ({"proxy_version": "bad version"}, "proxy_version or attempt_id is invalid"),
+            ({"attempt_id": "bad id"}, "proxy_version or attempt_id is invalid"),
+            ({"reason_code": " "}, "reason_code is required"),
+            ({"reason": "x" * 600}, "reason is too long"),
+        ]
+        for overrides, expected in bad_cases:
+            with self.subTest(expected=expected, overrides=overrides):
+                with self.assertRaisesRegex(NetworkEvidenceError, expected):
+                    self.log._validate_correlation(decision_payload(**overrides))
+
+        normalized = self.log._validate_correlation(
+            decision_payload(
+                actor=SimpleNamespace(actor_id="agent-one", kind="agent"),
+                pinned_ip="::ffff:127.0.0.1",
+                scope_version_hash="a" * 64,
+                scope_policy_hash="sha256:" + "b" * 64,
+                policy_hash="c" * 64,
+                request_header_names={"Authorization": "secret", "X-Test": "ok"},
+                response_header_names=[
+                    None,
+                    "",
+                    123,
+                    "Set-Cookie",
+                    "set-cookie",
+                    "A" * 129,
+                    "X-Ok",
+                ],
+            )
+        )
+        self.assertEqual(normalized["actor"], {"actor_id": "agent-one", "kind": "agent"})
+        self.assertEqual(normalized["pinned_ip"], "127.0.0.1")
+        self.assertEqual(normalized["request_header_names"], ["Authorization", "X-Test"])
+        self.assertEqual(normalized["request_redacted_headers"], ["Authorization"])
+        self.assertEqual(
+            normalized["response_header_names"],
+            ["123", "Set-Cookie", "X-Ok", "set-cookie"],
+        )
+        self.assertEqual(
+            normalized["response_redacted_headers"], ["Set-Cookie", "set-cookie"]
+        )
+        plain = self.log._validate_correlation(
+            decision_payload(actor="mission-controller")
+        )
+        self.assertEqual(
+            plain["actor"], {"actor_id": "mission-controller", "kind": "service"}
+        )
+        mapped = self.log._validate_correlation(
+            decision_payload(actor={"actor_id": "svc-1", "kind": "service"})
+        )
+        self.assertEqual(mapped["actor"], {"actor_id": "svc-1", "kind": "service"})
+
+    def test_clock_values_are_normalized(self):
+        values = [
+            None,
+            datetime(2026, 1, 1, 12, 0, 0),
+            datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc),
+            "   ",
+        ]
+        for index, value in enumerate(values):
+            with self.subTest(value=value):
+                log = NetworkEvidenceLog(
+                    self.root / f"clock-{index}.jsonl",
+                    mission_id=FIXTURE_MISSION_ID,
+                    branch_id=BRANCH_ID,
+                    clock=lambda value=value: value,
+                )
+                record = log.append_decision(decision_payload())
+                self.assertTrue(record["timestamp"].endswith("Z"))
+                self.assertGreater(len(record["timestamp"]), 10)
+
+    def test_outcome_errors_limits_and_private_directory(self):
+        nested = NetworkEvidenceLog(self.root / "a" / "b" / EVIDENCE_FILENAME)
+        nested_record = nested.append_decision(decision_payload())
+        self.assertTrue(nested.path.exists())
+        self.assertEqual(nested_record["sequence"], 1)
+
+        with self.assertRaisesRegex(NetworkEvidenceError, "unsupported outcome"):
+            self.log.append_outcome("netatt_missing", outcome="bogus")
+
+        limited = NetworkEvidenceLog(
+            self.root / "limited.jsonl",
+            mission_id=FIXTURE_MISSION_ID,
+            branch_id=BRANCH_ID,
+            max_bytes=1024,
+        )
+        with self.assertRaisesRegex(NetworkEvidenceWriteError, "max_bytes"):
+            limited.append_decision(decision_payload(reason="x" * 500))
+        self.assertTrue(limited.failed)
+        with self.assertRaisesRegex(NetworkEvidenceWriteError, "unhealthy"):
+            limited.append_decision(decision_payload())
+
+        decision = self.log.append_decision(decision_payload())
+        outcome = self.log.append_outcome(
+            decision["attempt_id"],
+            outcome="completed",
+            status_code=200,
+            bytes_sent=-5,
+            bytes_received=-2,
+            duration_ms=-3.5,
+            response_header_names={"Set-Cookie": "secret", "X-Ok": "yes"},
+        )
+        self.assertEqual(outcome["bytes_sent"], 0)
+        self.assertEqual(outcome["bytes_received"], 0)
+        self.assertEqual(outcome["duration_ms"], 0.0)
+        with self.assertRaisesRegex(NetworkEvidenceWriteError, "already recorded"):
+            self.log.append_outcome(decision["attempt_id"], outcome="completed")
+
+        unknown_log = NetworkEvidenceLog(
+            self.root / "unknown.jsonl",
+            mission_id=FIXTURE_MISSION_ID,
+            branch_id=BRANCH_ID,
+        )
+        unknown_log.append_decision(decision_payload())
+        with self.assertRaisesRegex(NetworkEvidenceWriteError, "no decision record"):
+            unknown_log.append_outcome("netatt_missing", outcome="completed")
+
+        denied_log = NetworkEvidenceLog(
+            self.root / "denied.jsonl",
+            mission_id=FIXTURE_MISSION_ID,
+            branch_id=BRANCH_ID,
+        )
+        denied = denied_log.append_decision(
+            decision_payload(decision=DECISION_DENY, pinned_ip="")
+        )
+        with self.assertRaisesRegex(
+            NetworkEvidenceWriteError, "can only follow allow"
+        ):
+            denied_log.append_outcome(denied["attempt_id"], outcome="completed")
+
+    def test_append_detects_tampering_before_and_during_write(self):
+        self.log.append_decision(decision_payload())
+        original_compose = self.log._compose
+
+        def tamper_before(payload, **kwargs):
+            record = original_compose(payload, **kwargs)
+            with open(self.path, "ab") as handle:
+                handle.write(b" ")
+            return record
+
+        with mock.patch.object(self.log, "_compose", side_effect=tamper_before):
+            with self.assertRaisesRegex(
+                NetworkEvidenceIntegrityError, "changed before append"
+            ):
+                self.log.append_decision(decision_payload(request_id="req_before"))
+        self.assertTrue(self.log.failed)
+
+        second_path = self.root / "second.jsonl"
+        second = NetworkEvidenceLog(
+            second_path, mission_id=FIXTURE_MISSION_ID, branch_id=BRANCH_ID
+        )
+        second.append_decision(decision_payload())
+        real_sync = os.fdatasync
+
+        def tamper_during(fd):
+            real_sync(fd)
+            with open(second_path, "ab") as handle:
+                handle.write(b" ")
+
+        with mock.patch("network_evidence.os.fdatasync", side_effect=tamper_during):
+            with self.assertRaisesRegex(
+                NetworkEvidenceIntegrityError, "changed during append"
+            ):
+                second.append_decision(decision_payload(request_id="req_during"))
+        self.assertTrue(second.failed)
+
+    def test_replay_reports_file_and_parse_errors(self):
+        missing = self.root / "missing.jsonl"
+        report = replay_network_evidence(missing)
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("is missing" in error for error in report["errors"]))
+
+        target = self.root / "target.jsonl"
+        target.write_text("", encoding="utf-8")
+        link = self.root / "link.jsonl"
+        link.symlink_to(target)
+        report = replay_network_evidence(link)
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("symlink" in error for error in report["errors"]))
+
+        invalid_utf8 = self.root / "invalid-utf8.jsonl"
+        invalid_utf8.write_bytes(b"\xff\n")
+        report = replay_network_evidence(invalid_utf8)
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("not UTF-8" in error for error in report["errors"]))
+
+        directory = self.root / "directory"
+        directory.mkdir()
+        report = replay_network_evidence(directory)
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("cannot read" in error for error in report["errors"]))
+
+        raw_cases = [
+            ("\n", "is blank"),
+            ("{bad\n", "not valid JSON"),
+            ("[]\n", "not a JSON object"),
+            ('{"prev_hash":"bad"}\n', "breaks the hash chain"),
+        ]
+        for raw, expected in raw_cases:
+            with self.subTest(expected=expected):
+                self.path.write_text(raw, encoding="utf-8")
+                report = replay_network_evidence(self.path)
+                self.assertFalse(report["valid"])
+                self.assertTrue(
+                    any(expected in error for error in report["errors"]),
+                    report["errors"],
+                )
+
+        self.path.write_text("", encoding="utf-8")
+        log = NetworkEvidenceLog(
+            self.path, mission_id=FIXTURE_MISSION_ID, branch_id=BRANCH_ID
+        )
+        log.append_decision(decision_payload())
+        record = json.loads(self.path.read_text(encoding="utf-8").splitlines()[0])
+        tampered = dict(record, reason="tampered")
+        self.path.write_text(json.dumps(tampered) + "\n", encoding="utf-8")
+        report = replay_network_evidence(self.path)
+        self.assertTrue(any("hash mismatch" in error for error in report["errors"]))
+        bad_content = dict(record, content_hash="bad")
+        self.path.write_text(json.dumps(bad_content) + "\n", encoding="utf-8")
+        report = replay_network_evidence(self.path)
+        self.assertTrue(
+            any("content hash mismatch" in error for error in report["errors"])
+        )
+        self.path.write_text(json.dumps(record), encoding="utf-8")
+        report = replay_network_evidence(self.path)
+        self.assertTrue(
+            any("incomplete trailing" in error for error in report["errors"])
+        )
+
+    def test_replay_rejects_invalid_records_with_valid_hashes(self):
+        decision, outcome = self._seed_records()
+
+        def assert_invalid(records, expected, sequences=None):
+            with self.subTest(expected=expected):
+                self._write_chain(records, sequences=sequences)
+                report = replay_network_evidence(self.path)
+                self.assertFalse(report["valid"], report["errors"])
+                self.assertTrue(
+                    any(expected in error for error in report["errors"]),
+                    (expected, report["errors"]),
+                )
+
+        missing = copy.deepcopy(decision)
+        missing.pop("reason")
+        assert_invalid([missing], "missing fields")
+        event = copy.deepcopy(decision)
+        event["event_type"] = "other"
+        assert_invalid([event], "invalid event type")
+        schema = copy.deepcopy(decision)
+        schema["schema_version"] = "2.0"
+        assert_invalid([schema], "unsupported schema version")
+        assert_invalid([copy.deepcopy(decision)], "invalid sequence", sequences=[True])
+        second = copy.deepcopy(decision)
+        second["attempt_id"] = "netatt_second"
+        assert_invalid([decision, second], "breaks sequence continuity", sequences=[1, 3])
+
+        mutations = [
+            ({"timestamp": 123}, "invalid timestamp"),
+            ({"request_id": "bad id"}, "invalid request_id"),
+            ({"timestamp": "2026-01-01"}, "invalid timestamp"),
+            ({"actor": {"actor_id": "x", "kind": "root"}}, "unsupported actor kind"),
+            ({"port": 0}, "port must be between"),
+            ({"canonical_host": "Example.COM"}, "canonical_host is not canonical"),
+            ({"protocol": "ftp"}, "protocol is invalid"),
+            ({"decision": "maybe"}, "decision is invalid"),
+            ({"scope_version": 0}, "scope_version is invalid"),
+            ({"scope_version_hash": "bad"}, "scope_version_hash must be"),
+            ({"scope_policy_hash": "bad"}, "scope_policy_hash must be"),
+            ({"pinned_ip": "not-ip"}, "pinned_ip must be an IP"),
+            ({"request_header_names": "Host"}, "request_header_names is invalid"),
+            ({"request_header_names": ["A" * 129]}, "request_header_names is invalid"),
+            (
+                {"request_header_names": [f"H{i}" for i in range(65)]},
+                "request_header_names is invalid",
+            ),
+            ({"rate_limit_outcome": 123}, "invalid rate_limit_outcome"),
+            ({"outcome": "completed"}, "must not contain an outcome"),
+            (
+                {
+                    "decision": DECISION_DENY,
+                    "outcome": "completed",
+                    "pinned_ip": "",
+                },
+                "must have denied outcome",
+            ),
+        ]
+        for overrides, expected in mutations:
+            record = copy.deepcopy(decision)
+            record.update(overrides)
+            assert_invalid([record], expected)
+
+        duplicate_decision = copy.deepcopy(decision)
+        assert_invalid(
+            [copy.deepcopy(decision), duplicate_decision], "duplicates attempt_id"
+        )
+
+        orphan = copy.deepcopy(outcome)
+        orphan["attempt_id"] = "netatt_missing"
+        assert_invalid([orphan], "has no prior decision")
+
+        denied = copy.deepcopy(decision)
+        denied.update(
+            {
+                "decision": DECISION_DENY,
+                "outcome": "denied",
+                "attempt_id": outcome["attempt_id"],
+                "pinned_ip": "127.0.0.1",
+            }
+        )
+        assert_invalid([denied, copy.deepcopy(outcome)], "follows a denied decision")
+
+        duplicate_outcome = copy.deepcopy(outcome)
+        assert_invalid(
+            [copy.deepcopy(decision), copy.deepcopy(outcome), duplicate_outcome],
+            "duplicates outcome",
+        )
+
+        changed = copy.deepcopy(outcome)
+        changed["canonical_host"] = "other.test"
+        assert_invalid([copy.deepcopy(decision), changed], "changes canonical_host")
+
+        outcome_mutations = [
+            ({"decision": DECISION_DENY, "pinned_ip": ""}, "reference an allow decision"),
+            ({"outcome": "cancelled"}, "invalid outcome"),
+            ({"status_code": True}, "invalid status_code"),
+            ({"status_code": 1000}, "invalid status_code"),
+            ({"bytes_sent": -1}, "invalid bytes_sent"),
+            ({"bytes_received": True}, "invalid bytes_received"),
+            ({"duration_ms": "slow"}, "invalid duration_ms"),
+            ({"duration_ms": -1.0}, "invalid duration_ms"),
+            ({"response_header_names": [123]}, "response_header_names is invalid"),
+        ]
+        for overrides, expected in outcome_mutations:
+            record = copy.deepcopy(outcome)
+            record.update(overrides)
+            assert_invalid([copy.deepcopy(decision), record], expected)
+
+    def test_replay_scope_verifier_export_and_expected_errors(self):
+        self.log.append_decision(
+            decision_payload(pinned_ip="93.184.216.34")
+        )
+        report = replay_network_evidence(self.path, expected_mission_id="other")
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("mission_id" in error for error in report["errors"]))
+        report = replay_network_evidence(self.path, expected_branch_id="other")
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("branch_id" in error for error in report["errors"]))
+        with self.assertRaises(NetworkEvidenceIntegrityError):
+            verify_network_evidence(self.path, expected_mission_id="other")
+
+        def raising_verifier(record):
+            raise RuntimeError("boom")
+
+        report = replay_network_evidence(self.path, decision_verifier=raising_verifier)
+        self.assertTrue(any("decision verifier failed" in e for e in report["errors"]))
+        report = replay_network_evidence(
+            self.path, decision_verifier=lambda record: False
+        )
+        self.assertTrue(any("rejected recorded decision" in e for e in report["errors"]))
+        report = replay_network_evidence(
+            self.path, decision_verifier=lambda record: "custom denial"
+        )
+        self.assertIn("custom denial", report["errors"])
+        report = replay_network_evidence(self.path, decision_verifier=lambda record: True)
+        self.assertTrue(report["valid"], report["errors"])
+
+        export = self.root / "out" / "report.json"
+        report = replay_network_evidence(self.path, export_path=export)
+        exported = json.loads(export.read_text(encoding="utf-8"))
+        self.assertEqual(exported["records"], report["records"])
+        self.assertTrue(exported["valid"])
+
+        scope_path = self.root / "scope.jsonl"
+        scope_log = NetworkEvidenceLog(
+            scope_path, mission_id=FIXTURE_MISSION_ID, branch_id=BRANCH_ID
+        )
+        scope_log.append_decision(decision_payload(pinned_ip="93.184.216.34"))
+
+        class Store:
+            def __init__(self, version=None, error=None):
+                self.version = version
+                self.error = error
+
+            def get_version(self, version):
+                if self.error is not None:
+                    raise self.error
+                return self.version
+
+        def version_obj(**overrides):
+            data = {
+                "version": 1,
+                "content_hash": SHA_A,
+                "mission_id": FIXTURE_MISSION_ID,
+                "branch_id": BRANCH_ID,
+                "policy_hash": SHA_A,
+                "mandate_id": "mnd_test_fixture",
+                "policy_version": "1",
+                "roots": [{"value": "example.com", "mode": "active", "ephemeral": False}],
+                "excluded": (),
+                "protocols": ("http", "https"),
+                "ports": (80, 443),
+            }
+            data.update(overrides)
+            return SimpleNamespace(**data)
+
+        report = replay_network_evidence(
+            scope_path, scope_store=Store(error=RuntimeError("disk"))
+        )
+        self.assertTrue(any("cannot be loaded" in e for e in report["errors"]))
+
+        mismatch_cases = [
+            ({"version": 2}, "scope_version mismatch"),
+            ({"content_hash": "sha256:" + "b" * 64}, "scope_version_hash mismatch"),
+            ({"mission_id": "other"}, "scope mission mismatch"),
+            ({"branch_id": "other"}, "scope branch mismatch"),
+            ({"policy_hash": "sha256:" + "b" * 64}, "scope policy hash mismatch"),
+        ]
+        for overrides, expected in mismatch_cases:
+            with self.subTest(expected=expected):
+                report = replay_network_evidence(
+                    scope_path, scope_store=Store(version_obj(**overrides))
+                )
+                self.assertTrue(
+                    any(expected in error for error in report["errors"]),
+                    report["errors"],
+                )
+
+        denied = version_obj(
+            roots=[{"value": "other.test", "mode": "active", "ephemeral": False}]
+        )
+        report = replay_network_evidence(scope_path, scope_store=Store(denied))
+        self.assertFalse(report["valid"])
+        self.assertTrue(any("scope" in e.lower() for e in report["errors"]))
+        proto = version_obj(protocols=("https",))
+        report = replay_network_evidence(scope_path, scope_store=Store(proto))
+        self.assertTrue(
+            any("protocol http not in active scope version" in e for e in report["errors"])
+        )
+        port = version_obj(ports=(443,))
+        report = replay_network_evidence(scope_path, scope_store=Store(port))
+        self.assertTrue(
+            any("port not in active scope version" in e for e in report["errors"])
+        )
+        broken = version_obj()
+        del broken.roots
+        report = replay_network_evidence(scope_path, scope_store=Store(broken))
+        self.assertTrue(
+            any("offline scope verification failed" in e for e in report["errors"])
+        )
+
+
+class TrafficProxyCoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.counter = 0
+
+    def _proxy(self, **overrides):
+        self.counter += 1
+        kwargs = {
+            "mission_id": FIXTURE_MISSION_ID,
+            "branch_id": BRANCH_ID,
+            "policy": mock.Mock(),
+            "rate_limit_per_second": None,
+        }
+        kwargs.update(overrides)
+        evidence = kwargs.pop("evidence", self.root / f"evidence-{self.counter}.jsonl")
+        return LocalTrafficProxy(evidence, **kwargs)
+
+    def _version(self, **overrides):
+        data = {
+            "version": 1,
+            "content_hash": SHA_A,
+            "mission_id": FIXTURE_MISSION_ID,
+            "branch_id": BRANCH_ID,
+            "policy_hash": SHA_A,
+            "mandate_id": "mnd_test_fixture",
+            "policy_version": "1",
+            "roots": [{"value": "example.com", "mode": "active", "ephemeral": False}],
+            "excluded": (),
+            "protocols": ("http", "https"),
+            "ports": (80, 443),
+        }
+        data.update(overrides)
+        return SimpleNamespace(**data)
+
+    def _policy(self, *, version=None, resolver=None, policy_hash=None):
+        store = SimpleNamespace(
+            initialized=True,
+            current_version=lambda: version or self._version(),
+        )
+        return ScopeTrafficPolicy(
+            store,
+            mission_id=FIXTURE_MISSION_ID,
+            branch_id=BRANCH_ID,
+            resolver=resolver,
+            policy_hash=policy_hash,
+        )
+
+    def _request(self, **overrides):
+        data = {
+            "host": "example.com",
+            "port": 80,
+            "protocol": "http",
+            "method": "GET",
+            "mission_id": FIXTURE_MISSION_ID,
+            "branch_id": BRANCH_ID,
+            "action_id": "act_fixture",
+            "request_id": "req_fixture",
+            "scope_version": 1,
+            "scope_version_hash": SHA_A,
+        }
+        data.update(overrides)
+        return ProxyRequest(**data)
+
+    def test_policy_helpers_and_constructor_validation(self):
+        self.assertEqual(_normalize_policy_hash("a" * 64, name="h"), "a" * 64)
+        self.assertEqual(_normalize_policy_hash("sha256:" + "b" * 64, name="h"), "b" * 64)
+        for bad in ("", "bad", "g" * 64, "sha256:" + "g" * 64):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ProxyPolicyError):
+                    _normalize_policy_hash(bad, name="h")
+
+        self.assertEqual(
+            _select_pinned(["bad", "::ffff:123.45.67.89"]), "123.45.67.89"
+        )
+        self.assertEqual(_select_pinned(["2001:db8::1"]), "2001:db8::1")
+        self.assertEqual(_select_pinned(["bad"]), "")
+
+        with mock.patch(
+            "traffic_proxy.socket.getaddrinfo", side_effect=OSError("dns down")
+        ):
+            self.assertEqual(system_dns_lookup("example.com"), [])
+        infos = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("::ffff:127.0.0.1", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("bad", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ()),
+        ]
+        with mock.patch("traffic_proxy.socket.getaddrinfo", return_value=infos):
+            self.assertEqual(system_dns_lookup("example.com"), ["127.0.0.1"])
+
+        with self.assertRaises(ProxyPolicyError):
+            ScopeTrafficPolicy(None, mission_id="", branch_id=BRANCH_ID)
+        with self.assertRaises(ProxyPolicyError):
+            ScopeTrafficPolicy(None, mission_id=FIXTURE_MISSION_ID, branch_id="")
+        with self.assertRaises(ProxyPolicyError):
+            ScopeTrafficPolicy(
+                SimpleNamespace(initialized=True, current_version=lambda: self._version()),
+                mission_id=FIXTURE_MISSION_ID,
+                branch_id=BRANCH_ID,
+                policy_hash="bad",
+            )
+        with self.assertRaisesRegex(ProxyPolicyError, "unavailable"):
+            ScopeTrafficPolicy(None, mission_id=FIXTURE_MISSION_ID, branch_id=BRANCH_ID)
+        with self.assertRaisesRegex(ProxyPolicyError, "not initialized"):
+            ScopeTrafficPolicy(
+                SimpleNamespace(initialized=False),
+                mission_id=FIXTURE_MISSION_ID,
+                branch_id=BRANCH_ID,
+            )
+        with self.assertRaisesRegex(ProxyPolicyError, "active scope version is unavailable"):
+            ScopeTrafficPolicy(
+                SimpleNamespace(initialized=True, current_version=lambda: None),
+                mission_id=FIXTURE_MISSION_ID,
+                branch_id=BRANCH_ID,
+            )
+        for overrides, expected in (
+            ({"mission_id": "other"}, "mission mismatch"),
+            ({"branch_id": "other"}, "branch mismatch"),
+            ({"content_hash": ""}, "no content hash"),
+            ({"policy_hash": ""}, "no policy hash"),
+        ):
+            with self.subTest(expected=expected):
+                version = self._version(**overrides)
+                with self.assertRaisesRegex(ProxyPolicyError, expected):
+                    ScopeTrafficPolicy(
+                        SimpleNamespace(
+                            initialized=True,
+                            current_version=lambda version=version: version,
+                        ),
+                        mission_id=FIXTURE_MISSION_ID,
+                        branch_id=BRANCH_ID,
+                    )
+
+        for resolver, expected in (
+            (mock.Mock(side_effect=RuntimeError("dns")), {"addresses": []}),
+            (lambda host: {"addresses": ["1.2.3.4"]}, {"addresses": ["1.2.3.4"]}),
+            (lambda host: "1.2.3.4", {"addresses": ["1.2.3.4"]}),
+            (lambda host: [1, 2], {"addresses": ["1", "2"]}),
+            (lambda host: 42, {"addresses": []}),
+        ):
+            with self.subTest(resolver=resolver):
+                policy = self._policy(resolver=resolver)
+                self.assertEqual(policy._resolve_host("example.com"), expected)
+
+    def test_policy_evaluate_recheck_and_denial_paths(self):
+        policy = self._policy()
+        self.assertEqual(policy.evaluate(self._request(host="Example.COM")).reason_code, "target_invalid")
+        self.assertEqual(
+            policy.evaluate(
+                ProxyRequest(host="example.com", port=80, protocol="http", method="GET")
+            ).reason_code,
+            "missing_correlation",
+        )
+        self.assertEqual(
+            policy.evaluate(self._request(mission_id="other")).reason_code,
+            "correlation_mismatch",
+        )
+        self.assertEqual(policy.evaluate(self._request(scope_version=2)).reason_code, "scope_version_mismatch")
+        self.assertEqual(
+            policy.evaluate(
+                self._request(scope_version_hash="sha256:" + "b" * 64)
+            ).reason_code,
+            "scope_version_hash_mismatch",
+        )
+        self.assertEqual(policy.evaluate(self._request(method="TRACE")).reason_code, "method_not_allowed")
+        self.assertEqual(policy.evaluate(self._request(protocol="ftp")).reason_code, "protocol_not_allowed")
+        self.assertEqual(policy.evaluate(self._request(port="bad")).reason_code, "port_not_allowed")
+        broken = self._policy(version=self._version(roots=[{}]))
+        self.assertEqual(broken.evaluate(self._request()).reason_code, "scope_evaluation_error")
+
+        allowed = self._policy(resolver=lambda host: ["93.184.216.34"])
+        self.assertTrue(allowed.evaluate(self._request()).allowed)
+
+        def resolution(**overrides):
+            data = {
+                "allowed": True,
+                "canonical_host": "example.com",
+                "pinned_ips": ["127.0.0.1"],
+                "reason_code": "",
+                "reason": "",
+            }
+            data.update(overrides)
+            return SimpleNamespace(**data)
+
+        fake_resolver = mock.Mock()
+        with mock.patch(
+            "traffic_proxy.ScopeResolver.from_mandate", return_value=fake_resolver
+        ):
+            fake_resolver.resolve.return_value = resolution(canonical_host="other.test")
+            self.assertEqual(
+                policy.evaluate(self._request()).reason_code,
+                "target_canonicalization_mismatch",
+            )
+            fake_resolver.resolve.return_value = resolution(pinned_ips=["bad"])
+            self.assertEqual(policy.evaluate(self._request()).reason_code, "scope_unresolved")
+            fake_resolver.resolve.return_value = resolution()
+            with mock.patch.object(
+                policy, "_active_version", side_effect=[self._version(), RuntimeError("gone")]
+            ):
+                self.assertEqual(policy.evaluate(self._request()).reason_code, "scope_changed")
+            changed = self._version(version=2)
+            with mock.patch.object(
+                policy, "_active_version", side_effect=[self._version(), changed]
+            ):
+                self.assertEqual(policy.evaluate(self._request()).reason_code, "scope_changed")
+
+        self.assertTrue(
+            policy.recheck(ProxyDecision(allowed=False, canonical_host="example.com"))
+        )
+        with mock.patch.object(
+            policy, "_active_version", side_effect=RuntimeError("gone")
+        ):
+            self.assertFalse(
+                policy.recheck(ProxyDecision(allowed=True, canonical_host="example.com"))
+            )
+
+    def test_proxy_init_upstream_environment_and_context(self):
+        with self.assertRaisesRegex(ProxyStartupError, "mission_id"):
+            self._proxy(mission_id="")
+        with self.assertRaisesRegex(ProxyStartupError, "branch_id"):
+            self._proxy(branch_id="")
+
+        other_mission = NetworkEvidenceLog(
+            self.root / "other-mission.jsonl", mission_id="other", branch_id=BRANCH_ID
+        )
+        with self.assertRaisesRegex(ProxyStartupError, "another mission"):
+            self._proxy(evidence=other_mission)
+        other_branch = NetworkEvidenceLog(
+            self.root / "other-branch.jsonl", mission_id=FIXTURE_MISSION_ID, branch_id="other"
+        )
+        with self.assertRaisesRegex(ProxyStartupError, "another branch"):
+            self._proxy(evidence=other_branch)
+        target = self.root / "target.jsonl"
+        target.write_text("", encoding="utf-8")
+        link = self.root / "link.jsonl"
+        link.symlink_to(target)
+        with self.assertRaisesRegex(ProxyStartupError, "network evidence is unavailable"):
+            self._proxy(evidence=link)
+
+        with_auth = self._proxy(upstream_proxy="http://user:p%40ss@proxy.test:8080")
+        self.assertEqual(with_auth._upstream_proxy["host"], "proxy.test")
+        self.assertEqual(with_auth._upstream_proxy["port"], 8080)
+        self.assertTrue(with_auth._upstream_proxy["authorization"].startswith("Basic "))
+        for bad in (
+            "http://proxy.test:bad",
+            "ftp://proxy.test",
+            "http://proxy.test/path",
+            "http://proxy.test?x=1",
+            "http://proxy.test:70000",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ProxyStartupError):
+                    self._proxy(upstream_proxy=bad)
+
+        inactive = self._proxy()
+        self.assertIn("stopped", repr(inactive))
+        self.assertEqual(inactive.port, 0)
+        self.assertEqual(inactive.url, "")
+        self.assertFalse(inactive.running)
+        with self.assertRaisesRegex(TrafficProxyError, "not running"):
+            inactive.proxy_environment(existing={})
+
+        env = proxy_environment(
+            "http://127.0.0.1:1234", existing={"HTTP_PROXY": "old"}, bypass="localhost"
+        )
+        self.assertEqual(env["HTTP_PROXY"], "http://127.0.0.1:1234")
+        self.assertEqual(env["NO_PROXY"], "localhost")
+        self.assertEqual(env["PENTX_NETWORK_PROXY"], "http://127.0.0.1:1234")
+        self.assertEqual(active_proxy_url(env), "http://127.0.0.1:1234")
+        self.assertEqual(active_proxy_url({"HTTPS_PROXY": "https://proxy"}), "https://proxy")
+        self.assertEqual(active_proxy_url({}), "")
+
+        with self.assertRaises(ValueError):
+            TokenBucket(0, 1)
+        with self.assertRaises(ValueError):
+            TokenBucket(1, 0)
+
+        def failing_provider():
+            raise RuntimeError("provider down")
+
+        provider_proxy = self._proxy(context_provider=failing_provider)
+        self.assertEqual(
+            provider_proxy._current_context()["mission_id"], FIXTURE_MISSION_ID
+        )
+        provider_proxy.context_provider = lambda: object()
+        self.assertEqual(
+            provider_proxy._current_context()["mission_id"], FIXTURE_MISSION_ID
+        )
+        provider_proxy.context_provider = lambda: {
+            "action_id": "act_provider",
+            "actor": "agent:provider",
+            "scope_version": 3,
+        }
+        context = provider_proxy._current_context()
+        self.assertEqual(context["action_id"], "act_provider")
+        self.assertEqual(context["scope_version"], 3)
+        with self.assertRaises(ValueError):
+            with provider_proxy.action_scope(action_id="", request_id="req"):
+                pass
+        with self.assertRaises(ValueError):
+            with provider_proxy.action_scope(action_id="act", request_id=""):
+                pass
+        with provider_proxy.action_scope(
+            action_id="act_scope",
+            request_id="req_scope",
+            actor="operator:tester",
+            scope_version=4,
+            scope_version_hash=SHA_A,
+        ):
+            context = provider_proxy._current_context()
+            self.assertEqual(context["action_id"], "act_scope")
+            self.assertEqual(context["request_id"], "req_scope")
+            self.assertEqual(context["actor"], "operator:tester")
+        self.assertEqual(provider_proxy._current_context()["action_id"], "act_provider")
+
+        failure_calls = []
+
+        def failing_callback(code, reason):
+            failure_calls.append((code, reason))
+            raise RuntimeError("callback failed")
+
+        failed_proxy = self._proxy(on_failure=failing_callback)
+        fake_sock = mock.Mock()
+        fake_sock.shutdown.side_effect = OSError("closed")
+        fake_sock.close.side_effect = OSError("closed")
+        failed_proxy._active_sockets.add(fake_sock)
+        failed_proxy.trip_failure("integrity")
+        self.assertEqual(failed_proxy._failure_reason, "integrity")
+        self.assertEqual(failure_calls, [("proxy_integrity_error", "integrity")])
+        real_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(real_sock.close)
+        with self.assertRaisesRegex(TrafficProxyError, "failed state"):
+            failed_proxy._register_socket(real_sock)
+
+    def test_decide_mapping_normalization_and_invalid_policies(self):
+        request = self._request()
+
+        def make(policy):
+            return self._proxy(policy=policy)
+
+        with self.assertRaisesRegex(TrafficProxyError, "unavailable"):
+            make(object())._decide(request)
+        raising = mock.Mock()
+        raising.evaluate.side_effect = RuntimeError("boom")
+        with self.assertRaisesRegex(TrafficProxyError, "unavailable"):
+            make(raising)._decide(request)
+        bad_mapping = mock.Mock()
+        bad_mapping.evaluate.return_value = {"bad_key": 1}
+        with self.assertRaisesRegex(TrafficProxyError, "invalid"):
+            make(bad_mapping)._decide(request)
+        bad_type = mock.Mock()
+        bad_type.evaluate.return_value = "not-a-decision"
+        with self.assertRaisesRegex(TrafficProxyError, "invalid"):
+            make(bad_type)._decide(request)
+        changed = mock.Mock()
+        changed.evaluate.return_value = ProxyDecision(
+            allowed=True, canonical_host="other.test", pinned_ip="127.0.0.1"
+        )
+        with self.assertRaisesRegex(TrafficProxyError, "invalid"):
+            make(changed)._decide(request)
+        bad_pin = mock.Mock()
+        bad_pin.evaluate.return_value = ProxyDecision(
+            allowed=True, canonical_host="example.com", pinned_ip="bad"
+        )
+        with self.assertRaisesRegex(TrafficProxyError, "invalid"):
+            make(bad_pin)._decide(request)
+
+        mapped = mock.Mock()
+        mapped.evaluate.return_value = {
+            "allowed": True,
+            "canonical_host": "",
+            "pinned_ip": "::ffff:127.0.0.1",
+        }
+        decision = make(mapped)._decide(request)
+        self.assertEqual(decision.canonical_host, "example.com")
+        self.assertEqual(decision.pinned_ip, "127.0.0.1")
+        ipv6 = mock.Mock()
+        ipv6.evaluate.return_value = ProxyDecision(
+            allowed=True, canonical_host="example.com", pinned_ip="2001:db8::1"
+        )
+        self.assertEqual(make(ipv6)._decide(request).pinned_ip, "2001:db8::1")
+
+        denied = mock.Mock()
+        denied.evaluate.side_effect = RuntimeError("denied")
+        proxy = make(denied)
+        proxy.evidence.append_decision = mock.Mock(side_effect=RuntimeError("disk"))
+        with self.assertRaisesRegex(TrafficProxyError, "network evidence write failed"):
+            proxy._record_policy_denial(
+                request,
+                ProxyDecision(allowed=False, canonical_host="example.com"),
+                {},
+            )
+
+    def test_budget_finish_recheck_and_request_helpers(self):
+        request = self._request()
+
+        class Budget:
+            def __init__(self, result=None, error=None, finish_error=None):
+                self.result = result
+                self.error = error
+                self.finish_error = finish_error
+                self.calls = []
+
+            def reserve(self, **kwargs):
+                self.calls.append(("reserve", kwargs))
+                if self.error is not None:
+                    raise self.error
+                return self.result
+
+            def settle(self, reservation_id, **kwargs):
+                self.calls.append(("settle", reservation_id, kwargs))
+                if self.finish_error is not None:
+                    raise self.finish_error
+
+            def release(self, reservation_id, **kwargs):
+                self.calls.append(("release", reservation_id, kwargs))
+                if self.finish_error is not None:
+                    raise self.finish_error
+
+        for budget, expected in (
+            (Budget(error=RuntimeError("no budget")), (None, "denied", False)),
+            (Budget(result=None), (None, "denied", False)),
+            (Budget(result=SimpleNamespace(reservation_id="")), (None, "denied", False)),
+            (Budget(result=SimpleNamespace(id="res-fallback")), ("res-fallback", "reserved", True)),
+            (
+                Budget(result=SimpleNamespace(reservation_id="res-1")),
+                ("res-1", "reserved", True),
+            ),
+        ):
+            with self.subTest(expected=expected):
+                proxy = self._proxy(budget=budget)
+                self.assertEqual(
+                    proxy._reserve_budget(request, {"action_id": "act"}), expected
+                )
+
+        budget_proxy = self._proxy(
+            budget=Budget(finish_error=RuntimeError("finish failed"))
+        )
+        budget_proxy._finish_budget("res-1", settle=True)
+        budget_proxy._finish_budget("res-1", settle=False)
+        self._proxy()._finish_budget("", settle=True)
+
+        policy = mock.Mock()
+        policy.evaluate.return_value = ProxyDecision(
+            allowed=True,
+            canonical_host="example.com",
+            pinned_ip="127.0.0.1",
+            scope_version=1,
+            scope_version_hash=SHA_A,
+            scope_policy_hash=SHA_A,
+            policy_hash=SHA_A,
+            mission_id=FIXTURE_MISSION_ID,
+            branch_id=BRANCH_ID,
+            action_id="act_fixture",
+            request_id="req_fixture",
+            actor="agent:x",
+        )
+        policy.recheck.return_value = False
+        proxy = self._proxy(policy=policy, budget=None)
+        decision, attempt_id, reservation_id, slot = proxy._evaluate_request(
+            request, {"action_id": "act", "request_id": "req", "actor": "agent:x"}
+        )
+        self.assertFalse(decision.allowed)
+        self.assertIsNone(attempt_id)
+        self.assertIsNone(reservation_id)
+        self.assertIsNone(slot)
+
+        policy.recheck.return_value = True
+        budget_denied = self._proxy(
+            policy=policy, budget=Budget(error=RuntimeError("no budget"))
+        )
+        decision, attempt_id, reservation_id, slot = budget_denied._evaluate_request(
+            request, {"action_id": "act", "request_id": "req", "actor": "agent:x"}
+        )
+        self.assertTrue(decision.allowed)
+        self.assertIsNone(attempt_id)
+        self.assertIsNone(reservation_id)
+
+        no_check = self._proxy(policy=object())
+        self.assertTrue(no_check._policy_recheck(decision))
+        raising_check = self._proxy(
+            policy=SimpleNamespace(recheck=mock.Mock(side_effect=RuntimeError("boom")))
+        )
+        self.assertFalse(raising_check._policy_recheck(decision))
+
+        finish_proxy = self._proxy()
+        finish_proxy.evidence.append_outcome = mock.Mock(
+            side_effect=RuntimeError("disk full")
+        )
+        finish_proxy._finish_request(
+            "netatt_finish",
+            outcome="completed",
+            status_code=200,
+            bytes_sent=1,
+            bytes_received=1,
+            duration_ms=1.0,
+            reason_code="forwarded",
+            reason="ok",
+            response_header_names=[],
+            reservation_id=None,
+            release_slot=False,
+        )
+        self.assertIn("network evidence outcome failed", finish_proxy.failure_reason)
+        self.assertEqual(finish_proxy._requests_failed, 1)
+
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        open_proxy = self._proxy()
+        connected = open_proxy._open_target("127.0.0.1", listener.getsockname()[1])
+        self.addCleanup(connected.close)
+        self.assertEqual(connected.getpeername()[0], "127.0.0.1")
+
+        closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        closed.bind(("127.0.0.1", 0))
+        closed_port = closed.getsockname()[1]
+        closed.close()
+        with self.assertRaises(OSError):
+            open_proxy._open_target("127.0.0.1", closed_port)
+        with self.assertRaisesRegex(TrafficProxyError, "not configured"):
+            open_proxy._open_upstream_proxy()
+
+        target_proxy = self._proxy()
+        for bad in (
+            "example.com",
+            ":443",
+            "user@example.com:443",
+            "example.com:443/path",
+            "example.com:0",
+            "bad host:443",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    target_proxy._target_from_connect(bad)
+        self.assertEqual(
+            target_proxy._target_from_connect("example.com:443"),
+            ("example.com", 443),
+        )
+
+        class FakeHeaders:
+            def __init__(self, values):
+                self.values = values
+
+            def get_all(self, name):
+                return self.values.get(name, [])
+
+        def http_target(path, hosts=None):
+            headers = FakeHeaders({"Host": hosts} if hosts is not None else {})
+            return target_proxy._target_from_http(
+                SimpleNamespace(path=path, headers=headers)
+            )
+
+        self.assertEqual(
+            http_target("http://example.com/a?x=1", ["example.com"]),
+            ("example.com", 80, "/a?x=1"),
+        )
+        for path, hosts in (
+            ("https://example.com/", ["example.com"]),
+            ("http://user@example.com/", ["example.com"]),
+            ("http:///path", ["example.com"]),
+            ("http://example.com:bad/", ["example.com"]),
+            ("http://example.com:70000/", ["example.com"]),
+            ("http://bad_host/", ["bad_host"]),
+            ("http://example.com/", []),
+            ("http://example.com/", ["example.com", "other.test"]),
+            ("http://example.com/", ["other.test"]),
+            ("http://example.com/", ["[bad"]),
+        ):
+            with self.subTest(path=path, hosts=hosts):
+                with self.assertRaises(ValueError):
+                    http_target(path, hosts)
+
+        def framing(content_lengths=None, transfer_encodings=None):
+            headers = FakeHeaders(
+                {
+                    "Content-Length": content_lengths or [],
+                    "Transfer-Encoding": transfer_encodings or [],
+                }
+            )
+            return target_proxy._validate_request_framing(
+                SimpleNamespace(headers=headers), headers
+            )
+
+        self.assertEqual(framing(["5"]), (5, False))
+        self.assertEqual(framing(transfer_encodings=["chunked"]), (None, True))
+        for args in (
+            {"content_lengths": ["1"], "transfer_encodings": ["chunked"]},
+            {"content_lengths": ["1", "2"]},
+            {"content_lengths": ["bad"]},
+            {"content_lengths": [" "]},
+            {"transfer_encodings": ["gzip"]},
+        ):
+            with self.subTest(args=args):
+                with self.assertRaises(ValueError):
+                    framing(**args)
+
+    def test_response_head_errors_and_nonblocking_helpers(self):
+        proxy = self._proxy()
+        too_many = b"HTTP/1.1 200 OK\r\n" + b"X: y\r\n" * 130 + b"\r\n"
+        for raw, expected in (
+            (b"", "no response status"),
+            (b"not-http\r\n\r\n", "status is invalid"),
+            (b"HTTP/1.1 bad\r\n\r\n", "response status is invalid"),
+            (too_many, "too many upstream response headers"),
+        ):
+            with self.subTest(expected=expected):
+                with self.assertRaisesRegex(ConnectionError, expected):
+                    proxy._read_response_head(io.BytesIO(raw))
+
+        sock = mock.Mock()
+        sock.send.side_effect = OSError("send failed")
+        with self.assertRaisesRegex(ConnectionError, "tunnel send failed"):
+            proxy._send_all_nonblocking(sock, b"data")

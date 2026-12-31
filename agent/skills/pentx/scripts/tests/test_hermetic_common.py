@@ -169,8 +169,10 @@ class PentxCommonHermeticTests(unittest.TestCase):
                 raise FakeRequestError("fixture requests failure")
             return FakeResponse()
 
+        fake_session = SimpleNamespace(request=fake_request, trust_env=True)
         fake_requests = SimpleNamespace(
             request=fake_request,
+            session=lambda: fake_session,
             exceptions=SimpleNamespace(RequestException=FakeRequestError),
         )
         pentx_common.clear_http_profile()
@@ -202,6 +204,7 @@ class PentxCommonHermeticTests(unittest.TestCase):
             self.assertEqual(recorded_calls[0]["timeout"], 2)
             self.assertTrue(recorded_calls[0]["verify"])
             self.assertTrue(recorded_calls[0]["allow_redirects"])
+            self.assertFalse(fake_session.trust_env)
             self.assertEqual(error_code, 0)
             self.assertIn("fixture requests failure", error_response)
             self.assertEqual(len(recorder.rows), 2)

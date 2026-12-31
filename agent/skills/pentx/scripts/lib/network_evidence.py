@@ -1133,7 +1133,14 @@ class NetworkEvidenceLog:
 
     def _append_locked(self, record: Dict[str, Any]) -> Dict[str, Any]:
         encoded = canonical_json(record).decode("utf-8") + "\n"
-        current_size = self.path.stat().st_size if self.path.exists() else 0
+        before_stat = self.path.stat() if self.path.exists() else None
+        if self._cache_loaded and self._cache_signature is not None:
+            if before_stat is None or self._signature(before_stat) != self._cache_signature:
+                self._failed = True
+                self._failure_reason = "network evidence changed before append"
+                self._reset_cache()
+                raise NetworkEvidenceIntegrityError(self._failure_reason)
+        current_size = int(before_stat.st_size) if before_stat is not None else 0
         encoded_size = len(encoded.encode("utf-8"))
         if current_size + encoded_size > self.max_bytes:
             raise NetworkEvidenceWriteError(
@@ -1168,18 +1175,14 @@ class NetworkEvidenceLog:
                 f"network evidence append failed: {type(exc).__name__}"
             )
             raise NetworkEvidenceWriteError(self._failure_reason) from exc
-        self._expected_file = True
         stat_result = self.path.stat()
-        self._cache_loaded = True
-        self._cache_signature = self._signature(stat_result)
-        self._cache_count += 1
-        self._cache_last_hash = str(record["hash"])
-        self._cache_size = int(stat_result.st_size)
-        attempt_id = str(record.get("attempt_id", ""))
-        if record.get("event_type") == DECISION_EVENT:
-            self._cache_decisions[attempt_id] = record
-        elif record.get("event_type") == OUTCOME_EVENT:
-            self._cache_outcomes.add(attempt_id)
+        if int(stat_result.st_size) != current_size + encoded_size:
+            self._failed = True
+            self._failure_reason = "network evidence changed during append"
+            self._reset_cache()
+            raise NetworkEvidenceIntegrityError(self._failure_reason)
+        self._expected_file = True
+        self._reset_cache()
         return record
 
     def _append_payload(self, payload: Mapping[str, Any]) -> Dict[str, Any]:

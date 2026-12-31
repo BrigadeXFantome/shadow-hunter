@@ -869,6 +869,8 @@ class LocalTrafficProxyTests(_ProxyTestCase):
         proxy.on_failure = lambda code, reason: failures.append((code, reason))
         status, _, _ = self.request(proxy, "GET", "/first")
         self.assertEqual(status, 200)
+        report = self.wait_for_evidence(records=2)
+        self.assertGreaterEqual(report["records"], 2)
         text = self.evidence_path.read_text(encoding="utf-8")
         tampered = text.replace('"scope_allowed"', '"scope_denied"', 1)
         self.assertNotEqual(tampered, text)

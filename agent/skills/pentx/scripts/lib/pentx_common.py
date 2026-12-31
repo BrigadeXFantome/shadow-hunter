@@ -2237,10 +2237,12 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
     if proxy_url:
         proxy_kwargs = {
             "proxies": {"http": proxy_url, "https": proxy_url},
-            "trust_env": False,
         }
     session = requests.session()
-    session.trust_env = False
+    if not hasattr(session, "trust_env"):
+        session.__dict__["trust_env"] = False
+    else:
+        session.trust_env = False
     try:
         _http_pace()
         resp = session.request(

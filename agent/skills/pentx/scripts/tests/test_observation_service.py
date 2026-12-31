@@ -15,6 +15,7 @@ import findings_schema
 from action_journal import ActionJournal
 from approvals import ApprovalLedger, ApprovalRequest
 from decision_rationale import DecisionRationale, RejectedAlternative
+from network_evidence import EVIDENCE_FILENAME, NetworkEvidenceLog
 from observation_service import (
     ObservationError,
     ObservationService,
@@ -142,6 +143,45 @@ class ObservationServiceTests(unittest.TestCase):
 
     def snapshot(self, path=None, **kwargs):
         return ObservationService(path or self.out, clock=kwargs.pop("clock", clock), **kwargs).build_snapshot()
+
+    def write_network_evidence(self, *, mission_id="mission-obs", path=None):
+        target = path or (self.mission_dir / EVIDENCE_FILENAME)
+        log = NetworkEvidenceLog(target, mission_id=mission_id, branch_id="main")
+        digest = "sha256:" + "a" * 64
+        decision = log.append_decision(
+            {
+                "mission_id": mission_id,
+                "branch_id": "main",
+                "actor": "agent:mission-controller",
+                "request_id": "req_obs_1",
+                "action_id": "act_obs_1",
+                "scope_version": 1,
+                "scope_version_hash": digest,
+                "scope_policy_hash": digest,
+                "policy_hash": digest,
+                "canonical_host": "example.com",
+                "port": 80,
+                "protocol": "http",
+                "pinned_ip": "127.0.0.1",
+                "decision": "allow",
+                "reason_code": "allowed",
+                "reason": "fixture allow",
+                "rate_limit_outcome": "allowed",
+                "budget_outcome": "not_configured",
+                "budget_reservation_id": "",
+                "request_header_names": ["Host", "Authorization"],
+            }
+        )
+        log.append_outcome(
+            decision["attempt_id"],
+            outcome="completed",
+            status_code=200,
+            bytes_sent=10,
+            bytes_received=20,
+            duration_ms=1.5,
+            response_header_names=["Content-Type"],
+        )
+        return target
 
     def test_missing_or_invalid_state_fails_closed(self):
         with self.assertRaisesRegex(ObservationError, "not found"):
@@ -938,6 +978,69 @@ class ObservationServiceTests(unittest.TestCase):
         second = self.snapshot()
         self.assertEqual(tree_state(self.out), before)
         self.assertEqual(first, second)
+
+    def test_network_section_is_optional_read_only_and_replays_evidence(self):
+        self.write_state()
+        self.assertNotIn("network", self.snapshot())
+        self.write_network_evidence()
+        before = tree_state(self.out)
+        payload = self.snapshot()
+        self.assertEqual(tree_state(self.out), before)
+        network = payload["network"]
+        self.assertEqual(network["status"], "ok")
+        self.assertEqual(network["total"], 1)
+        self.assertEqual(network["records"], 2)
+        self.assertEqual(network["errors"], [])
+        self.assertEqual(network["recent"][0]["target"], "http://example.com:80")
+        self.assertEqual(network["recent"][0]["outcome"], "completed")
+        self.assertEqual(payload["integrity"]["status"], "ok")
+
+    def test_network_tamper_is_reported_without_mutating_evidence(self):
+        self.write_state()
+        target = self.write_network_evidence()
+        original = target.read_text(encoding="utf-8")
+        target.write_text(
+            original.replace("fixture allow", "tampered allow"),
+            encoding="utf-8",
+        )
+        before = tree_state(self.out)
+        payload = self.snapshot()
+        self.assertEqual(tree_state(self.out), before)
+        self.assertEqual(payload["network"]["status"], "error")
+        self.assertTrue(payload["network"]["errors"])
+        self.assertEqual(payload["integrity"]["status"], "error")
+        self.assertTrue(
+            any(
+                issue["source"] == "network"
+                and "integrity error" in issue["message"]
+                for issue in payload["integrity"]["issues"]
+            )
+        )
+
+    def test_network_symlink_and_mission_mismatch_fail_closed(self):
+        self.write_state()
+        external = Path(self.tempdir.name) / "external-network-evidence.jsonl"
+        self.write_network_evidence(path=external)
+        target = self.mission_dir / EVIDENCE_FILENAME
+        target.symlink_to(external)
+        before = tree_state(self.out)
+        payload = self.snapshot()
+        self.assertEqual(tree_state(self.out), before)
+        self.assertEqual(payload["network"]["status"], "error")
+        self.assertTrue(
+            any("symlink" in error for error in payload["network"]["errors"])
+        )
+        target.unlink()
+        self.write_network_evidence(mission_id="mission-other")
+        mismatch = self.snapshot()
+        self.assertEqual(mismatch["network"]["status"], "error")
+        self.assertTrue(
+            any(
+                "mission_id does not match" in error
+                for error in mismatch["network"]["errors"]
+            )
+        )
+        self.assertTrue(mismatch["network"]["recent"])
 
     def test_module_level_build_snapshot_helper(self):
         self.write_state()

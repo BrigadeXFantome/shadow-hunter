@@ -146,6 +146,7 @@ class RunContext:
         self._action_cache: Dict[str, Any] = {}
         self._runtime: Dict[str, Any] = {}
         self._scope_cache_marker: list = [None]
+        self._traffic_proxy: Optional[Any] = None
 
     @classmethod
     def create(
@@ -207,16 +208,26 @@ class RunContext:
         child._action_cache = self._action_cache
         child._runtime = self._runtime
         child._scope_cache_marker = self._scope_cache_marker
+        child._traffic_proxy = self._traffic_proxy
         return child
 
     def set_directive(self, directive: Any) -> None:
         self._runtime["directive"] = directive
+
+    def set_traffic_proxy(self, proxy: Optional[Any]) -> None:
+        self._traffic_proxy = proxy
+
+    def traffic_proxy(self) -> Optional[Any]:
+        if self._traffic_proxy is not None:
+            return self._traffic_proxy
+        return self._runtime.get("traffic_proxy")
 
     def set_execution_metadata(
         self,
         *,
         mission_id: Optional[str] = None,
         action_id: Optional[str] = None,
+        request_id: Optional[str] = None,
         engagement_mode: Optional[str] = None,
         target: Optional[str] = None,
         scope: Optional[Iterable[Any]] = None,
@@ -230,6 +241,7 @@ class RunContext:
         for key, value in (
             ("mission_id", mission_id),
             ("action_id", action_id),
+            ("request_id", request_id),
             ("target", target),
         ):
             if value is not None:

@@ -2087,6 +2087,37 @@ def _record_http_observation(
         observer.record(row)
 
 
+def _active_proxy_url(environ: Optional[Dict[str, str]] = None) -> str:
+    source = os.environ if environ is None else environ
+    return str(
+        source.get("PENTX_NETWORK_PROXY")
+        or source.get("HTTPS_PROXY")
+        or source.get("https_proxy")
+        or source.get("HTTP_PROXY")
+        or source.get("http_proxy")
+        or ""
+    ).strip()
+
+
+def _proxy_address(proxy_url: str) -> Tuple[str, int, str]:
+    parsed = urlparse(proxy_url)
+    if parsed.scheme.lower() != "http" or not parsed.hostname:
+        raise ValueError("traffic proxy URL must be http://host:port")
+    return parsed.hostname, int(parsed.port or 80), parsed.scheme.lower()
+
+
+def _recv_http_headers(sock: socket.socket, limit: int = 65536) -> bytes:
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise ConnectionError("proxy closed before sending response headers")
+        data += chunk
+        if len(data) > limit:
+            raise ConnectionError("proxy response headers are too large")
+    return data
+
+
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; Pentx/1.0; +https://pentx.local)",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -2129,6 +2160,47 @@ def _parse_http_status(response: str) -> int:
     return int(match.group(1))
 
 
+def proxy_active() -> bool:
+    return bool(_active_proxy_url())
+
+
+def open_tcp_connection(
+    host: str, port: int, timeout: float = 10.0
+) -> socket.socket:
+    """Open a TCP stream, tunneling through CONNECT when a proxy is active."""
+    proxy_url = _active_proxy_url()
+    if not proxy_url:
+        return socket.create_connection((host, int(port)), timeout=timeout)
+    proxy_host, proxy_port, _ = _proxy_address(proxy_url)
+    sock = socket.create_connection(
+        (proxy_host, proxy_port), timeout=timeout
+    )
+    sock.settimeout(timeout)
+    target_host = str(host)
+    if ":" in target_host and not target_host.startswith("["):
+        target_host = f"[{target_host}]"
+    authority = f"{target_host}:{int(port)}"
+    request = (
+        f"CONNECT {authority} HTTP/1.1\r\n"
+        f"Host: {authority}\r\n"
+        "Proxy-Connection: keep-alive\r\n\r\n"
+    )
+    try:
+        sock.sendall(request.encode())
+        head = _recv_http_headers(sock)
+        if _parse_http_status(head.decode(errors="replace")) != 200:
+            raise ConnectionError(
+                f"traffic proxy denied CONNECT to {authority}"
+            )
+        return sock
+    except Exception:
+        try:
+            sock.close()
+        except Exception:
+            pass
+        raise
+
+
 def http_request(method: str, url: str, headers: Optional[Dict] = None,
                  data: Optional[str] = None, timeout: int = 15,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
@@ -2160,11 +2232,20 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
     if _HTTP_PROFILE:
         effective_timeout = min(int(timeout), int(_HTTP_PROFILE.get("timeout", timeout)))
     started = time.monotonic()
+    proxy_url = _active_proxy_url()
+    proxy_kwargs: Dict[str, Any] = {}
+    if proxy_url:
+        proxy_kwargs = {
+            "proxies": {"http": proxy_url, "https": proxy_url},
+            "trust_env": False,
+        }
     try:
         _http_pace()
-        resp = requests.request(method, url, headers=hdrs, data=data,
-                                timeout=effective_timeout, verify=True,
-                                allow_redirects=allow_redirects)
+        resp = requests.request(
+            method, url, headers=hdrs, data=data,
+            timeout=effective_timeout, verify=True,
+            allow_redirects=allow_redirects, **proxy_kwargs,
+        )
         latency_ms = (time.monotonic() - started) * 1000.0
         raw_resp = f"HTTP/1.1 {resp.status_code} {resp.reason}\r\n"
         for k, v in resp.headers.items():
@@ -2199,15 +2280,26 @@ def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str
         return raw_req, f"ERROR: {exc}", 0
     host = parsed.hostname
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    proxy_url = _active_proxy_url()
 
     sock: Optional[socket.socket] = None
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
-        if parsed.scheme == "https":
-            ctx = ssl.create_default_context()
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            sock = ctx.wrap_socket(sock, server_hostname=host)
-        sock.sendall(raw_req.encode())
+        if proxy_url and parsed.scheme != "https":
+            proxy_host, proxy_port, _ = _proxy_address(proxy_url)
+            sock = socket.create_connection(
+                (proxy_host, proxy_port), timeout=timeout
+            )
+            sock.settimeout(timeout)
+            _first_line, _, rest = raw_req.partition("\r\n")
+            wire_request = f"{method} {url} HTTP/1.1\r\n{rest}"
+            sock.sendall(wire_request.encode())
+        else:
+            sock = open_tcp_connection(host, port, timeout=timeout)
+            if parsed.scheme == "https":
+                ctx = ssl.create_default_context()
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                sock = ctx.wrap_socket(sock, server_hostname=host)
+            sock.sendall(raw_req.encode())
         resp = b""
         sock.settimeout(timeout)
         while True:
@@ -2242,7 +2334,7 @@ def port_scan(host: str, ports: List[int], timeout: float = 2.0,
 
     def scan(p):
         try:
-            sock = socket.create_connection((host, p), timeout=timeout)
+            sock = open_tcp_connection(host, p, timeout=timeout)
             banner = ""
             try:
                 sock.send(b"\r\n")
@@ -2344,9 +2436,25 @@ def run_cmd(
         return "", "INVALID COMMAND: expected a string or argument list", 2
     if not args:
         return "", "INVALID COMMAND: empty command", 2
+    env = None
+    proxy_url = _active_proxy_url()
+    if proxy_url:
+        env = dict(os.environ)
+        for key in (
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ):
+            env[key] = proxy_url
+        for key in ("NO_PROXY", "no_proxy"):
+            env[key] = ""
+        env["PENTX_NETWORK_PROXY"] = proxy_url
     try:
         proc = subprocess.run(args, shell=False, capture_output=True, text=True,
-                              timeout=timeout, cwd=cwd)
+                              timeout=timeout, cwd=cwd, env=env)
         return proc.stdout, proc.stderr, proc.returncode
     except subprocess.TimeoutExpired:
         return "", f"TIMEOUT after {timeout}s", 124

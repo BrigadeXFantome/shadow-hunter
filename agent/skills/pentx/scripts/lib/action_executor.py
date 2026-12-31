@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
@@ -690,6 +691,7 @@ class ActionExecutor:
                 metadata_setter(
                     mission_id=mission_id,
                     action_id=spec.action_id,
+                    request_id=f"req_{uuid.uuid4().hex}",
                     engagement_mode=self._audit_engagement_mode(),
                     target=self.target,
                     scope=audit_scope,

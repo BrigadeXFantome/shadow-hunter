@@ -344,6 +344,7 @@ class MissionController:
         scope_version_store: Optional[Any] = None,
         scope_store: Optional[Any] = None,
         scope_policy: Any = None,
+        proxy_url: Optional[str] = None,
     ):
         self.target = str(target)
         self._requested_engagement_mode = normalize_engagement_mode(
@@ -558,6 +559,8 @@ class MissionController:
             )
         self.scope_version_store = selected_scope_store
         self.scope_store = selected_scope_store
+        self.proxy_url = str(proxy_url).strip() if proxy_url else None
+        self._traffic_proxy: Optional[Any] = None
         if self.gate is not None:
             self.gate._mode_ledger_path_override = (
                 self.mission_dir / autonomy_mode.MODE_LEDGER_FILENAME
@@ -3217,7 +3220,147 @@ class MissionController:
         self._save_state(state)
         print(f"  [MISSION] resuming with approval {requested}")
 
+    def _traffic_proxy_context(self) -> Dict[str, Any]:
+        metadata: Dict[str, Any] = {}
+        getter = getattr(self.context, "execution_metadata", None)
+        if callable(getter):
+            try:
+                raw = getter() or {}
+                if isinstance(raw, Mapping):
+                    metadata = dict(raw)
+            except Exception:
+                metadata = {}
+        return {
+            "action_id": str(metadata.get("action_id", "") or ""),
+            "request_id": str(metadata.get("request_id", "") or ""),
+            "scope_version": metadata.get("scope_version"),
+            "scope_version_hash": str(
+                metadata.get("scope_version_hash", "") or ""
+            ),
+        }
+
+    def _halt_network_integrity(self, state: MissionState, message: str) -> None:
+        text = str(message) or "traffic proxy integrity error"
+        if "Integrity-Error" not in text:
+            text = f"Integrity-Error: {text}"
+        self._halt_scope_integrity(state, text)
+
+    def _ensure_traffic_proxy(self, state: MissionState) -> bool:
+        proxy = getattr(self, "_traffic_proxy", None)
+        if proxy is not None:
+            try:
+                health = proxy.health()
+            except Exception as exc:
+                health = {"healthy": False, "failure_reason": str(exc)}
+            if health.get("healthy"):
+                return True
+            reason = str(
+                health.get("failure_reason")
+                or "; ".join(health.get("errors", []) or [])
+                or "traffic proxy is unhealthy"
+            )
+            self._halt_network_integrity(
+                state, f"traffic proxy is unhealthy: {reason}"
+            )
+            return False
+        if self.gate is None or getattr(self.gate, "gate_absent", False):
+            return True
+        store = getattr(self, "scope_version_store", None)
+        if store is None:
+            self._halt_network_integrity(state, "scope version store is unavailable")
+            return False
+        mission_id = str(state.mission_id or "")
+        if not mission_id:
+            self._halt_network_integrity(state, "mission correlation is unavailable")
+            return False
+        branch_id = str(state.branch_id or self.branch_id or "main").strip() or "main"
+        proxy = None
+        try:
+            from traffic_proxy import LocalTrafficProxy, ScopeTrafficPolicy
+
+            self.mission_dir.mkdir(parents=True, exist_ok=True)
+            policy = ScopeTrafficPolicy(
+                store,
+                mission_id=mission_id,
+                branch_id=branch_id,
+                resolver=self.scope_resolver,
+            )
+            evidence_path = self.mission_dir / "network-evidence.jsonl"
+            proxy = LocalTrafficProxy(
+                evidence_path,
+                mission_id=mission_id,
+                branch_id=branch_id,
+                policy=policy,
+                actor="agent:mission-controller",
+                context_provider=self._traffic_proxy_context,
+                upstream_proxy=self.proxy_url,
+            )
+            proxy.start()
+            proxy.install_environment()
+        except Exception as exc:
+            try:
+                if proxy is not None:
+                    proxy.stop()
+            except Exception:
+                pass
+            self._halt_network_integrity(
+                state, f"traffic proxy unavailable: {exc}"
+            )
+            return False
+        self._traffic_proxy = proxy
+        self.scope_traffic_policy = policy
+        setter = getattr(self.context, "set_traffic_proxy", None)
+        if callable(setter):
+            setter(proxy)
+        return True
+
+    def _traffic_proxy_failure(self) -> str:
+        proxy = getattr(self, "_traffic_proxy", None)
+        if proxy is None:
+            return ""
+        reason = str(getattr(proxy, "failure_reason", "") or "")
+        if reason:
+            return reason
+        try:
+            health = proxy.health()
+        except Exception as exc:
+            return f"traffic proxy health check failed: {exc}"
+        if health.get("healthy"):
+            return ""
+        reason = str(
+            health.get("failure_reason")
+            or "; ".join(health.get("errors", []) or [])
+            or "traffic proxy is unhealthy"
+        )
+        try:
+            proxy.trip_failure(reason)
+        except Exception:
+            pass
+        return reason
+
+    def _stop_traffic_proxy(self) -> None:
+        proxy = getattr(self, "_traffic_proxy", None)
+        if proxy is None:
+            return
+        try:
+            proxy.stop()
+        except Exception:
+            pass
+        self._traffic_proxy = None
+        setter = getattr(self.context, "set_traffic_proxy", None)
+        if callable(setter):
+            try:
+                setter(None)
+            except Exception:
+                pass
+
     def run(self) -> MissionState:
+        try:
+            return self._run()
+        finally:
+            self._stop_traffic_proxy()
+
+    def _run(self) -> MissionState:
         state = self._load_state()
         self._ensure_session_scope(state)
         metadata_setter = getattr(self.context, "set_execution_metadata", None)
@@ -3263,8 +3406,16 @@ class MissionController:
         if not self._ensure_plan_approval(state):
             self._write_summary(state)
             return state
+        if not self._ensure_traffic_proxy(state):
+            self._write_summary(state)
+            return state
         self._apply_action_approvals(state)
         self._run_calibration(state)
+        proxy_failure = self._traffic_proxy_failure()
+        if proxy_failure:
+            self._halt_network_integrity(state, proxy_failure)
+            self._write_summary(state)
+            return state
 
         state.status = "running"
         state.stop_reason = ""
@@ -3273,6 +3424,10 @@ class MissionController:
         self._started_monotonic = time.monotonic()
 
         while state.iteration < self.max_iterations:
+            proxy_failure = self._traffic_proxy_failure()
+            if proxy_failure:
+                self._halt_network_integrity(state, proxy_failure)
+                break
             if not self._sync_circuit_state(state):
                 self._save_state(state)
                 break
@@ -3393,6 +3548,10 @@ class MissionController:
             ):
                 executor_kwargs["plan"] = plan
             result = self.executor.execute(spec, **executor_kwargs)
+            proxy_failure = self._traffic_proxy_failure()
+            if proxy_failure:
+                self._halt_network_integrity(state, proxy_failure)
+                break
 
             if result.blocked:
                 state.action_history.append(result.to_dict())

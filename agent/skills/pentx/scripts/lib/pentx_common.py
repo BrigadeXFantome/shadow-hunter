@@ -2239,9 +2239,11 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
             "proxies": {"http": proxy_url, "https": proxy_url},
             "trust_env": False,
         }
+    session = requests.session()
+    session.trust_env = False
     try:
         _http_pace()
-        resp = requests.request(
+        resp = session.request(
             method, url, headers=hdrs, data=data,
             timeout=effective_timeout, verify=True,
             allow_redirects=allow_redirects, **proxy_kwargs,

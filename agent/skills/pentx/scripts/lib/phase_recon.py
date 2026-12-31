@@ -30,6 +30,7 @@ from pentx_common import (
     FindingsStore,
     http_request,
     http_tool_identity,
+    open_tcp_connection,
 )
 from run_context import ensure_context
 
@@ -292,7 +293,7 @@ def run(target, out_dir=".", base_url=None, templates_dir=None, no_rea=False,
 # ── helpers ──
 def _tcp_probe(host, port):
     try:
-        s = socket.create_connection((host, port), timeout=2)
+        s = open_tcp_connection(host, port, timeout=2)
         s.close()
         return True
     except Exception:

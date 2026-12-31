@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from approval_api import ApprovalAuthError, load_token
 
 
 __all__ = ["ApprovalApiClient", "ApprovalApiError", "ApprovalAuthError"]
+
+_LOOPBACK_OPENER = build_opener(ProxyHandler({}))
 
 
 class ApprovalApiError(RuntimeError):
@@ -64,7 +66,7 @@ class ApprovalApiClient:
             method=method,
         )
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _LOOPBACK_OPENER.open(request, timeout=self.timeout) as response:
                 raw = response.read()
         except HTTPError as exc:
             try:

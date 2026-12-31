@@ -26,6 +26,7 @@ from pentx_common import (
     FindingsStore,
     http_request,
     http_tool_identity,
+    open_tcp_connection,
 )
 from findings_schema import validate_evidence_artifact
 from run_context import ensure_context
@@ -245,7 +246,7 @@ def tls_check(base_url, store):
         ctx = ssl.create_default_context()
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
-        s = socket.create_connection((host,port),timeout=10); ss = ctx.wrap_socket(s,server_hostname=host)
+        s = open_tcp_connection(host,port,timeout=10); ss = ctx.wrap_socket(s,server_hostname=host)
         cert = ss.getpeercert() or {}
         proto = ss.version(); cipher = ss.cipher(); ss.close()
         tls_request = f"TLS handshake {host}:{port}\r\n"

@@ -276,7 +276,7 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
                 approval_id=None, skill_packs=None, retention_config=None,
                 config_path=None, compensation_controller=None,
                 compensation_plans=None, compensation_plan=None,
-                engagement_mode=None):
+                engagement_mode=None, proxy_url=None):
     """Run the execution-centric mission controller + OODA loop."""
     from mission import MissionController
 
@@ -328,6 +328,7 @@ def run_mission(target, out_dir="output", *, gate=None, goal="RECON",
         compensation_controller=compensation_controller,
         compensation_plans=resolved_plans,
         engagement_mode=engagement_mode,
+        proxy_url=proxy_url,
     )
     return controller.run()
 
@@ -1407,6 +1408,15 @@ def _main_impl():
                         help="Mission data handling policy (default: canary)")
     parser.add_argument("--fast", action="store_true", help="Skip nmap + nuclei, fast scan")
     parser.add_argument("--target-port", type=int, help="Override target port")
+    parser.add_argument(
+        "--proxy-url",
+        default=None,
+        metavar="URL",
+        help=(
+            "Optional local upstream proxy URL (http://host:port) chained "
+            "behind the mandatory embedded PentX traffic proxy"
+        ),
+    )
     parser.add_argument("--skip-nmap", action="store_true", help="Skip nmap scan")
     parser.add_argument("--skip-nuclei", action="store_true", help="Skip nuclei scan")
     parser.add_argument("--no-rea", action="store_true", help="Skip REA (Reverse Engineer Anything) integration")
@@ -1575,6 +1585,7 @@ def _main_impl():
             skill_packs=args.skill_pack,
             compensation_plans=compensation_plans,
             engagement_mode=args.engagement_mode,
+            proxy_url=args.proxy_url,
         )
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))

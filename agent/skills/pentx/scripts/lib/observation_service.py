@@ -1654,7 +1654,38 @@ class ObservationService:
             issues,
         )
         recent_actions = _recent_actions(raw, issues)
-        return {
+        network_section = None
+        evidence_path = self.mission_dir / "network-evidence.jsonl"
+        if evidence_path.exists() or evidence_path.is_symlink():
+            try:
+                from network_evidence import network_evidence_snapshot_readonly
+
+                network_section = network_evidence_snapshot_readonly(
+                    evidence_path,
+                    expected_mission_id=str(raw.get("mission_id", "")),
+                )
+                for error in network_section.get("errors", []):
+                    _add_issue(
+                        issues,
+                        "network",
+                        "error",
+                        f"network evidence integrity error: {error}",
+                    )
+            except Exception as exc:
+                network_section = {
+                    "status": "error",
+                    "total": 0,
+                    "records": 0,
+                    "recent": [],
+                    "errors": [f"network evidence inspection failed: {exc}"],
+                }
+                _add_issue(
+                    issues,
+                    "network",
+                    "error",
+                    f"network evidence inspection failed: {exc}",
+                )
+        payload = {
             "schema_version": OBSERVATION_SCHEMA_VERSION,
             "generated_at": _format_datetime(now),
             "read_only": True,
@@ -1685,6 +1716,9 @@ class ObservationService:
                 "issues": issues,
             },
         }
+        if network_section is not None:
+            payload["network"] = network_section
+        return payload
 
 
 def build_snapshot(

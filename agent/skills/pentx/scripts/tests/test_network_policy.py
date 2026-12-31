@@ -197,8 +197,10 @@ class NetworkPolicyUnitTests(unittest.TestCase):
             calls.append((method, url, kwargs))
             return FakeResponse()
 
+        fake_session = SimpleNamespace(request=fake_request, trust_env=True)
         fake_requests = SimpleNamespace(
             request=fake_request,
+            session=lambda: fake_session,
             exceptions=SimpleNamespace(RequestException=FakeRequestError),
         )
         with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", True), \
@@ -217,6 +219,7 @@ class NetworkPolicyUnitTests(unittest.TestCase):
             self.assertIn("loopback-only", denied_response)
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][1], "http://localhost:4321/health")
+            self.assertFalse(fake_session.trust_env)
             self.assertEqual(len(recorder.rows), 2)
             self.assertEqual(recorder.rows[0]["status"], 200)
             self.assertEqual(recorder.rows[1]["status"], 0)

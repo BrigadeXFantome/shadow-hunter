@@ -7,8 +7,21 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Added
 
-- E2a versioned evolving scope (2026-12-30, pending review on
-  `feat/lot-e2a-versioned-scope`): `scope_versions.py` provides immutable
+- Projet-Shadow baseline alignment (2027-01-01, docs-only on
+  `docs/align-projet-shadow-baseline`, pending validation): new
+  [ADR-0026](docs/adr/0026-projet-shadow-rename-and-runtime-identifiers.md)
+  (display name `Projet-Shadow`, repository/local slug `projet-shadow`, stable
+  `pentx` runtime identifiers) and
+  [ADR-0027](docs/adr/0027-modular-monorepo-in-place.md) (modular monorepo in
+  place), French summaries, ADR/plan index rows, and resynchronization of
+  current-status sections to `main` at `72cc4c5` (PR #99). E3a.2 merged via
+  PR #98 (`b4a6075`), E3a.3 via PR #99 (`72cc4c5`), D5 is merged via PR #94
+  (`ff11141`; ADR-0018 Accepted, ADR-0019–0025 Proposed), and D2c remains
+  deferred; E3b, E1, and E4 remain proposals. Runtime identifiers (`pentx`,
+  `PENTX_*`, `.pentx`, `pentx.py`, `agent/skills/pentx`) and no code,
+  `dev-env`, or GitHub settings are changed.
+- E2a versioned evolving scope (2026-12-30, merged via PR #95 `773ad50`):
+  `scope_versions.py` provides immutable
   hash-chained scope versions, evidence-bearing `scope.propose` proposals,
   bounded auto-inclusion limited to the initial signed mandate, asynchronous
   operator approval with compare-and-swap activation, audited rollback without

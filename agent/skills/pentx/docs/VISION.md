@@ -102,16 +102,23 @@ The program is successful when all of the following are true:
 ## Current status
 
 This is the target vision, not a description of the completed runtime. As of
-2026-12-30, `main` is at `8bc510e`. Phase 0, Sprints 0–5, C1–C4, D1, D2, D4,
-D6, D3a–D3d, Lots 1–3 and Option A are complete and merged; D3c reintegrated
-all seven legacy modules including `phase_vuln.py` via PR #89 (`5f1df3d`), Lots
-1–3 merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`),
-and Option A merged via PR #93 (`8bc510e`). D2c is deferred. D5 is a docs-only
-lot in review on `docs/lot-d5-architecture-adrs` (not merged): ADR-0018 is
-Accepted, ADR-0019 to ADR-0024 are Proposed, and E1–E4 remain proposals only
-without implementation commitment. See [`plan/status.md`](plan/status.md) for
-the single source of truth and [`adr/README.md`](adr/README.md) for accepted
-decisions.
+2027-01-01, `main` is at `72cc4c5` (PR #99). Phase 0, Sprints 0–5, C1–C4, D1,
+D2, D4, D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`, PR #93), D5 (PR #94,
+`ff11141`), E2a (PR #95, `773ad50`), E2b (PR #96, `9533a92`), E3a.0/E3a.1
+(PR #97, `ef78b36`), E3a.2 (PR #98, `b4a6075`), and E3a.3 (PR #99, `72cc4c5`)
+are complete and merged. D3c is closed with all seven legacy modules
+reintegrated, including `phase_vuln.py` via PR #89 (`5f1df3d`), and Lots 1–3
+merged via PR #90 (`1ccf40d`), PR #91 (`3775e23`), and PR #92 (`c349a54`).
+D5 is docs-only: ADR-0018 is Accepted and ADR-0019–ADR-0025 remain Proposed.
+E3a.2 delivers the strict rootless isolated container backend and E3a.3 the
+checksum-pinned loopback proxy relay, preflight, and container CI; remote
+execution remains deferred. ADR-0026 (display name `Projet-Shadow`, slug
+`projet-shadow`, stable `pentx` runtime namespace) and ADR-0027 (modular
+monorepo in place) are Accepted in the docs-only branch
+`docs/align-projet-shadow-baseline`, pending validation. D2c is deferred; E3b,
+E1, and E4 remain proposals only without implementation commitment. See
+[`plan/status.md`](plan/status.md) for the single source of truth and
+[`adr/README.md`](adr/README.md) for accepted decisions.
 
 ## Non-negotiable invariants
 

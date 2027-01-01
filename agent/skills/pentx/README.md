@@ -19,14 +19,25 @@
 
 </div>
 
-> **Status (2026-12-30):** `main` is at `c349a54`. Phase 0, Sprints 0–5,
-> C1–C4, D1, D2, D4, D6, D3a–D3d, and Lots 1–3 are complete and merged. D3c is
-> closed with all seven legacy modules reintegrated (`phase_vuln.py` via PR #89
-> `5f1df3d`, `omit = []`); Lot 1 (single-executor cleanup) is merged via PR #90
-> (`1ccf40d`), Lot 2 (packaging/evidence contracts, ADR-0016) via PR #91
-> (`3775e23`), and Lot 3 (schema v3, `client`/`lab`/`ctf` `engagement_mode`,
-> locked `evidence_audit.jsonl`, ADR-0017) via PR #92 (`c349a54`). D2c is
-> deferred; D5 and E1–E4 remain proposals only. See
+> **Status (2027-01-01):** `main` is at `72cc4c5` (PR #99). Phase 0, Sprints
+> 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`), D5
+> (PR #94, `ff11141`), E2a (PR #95, `773ad50`), E2b (PR #96, `9533a92`),
+> E3a.0/E3a.1 (PR #97, `ef78b36`), E3a.2 (PR #98, `b4a6075`) and E3a.3
+> (PR #99, `72cc4c5`) are complete and merged. D3c is closed with all seven
+> legacy modules reintegrated (`phase_vuln.py` via PR #89 `5f1df3d`,
+> `omit = []`); Lot 1 (single-executor cleanup) merged via PR #90 (`1ccf40d`),
+> Lot 2 (packaging/evidence contracts, ADR-0016) via PR #91 (`3775e23`), and
+> Lot 3 (schema v3, `client`/`lab`/`ctf` `engagement_mode`, locked
+> `evidence_audit.jsonl`, ADR-0017) via PR #92 (`c349a54`). D5 is docs-only:
+> ADR-0018 is Accepted and ADR-0019–ADR-0025 remain Proposed. E3a.2 delivers
+> the strict rootless `isolated-container` backend; E3a.3 adds the
+> checksum-pinned loopback proxy relay, preflight, and container CI; remote
+> execution remains deferred. The display name is **Projet-Shadow** and the
+> repository/local slug is `projet-shadow`, while the runtime skill/CLI
+> namespace remains `pentx`, `PENTX_*`, `.pentx`, and `agent/skills/pentx`
+> (ADR-0026; accepted in the docs-only `docs/align-projet-shadow-baseline`
+> branch pending validation). ADR-0027 selects a modular monorepo in place.
+> D2c is deferred; E3b, E1, and E4 remain proposals only. See
 > [`docs/plan/status.md`](docs/plan/status.md) for the single source of truth.
 > The runtime
 > enforces fail-closed scope, signed HMAC-SHA256 mandates at every

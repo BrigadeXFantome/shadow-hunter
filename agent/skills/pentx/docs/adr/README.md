@@ -32,6 +32,8 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0023](0023-persistent-event-driven-planner.md) | Persistent event-driven planner state | Proposed | [Résumé](../plan/adr-0023-summary.md) |
 | [0024](0024-bounded-hierarchical-orchestration.md) | Bounded hierarchical orchestration | Proposed | [Résumé](../plan/adr-0024-summary.md) |
 | [0025](0025-adaptive-execution-profiles.md) | Adaptive execution profiles and bounded local tool launch | Proposed | [Résumé](../plan/adr-0025-summary.md) |
+| [0026](0026-projet-shadow-rename-and-runtime-identifiers.md) | Projet-Shadow brand rename with stable pentx runtime identifiers | Accepted | [Résumé](../plan/adr-0026-summary.md) |
+| [0027](0027-modular-monorepo-in-place.md) | Modular monorepo in place for Projet-Shadow | Accepted | [Résumé](../plan/adr-0027-summary.md) |
 
 ## Status meanings
 

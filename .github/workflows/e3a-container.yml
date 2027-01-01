@@ -76,12 +76,14 @@ jobs:
           import json
           import sys
           sys.path.insert(0, "agent/skills/pentx/scripts/lib")
-          from container_backend import parse_runtime_info
+          from container_backend import detect_host_lsm, parse_runtime_info
           runtime = sys.argv[1]
           info_path = sys.argv[2]
           with open(info_path, encoding="utf-8") as handle:
               info = json.load(handle)
-          parsed = parse_runtime_info(info, runtime)
+          parsed = parse_runtime_info(
+              info, runtime, host_lsm=detect_host_lsm()
+          )
           print(f"Verified {runtime}: {parsed}")
           PY
           }
@@ -137,15 +139,21 @@ jobs:
           show_log "podman vfs verification" /tmp/pentx-podman-verify.log
           show_log "podman install/config" /tmp/pentx-podman-install.log
           echo "Podman rootless setup failed; configuring rootless Docker fallback"
-          sudo apt-get install -y -qq uidmap dbus-user-session slirp4netns fuse-overlayfs curl
+          sudo apt-get install -y -qq uidmap dbus-user-session slirp4netns fuse-overlayfs curl iptables
           curl -fsSL https://get.docker.com/rootless -o /tmp/get-docker-rootless.sh
-          sh /tmp/get-docker-rootless.sh >>/tmp/pentx-docker-install.log 2>&1
+          if ! FORCE_ROOTLESS_INSTALL=1 sh /tmp/get-docker-rootless.sh >>/tmp/pentx-docker-install.log 2>&1; then
+            show_log "docker installation" /tmp/pentx-docker-install.log
+            echo "Rootless Docker installation failed." >&2
+            exit 1
+          fi
           export PATH="$HOME/bin:$PATH"
           echo "$HOME/bin" >> "$GITHUB_PATH"
           ensure_xdg_runtime_dir
           export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
           echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
-          (nohup dockerd-rootless.sh >/tmp/pentx-dockerd-rootless.log 2>&1 &) || true
+          if ! systemctl --user is-active --quiet docker 2>/dev/null; then
+            (nohup dockerd-rootless.sh >/tmp/pentx-dockerd-rootless.log 2>&1 &) || true
+          fi
           docker_ok=0
           for _ in $(seq 1 60); do
             if docker info --format '{{json .}}' >/tmp/pentx-runtime-info.json 2>/tmp/pentx-docker-verify.log; then

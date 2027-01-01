@@ -23,6 +23,7 @@ from container_backend import (
     RuntimeCommandResult,
     RuntimeVerificationError,
     cleanup_blocked,
+    detect_host_lsm,
     parse_runtime_info,
     reset_cleanup_state,
 )
@@ -308,6 +309,91 @@ class RuntimeVerificationTests(ContainerBackendTestBase):
         parsed = parse_runtime_info(DOCKER_INFO, "docker")
         self.assertEqual(parsed["cgroup_version"], "v2")
         self.assertTrue(parsed["apparmor"])
+
+    def test_host_lsm_enablement_covers_rootless_runtime_reporting_gap(self):
+        podman_info = {
+            "host": {
+                "cgroupVersion": "v2",
+                "security": {
+                    "rootless": True,
+                    "seccompEnabled": True,
+                    "apparmorEnabled": False,
+                    "selinuxEnabled": False,
+                },
+            },
+            "version": {"Version": "5.8.4"},
+        }
+        parsed = parse_runtime_info(
+            podman_info, "podman", host_lsm={"apparmor": True, "selinux": False}
+        )
+        self.assertEqual(parsed["lsm_source"], "host")
+        self.assertTrue(parsed["host_apparmor"])
+        self.assertFalse(parsed["apparmor"])
+        docker_info = {
+            "SecurityOptions": ["name=rootless", "name=seccomp,profile=builtin"],
+            "CgroupVersion": "2",
+        }
+        parsed = parse_runtime_info(
+            docker_info, "docker", host_lsm={"apparmor": False, "selinux": True}
+        )
+        self.assertEqual(parsed["lsm_source"], "host")
+        self.assertTrue(parsed["host_selinux"])
+        with self.assertRaises(RuntimeVerificationError):
+            parse_runtime_info(
+                podman_info,
+                "podman",
+                host_lsm={"apparmor": False, "selinux": False},
+            )
+        with self.assertRaises(RuntimeVerificationError):
+            parse_runtime_info(podman_info, "podman", host_lsm={"apparmor": "yes"})
+
+    def test_detect_host_lsm_reads_kernel_facts(self):
+        sys_root = self.root / "sys"
+        apparmor_dir = sys_root / "module" / "apparmor" / "parameters"
+        selinux_dir = sys_root / "fs" / "selinux"
+        apparmor_dir.mkdir(parents=True)
+        selinux_dir.mkdir(parents=True)
+        (apparmor_dir / "enabled").write_text("Y\n", encoding="utf-8")
+        (selinux_dir / "enforce").write_text("1\n", encoding="utf-8")
+        self.assertEqual(
+            detect_host_lsm(sys_root), {"apparmor": True, "selinux": True}
+        )
+        (apparmor_dir / "enabled").write_text("N\n", encoding="utf-8")
+        (selinux_dir / "enforce").write_text("invalid\n", encoding="utf-8")
+        self.assertEqual(
+            detect_host_lsm(sys_root), {"apparmor": False, "selinux": False}
+        )
+        self.assertEqual(
+            detect_host_lsm(self.root / "missing"),
+            {"apparmor": False, "selinux": False},
+        )
+
+    def test_backend_uses_host_lsm_fallback_for_rootless_info(self):
+        podman_info = {
+            "host": {
+                "cgroupVersion": "v2",
+                "security": {
+                    "rootless": True,
+                    "seccompEnabled": True,
+                    "apparmorEnabled": False,
+                    "selinuxEnabled": False,
+                },
+            }
+        }
+        backend = self.backend(
+            runner=FakeRuntime(info=podman_info),
+            host_lsm={"apparmor": True, "selinux": False},
+        )
+        self.assertEqual(backend.runtime_info["lsm_source"], "host")
+        with self.assertRaisesRegex(
+            ExecutionProfileUnavailable, "AppArmor or SELinux"
+        ):
+            self.backend(
+                runner=FakeRuntime(info=podman_info),
+                host_lsm={"apparmor": False, "selinux": False},
+            )
+        with self.assertRaisesRegex(ValueError, "host_lsm must be a mapping"):
+            self.backend(runner=FakeRuntime(), host_lsm=["apparmor"])
 
     def test_runtime_info_requirements_fail_closed(self):
         cases = [

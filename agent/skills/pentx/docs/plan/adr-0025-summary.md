@@ -12,9 +12,10 @@ Pentx distingue quatre profils d'exécution : `isolated`, `local_constrained`,
 et ne prétend jamais l'être. `auto` choisit un backend isolé uniquement s'il
 est explicitement approuvé et vérifié, sinon il sélectionne `local_constrained`
 avec une raison explicite. `isolated` échoue fermé si le runtime approuvé est
-absent, non rootless, sans cgroup v2/seccomp/AppArmor-SELinux, ou si l'image
-n'est pas épinglée par digest, sans repli silencieux vers l'hôte ; `remote`
-reste différé et indisponible en E3a.2.
+absent, non rootless, sans cgroup v2/seccomp ou sans AppArmor/SELinux
+(rapporté par le runtime ou activé sur l'hôte), ou si l'image n'est pas
+épinglée par digest, sans repli silencieux vers l'hôte ; `remote` reste
+différé et indisponible en E3a.2.
 
 Le choix est effectué une seule fois au démarrage de la mission, avant tout
 effet de bord, puis persisté dans `state.metadata["execution"]` avec le profil
@@ -28,8 +29,14 @@ Elle signale Termux, PRoot et un éventuel runtime de conteneur pour information
 sans activer l'isolation par simple détection : E3a.2 exige une approbation
 explicite (`PENTX_ISOLATED_RUNTIME`, image épinglée
 `PENTX_ISOLATED_IMAGE`), puis le backend vérifie le runtime racine sans
-privilèges, cgroup v2, seccomp et AppArmor/SELinux avant toute création. Un
-chemin de recherche vide ne fouille pas le répertoire courant.
+privilèges, cgroup v2, seccomp et AppArmor/SELinux avant toute création. Le LSM
+est lu depuis les informations du runtime lorsqu'il est rapporté, sinon depuis
+les faits noyau hôte (`/sys/module/apparmor/parameters/enabled`,
+`/sys/fs/selinux/enforce`) : Podman/Docker rootless peuvent ne pas attacher de
+profil LSM au conteneur, mais les user namespaces rootless, seccomp, capacités
+abandonnées, `no-new-privileges`, racine lecture seule et `--network=none`
+restent obligatoires. Un chemin de recherche vide ne fouille pas le répertoire
+courant.
 
 Le backend `isolated-container` exige un `ExecutionContext`, un `BranchLease`
 actif au bon epoch, l'`ActorRef`, le `mission_id`, le `branch_id`,
@@ -96,8 +103,9 @@ politique réseau et échoue fermé si les sous-processus sont interdits.
   absents ; code `124` et marqueur de timeout.
 - CLI : `--execution-profile` vaut `auto` par défaut, transmet les choix valides
   et rejette les valeurs inconnues avec le code `2`.
-- E3a.2 : vérification rootless/cgroup v2/seccomp/LSM, approbation et image
-  épinglée, autorité/lease avant création et près de la fin, drapeaux stricts,
+- E3a.2 : vérification rootless/cgroup v2/seccomp/LSM (repli sur les faits
+  noyau hôte pour AppArmor/SELinux), approbation et image épinglée,
+  autorité/lease avant création et près de la fin, drapeaux stricts,
   artefacts d'entrée en lecture seule, rédaction et bornes de sorties/artefacts,
   timeout stop/kill/rm, blocage après échec de nettoyage, réconciliation des
   orphelins, absence de repli local et tests d'intégration opt-in rootless en CI.

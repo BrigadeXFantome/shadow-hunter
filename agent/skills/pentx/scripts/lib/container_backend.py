@@ -280,7 +280,32 @@ def _as_exact_bool(value: Any) -> Optional[bool]:
     return None
 
 
-def parse_runtime_info(info: Any, runtime: str) -> Dict[str, Any]:
+def detect_host_lsm(sys_root: Path = Path("/sys")) -> Dict[str, bool]:
+    """Read host AppArmor/SELinux enablement facts without running commands."""
+    try:
+        apparmor_raw = (
+            sys_root / "module" / "apparmor" / "parameters" / "enabled"
+        ).read_text(encoding="utf-8")
+    except OSError:
+        apparmor_raw = ""
+    try:
+        selinux_raw = (sys_root / "fs" / "selinux" / "enforce").read_text(
+            encoding="utf-8"
+        )
+    except OSError:
+        selinux_raw = ""
+    return {
+        "apparmor": apparmor_raw.strip().lower() in {"y", "1"},
+        "selinux": selinux_raw.strip() in {"0", "1"},
+    }
+
+
+def parse_runtime_info(
+    info: Any,
+    runtime: str,
+    *,
+    host_lsm: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
     """Validate runtime isolation properties from runtime info JSON."""
     if not isinstance(info, Mapping):
         raise RuntimeVerificationError("runtime info must be a JSON object")
@@ -337,7 +362,11 @@ def parse_runtime_info(info: Any, runtime: str) -> Dict[str, Any]:
         failures.append("cgroup v2 is required")
     if seccomp is not True:
         failures.append("seccomp is required")
-    if apparmor is not True and selinux is not True:
+    host_lsm_map = host_lsm if isinstance(host_lsm, Mapping) else {}
+    host_apparmor = _as_exact_bool(host_lsm_map.get("apparmor")) is True
+    host_selinux = _as_exact_bool(host_lsm_map.get("selinux")) is True
+    runtime_lsm = apparmor is True or selinux is True
+    if not runtime_lsm and not (host_apparmor or host_selinux):
         failures.append("AppArmor or SELinux is required")
     if failures:
         raise RuntimeVerificationError("; ".join(failures))
@@ -349,6 +378,9 @@ def parse_runtime_info(info: Any, runtime: str) -> Dict[str, Any]:
         "seccomp": True,
         "apparmor": apparmor is True,
         "selinux": selinux is True,
+        "host_apparmor": host_apparmor,
+        "host_selinux": host_selinux,
+        "lsm_source": "runtime" if runtime_lsm else "host",
     }
 
 
@@ -544,7 +576,15 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
         runner: Optional[Any] = None,
         env: Optional[Mapping[str, str]] = None,
         clock: Optional[Any] = None,
+        host_lsm: Optional[Mapping[str, Any]] = None,
     ) -> None:
+        if host_lsm is not None and not isinstance(host_lsm, Mapping):
+            raise ValueError("host_lsm must be a mapping")
+        self._host_lsm = (
+            MappingProxyType({str(k): v for k, v in host_lsm.items()})
+            if host_lsm is not None
+            else None
+        )
         source_env = os.environ if env is None else env
         if not isinstance(source_env, Mapping):
             raise ValueError("env must be a mapping")
@@ -615,7 +655,10 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             info = json.loads(result.stdout)
         except json.JSONDecodeError as exc:
             raise RuntimeVerificationError("runtime info did not return valid JSON") from exc
-        parsed = parse_runtime_info(info, self.runtime)
+        host_lsm = (
+            self._host_lsm if self._host_lsm is not None else detect_host_lsm()
+        )
+        parsed = parse_runtime_info(info, self.runtime, host_lsm=host_lsm)
         self.runtime_info = parsed
         return parsed
 
@@ -1515,6 +1558,7 @@ __all__ = [
     "SubprocessRuntimeRunner",
     "cleanup_blocked",
     "cleanup_blocked_reason",
+    "detect_host_lsm",
     "parse_runtime_info",
     "reset_cleanup_state",
 ]

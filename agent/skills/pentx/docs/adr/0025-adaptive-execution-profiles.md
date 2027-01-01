@@ -100,10 +100,16 @@ does not make isolation available by itself: E3a.2 requires explicit operator
 approval through `PENTX_ISOLATED_RUNTIME` (`podman` or `docker`) and a
 digest-pinned `PENTX_ISOLATED_IMAGE`, plus the approved runtime binary, and
 Termux/PRoot always report isolated execution unavailable. The backend verifies
-rootless mode, cgroup v2, seccomp, AppArmor/SELinux and user-namespace-backed
-isolation through a bounded runtime info query before accepting work; probe
-output alone grants no execution authority. An empty search path MUST NOT search
-the current working directory.
+rootless mode, cgroup v2, seccomp and user-namespace-backed isolation through a
+bounded runtime info query before accepting work; AppArmor/SELinux enablement
+is taken from runtime info when reported, otherwise from read-only host kernel
+facts (`/sys/module/apparmor/parameters/enabled`, `/sys/fs/selinux/enforce`).
+Rootless Podman/Docker may not attach an LSM profile to containers on
+AppArmor hosts, so host-level enablement is accepted as defense in depth while
+rootless user namespaces, seccomp, dropped capabilities, `no-new-privileges`,
+read-only rootfs and `--network=none` remain mandatory. Probe output alone
+grants no execution authority. An empty search path MUST NOT search the current
+working directory.
 
 ### Unified bounded local backend
 
@@ -148,8 +154,9 @@ The `isolated-container` backend is selected only for an `isolated` selection
 with `os-isolated` assurance and an explicit approved runtime configuration. It
 MUST fail closed without creating or starting a container when the runtime
 approval is missing, the image is not pinned by `sha256` digest, rootless mode
-is not proven, cgroup v2 is unavailable, seccomp is disabled, neither AppArmor
-nor SELinux is enabled, or the runtime binary is missing. Runtime verification
+is not proven, cgroup v2 is unavailable, seccomp is disabled, neither
+runtime-reported nor host-level AppArmor/SELinux is enabled, or the runtime
+binary is missing. Runtime verification
 is repeated before each execution; startup failures return an explicit failure
 and never fall back to `local_constrained`.
 
@@ -215,9 +222,10 @@ container.
 
 - `local_constrained` does not isolate filesystem, credentials, or kernel
   resources; operators must treat it as a trusted-host execution mode.
-- E3a.2 requires a verified rootless runtime, cgroup v2, seccomp and an
-  AppArmor/SELinux LSM; unsupported hosts still cannot use isolated execution,
-  and remote execution remains deferred.
+- E3a.2 requires a verified rootless runtime, cgroup v2, seccomp and
+  AppArmor/SELinux enablement (from runtime info or host kernel facts);
+  unsupported hosts still cannot use isolated execution, and remote execution
+  remains deferred.
 - The ADR-0020 proxy relay inside a `--network=none` container is not yet
   functional; proxy traffic fails closed until an approved relay is available.
 - Process-group and pipe-draining logic is more complex than a plain
@@ -296,8 +304,9 @@ container.
   reaped, and no longer alive, with return code `124` and a timeout marker.
 - CLI tests prove `--execution-profile` defaults to `auto`, forwards valid
   choices, and rejects unknown values with exit code `2`.
-- E3a.2 container tests prove runtime approval and rootless/cgroup v2/seccomp/LSM
-  verification, digest-pinned images, authority/lease validation before create
+- E3a.2 container tests prove runtime approval, rootless/cgroup v2/seccomp/LSM
+  verification including host-level LSM fallback, digest-pinned images,
+  authority/lease validation before create
   and near completion, strict container flags, read-only input mounts, secret
   redaction and output/artifact/workspace bounds, timeout stop/kill/rm, cleanup
   failure blocking, startup orphan reconciliation, and fail-closed runtime

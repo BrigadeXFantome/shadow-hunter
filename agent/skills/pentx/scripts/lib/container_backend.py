@@ -23,10 +23,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import execution_backend as backend
 import findings_schema
 import network_policy
+from container_proxy_relay import (
+    DEFAULT_RELAY_PORT,
+    RELAY_FAILURE_MARKER,
+)
 from host_capabilities import (
     ASSURANCE_OS_ISOLATED,
     ExecutionProfileUnavailable,
     PROFILE_ISOLATED,
+    PROFILE_LOCAL_CONSTRAINED,
 )
 
 BACKEND_NAME = "isolated-container"
@@ -36,6 +41,12 @@ SUPPORTED_RUNTIMES = ("podman", "docker")
 _RUNTIME_INFO_LIMIT_BYTES = 1024 * 1024
 _DEFAULT_COMMAND_TIMEOUT = 30.0
 _WAIT_COMMAND_SLACK_SECONDS = 1.0
+_WAIT_POLL_SECONDS = 0.25
+_RELAY_HELPER_CONTAINER_PATH = "/run/pentx/proxy-relay"
+_RELAY_SOCKET_CONTAINER_PATH = "/run/pentx/proxy.sock"
+_RELAY_FAILURE_EXIT_CODE = 125
+_RELAY_LEASE_FAILURE_EXIT_CODE = 126
+_RELAY_MAX_HELPER_BYTES = 64 * 1024 * 1024
 _CONTAINER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _SENSITIVE_KEY_RE = re.compile(
     r"(?:SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVATE[_-]?KEY|"
@@ -502,7 +513,11 @@ def _validate_input_artifacts(
     return mounts
 
 
-def _build_container_env(request: backend.ExecutionRequest) -> Dict[str, str]:
+def _build_container_env(
+    request: backend.ExecutionRequest,
+    *,
+    relay_proxy_url: Optional[str] = None,
+) -> Dict[str, str]:
     env: Dict[str, str] = {
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "HOME": "/tmp",
@@ -535,6 +550,7 @@ def _build_container_env(request: backend.ExecutionRequest) -> Dict[str, str]:
                 f"environment variable contains secret material: {key}"
             )
         env[key] = value
+    validated_proxy_url: Optional[str] = None
     if request.proxy_url:
         proxy_url = request.proxy_url.strip()
         if not proxy_url:
@@ -549,12 +565,136 @@ def _build_container_env(request: backend.ExecutionRequest) -> Dict[str, str]:
             raise backend.ExecutionAuthorityError(
                 "proxy_url must not carry credentials"
             )
+        validated_proxy_url = proxy_url
+    effective_proxy_url = relay_proxy_url or validated_proxy_url
+    if effective_proxy_url:
         for key in _PROXY_ENV_KEYS:
-            env[key] = proxy_url
+            env[key] = effective_proxy_url
         for key in _NO_PROXY_KEYS:
             env[key] = ""
-        env["PENTX_NETWORK_PROXY"] = proxy_url
+        env["PENTX_NETWORK_PROXY"] = effective_proxy_url
     return env
+
+
+@dataclass(frozen=True)
+class _RelayMaterials:
+    socket_path: Path
+    helper_path: Path
+    helper_sha256: str
+    port: int = DEFAULT_RELAY_PORT
+
+    @property
+    def proxy_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+
+_RELAY_FAILURE_RE = re.compile(
+    re.escape(RELAY_FAILURE_MARKER) + r"\s*([A-Za-z0-9_.:-]+)(?::\s*([^\r\n]*))?"
+)
+
+
+def _detect_relay_failure(stdout: str, stderr: str) -> Optional[str]:
+    match = _RELAY_FAILURE_RE.search(stderr) or _RELAY_FAILURE_RE.search(stdout)
+    if match is None:
+        return None
+    code = match.group(1) or "relay_failed"
+    detail = (match.group(2) or "").strip()
+    message = f"proxy relay failed closed ({code})"
+    if detail:
+        message += f": {_safe_error(detail)}"
+    return message
+
+
+def _resolve_relay_materials(preflight: Any) -> _RelayMaterials:
+    socket_raw = getattr(preflight, "proxy_socket", None)
+    helper_raw = getattr(preflight, "relay_helper", None)
+    pin_raw = getattr(preflight, "relay_helper_sha256", "")
+    if not str(socket_raw or "").strip():
+        raise backend.ExecutionAuthorityError(
+            "proxy preflight did not provide a validated host proxy socket"
+        )
+    if not str(helper_raw or "").strip():
+        raise backend.ExecutionAuthorityError(
+            "proxy preflight did not provide a validated relay helper"
+        )
+    pin = str(pin_raw or "").strip().lower()
+    if pin.startswith("sha256:"):
+        pin = pin[len("sha256:") :]
+    if len(pin) != 64 or any(char not in "0123456789abcdef" for char in pin):
+        raise backend.ExecutionAuthorityError(
+            "proxy preflight relay helper SHA-256 pin is missing or malformed"
+        )
+    socket_path = Path(str(socket_raw))
+    helper_path = Path(str(helper_raw))
+    if socket_path.is_symlink():
+        raise backend.ExecutionAuthorityError(
+            "host proxy socket must not be a symlink"
+        )
+    if helper_path.is_symlink():
+        raise backend.ExecutionAuthorityError(
+            "relay helper must not be a symlink"
+        )
+    try:
+        socket_info = socket_path.lstat()
+    except OSError as exc:
+        raise backend.ExecutionAuthorityError(
+            f"host proxy socket is unavailable: {_safe_error(str(exc))}"
+        ) from exc
+    if not stat.S_ISSOCK(socket_info.st_mode):
+        raise backend.ExecutionAuthorityError(
+            "host proxy socket path is not a Unix socket"
+        )
+    if stat.S_IMODE(socket_info.st_mode) & 0o077:
+        raise backend.ExecutionAuthorityError(
+            "host proxy socket permissions must be private (0600)"
+        )
+    try:
+        helper_info = helper_path.lstat()
+    except OSError as exc:
+        raise backend.ExecutionAuthorityError(
+            f"relay helper is unavailable: {_safe_error(str(exc))}"
+        ) from exc
+    if not stat.S_ISREG(helper_info.st_mode):
+        raise backend.ExecutionAuthorityError(
+            "relay helper is not a regular file"
+        )
+    if stat.S_IMODE(helper_info.st_mode) & 0o022:
+        raise backend.ExecutionAuthorityError(
+            "relay helper must not be group/world writable"
+        )
+    if not (stat.S_IMODE(helper_info.st_mode) & stat.S_IXUSR):
+        raise backend.ExecutionAuthorityError("relay helper is not executable")
+    if int(helper_info.st_size) <= 0 or int(helper_info.st_size) > _RELAY_MAX_HELPER_BYTES:
+        raise backend.ExecutionAuthorityError("relay helper has an invalid size")
+    digest = hashlib.sha256()
+    try:
+        with helper_path.open("rb") as handle:
+            while True:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                digest.update(chunk)
+    except OSError as exc:
+        raise backend.ExecutionAuthorityError(
+            f"relay helper cannot be read: {_safe_error(str(exc))}"
+        ) from exc
+    actual = digest.hexdigest()
+    if actual != pin:
+        raise backend.ExecutionAuthorityError(
+            "relay helper SHA-256 does not match the preflight pin"
+        )
+    try:
+        resolved_socket = socket_path.resolve(strict=True)
+        resolved_helper = helper_path.resolve(strict=True)
+    except OSError as exc:
+        raise backend.ExecutionAuthorityError(
+            f"relay material path cannot be resolved: {_safe_error(str(exc))}"
+        ) from exc
+    return _RelayMaterials(
+        socket_path=resolved_socket,
+        helper_path=resolved_helper,
+        helper_sha256=actual,
+    )
 
 
 def _format_cpus(cpus: float) -> str:
@@ -577,9 +717,19 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
         env: Optional[Mapping[str, str]] = None,
         clock: Optional[Any] = None,
         host_lsm: Optional[Mapping[str, Any]] = None,
+        proxy_preflight: Optional[Any] = None,
+        interactive: Optional[bool] = None,
+        input_fn: Optional[Any] = None,
+        output_fn: Optional[Any] = None,
+        evidence_path: Optional[Any] = None,
     ) -> None:
         if host_lsm is not None and not isinstance(host_lsm, Mapping):
             raise ValueError("host_lsm must be a mapping")
+        self._proxy_preflight = proxy_preflight
+        self._preflight_interactive = interactive
+        self._preflight_input = input_fn
+        self._preflight_output = output_fn
+        self._preflight_evidence_path = evidence_path
         self._host_lsm = (
             MappingProxyType({str(k): v for k, v in host_lsm.items()})
             if host_lsm is not None
@@ -628,6 +778,47 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                 "isolated container runtime verification failed: "
                 + _safe_error(str(exc))
             ) from exc
+
+    def _proxy_preflight_for(self) -> Any:
+        from proxy_preflight import ProxyPreflight
+
+        config = self._proxy_preflight
+        if isinstance(config, Mapping):
+            return ProxyPreflight.from_mapping(
+                config,
+                profile=PROFILE_ISOLATED,
+                interactive=self._preflight_interactive,
+                input_fn=self._preflight_input,
+                output_fn=self._preflight_output,
+                evidence_path=self._preflight_evidence_path,
+            )
+        if config is None:
+            return ProxyPreflight.from_environment(
+                PROFILE_ISOLATED,
+                source_env=self._source_env,
+                interactive=self._preflight_interactive,
+                input_fn=self._preflight_input,
+                output_fn=self._preflight_output,
+                evidence_path=self._preflight_evidence_path,
+            )
+        if not hasattr(config, "evaluate"):
+            raise TypeError("proxy_preflight must provide evaluate()")
+        return config
+
+    def _run_proxy_preflight(
+        self,
+        request: backend.ExecutionRequest,
+        correlation: Mapping[str, Any],
+    ) -> Any:
+        config = self._proxy_preflight_for()
+        return config.evaluate(
+            profile=PROFILE_ISOLATED,
+            request=request,
+            correlation=correlation,
+            interactive=self._preflight_interactive,
+            input_fn=self._preflight_input,
+            output_fn=self._preflight_output,
+        )
 
     def verify_runtime(self) -> Dict[str, Any]:
         if self._runner is None:
@@ -770,6 +961,32 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             if _CLEANUP_BLOCK_REASON is None:
                 _CLEANUP_BLOCK_REASON = safe_reason
 
+    def _stop_container(
+        self,
+        container_id: str,
+        request: backend.ExecutionRequest,
+    ) -> bool:
+        stop_seconds = max(0, int(math.ceil(request.terminate_grace_seconds)))
+        stop_result = self._call_runtime(
+            [
+                self.runtime,
+                "stop",
+                "--time",
+                str(stop_seconds),
+                container_id,
+            ],
+            timeout=max(5.0, stop_seconds + 5.0),
+            output_limit=_RUNTIME_INFO_LIMIT_BYTES,
+        )
+        if stop_result.timed_out or stop_result.returncode != 0:
+            self._call_runtime(
+                [self.runtime, "kill", container_id],
+                timeout=5.0,
+                output_limit=_RUNTIME_INFO_LIMIT_BYTES,
+            )
+            return True
+        return False
+
     def _cleanup_container(self, name: str) -> None:
         result = self._call_runtime(
             [self.runtime, "rm", "-f", name],
@@ -851,8 +1068,12 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
         input_mounts: Sequence[Tuple[Path, str]],
         labels: Mapping[str, str],
         env: Mapping[str, str],
+        relay: Optional[_RelayMaterials] = None,
     ) -> List[str]:
         limits = request.limits or backend.ContainerLimits()
+        wall_limit = min(
+            float(request.timeout), float(limits.cpu_timeout_seconds)
+        )
         argv: List[str] = [
             self.runtime,
             "create",
@@ -887,12 +1108,44 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                     f"type=bind,source={host_path},target={target},readonly",
                 ]
             )
+        if relay is not None:
+            argv.extend(
+                [
+                    "--mount",
+                    "type=bind,source="
+                    f"{relay.socket_path},target={_RELAY_SOCKET_CONTAINER_PATH},readonly",
+                    "--mount",
+                    "type=bind,source="
+                    f"{relay.helper_path},target={_RELAY_HELPER_CONTAINER_PATH},readonly",
+                    "--entrypoint",
+                    _RELAY_HELPER_CONTAINER_PATH,
+                ]
+            )
         for key in sorted(labels):
             argv.extend(["--label", f"{key}={labels[key]}"])
         for key in sorted(env):
             argv.extend(["--env", f"{key}={env[key]}"])
         argv.append(self.image)
-        argv.extend(request.argv)
+        if relay is not None:
+            idle_timeout = max(1.0, wall_limit + _WAIT_COMMAND_SLACK_SECONDS)
+            argv.extend(
+                [
+                    "--bind",
+                    "127.0.0.1",
+                    "--port",
+                    str(relay.port),
+                    "--unix-socket",
+                    _RELAY_SOCKET_CONTAINER_PATH,
+                    "--idle-timeout",
+                    f"{idle_timeout:g}",
+                    "--failure-exit-code",
+                    str(_RELAY_FAILURE_EXIT_CODE),
+                    "--",
+                    *request.argv,
+                ]
+            )
+        else:
+            argv.extend(request.argv)
         return argv
 
     def _redact_and_bound(
@@ -1103,6 +1356,63 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             )
         base_defaults["correlation"] = MappingProxyType(dict(correlation))
         try:
+            preflight = self._run_proxy_preflight(request, correlation)
+        except Exception as exc:
+            detail = _safe_error(exc)
+            message = f"BLOCKED: proxy preflight failed: {detail}"
+            return self._base_result(
+                stderr=message,
+                returncode=126,
+                duration_ms=elapsed_ms(),
+                error=f"proxy preflight failed: {detail}",
+                policy_blocked=True,
+                cleanup_ok=True,
+                **base_defaults,
+            )
+        preflight_action = getattr(preflight, "action", "")
+        preflight_allowed = bool(getattr(preflight, "allowed", False))
+        if (
+            preflight_allowed
+            and preflight_action == "switch_profile"
+            and getattr(preflight, "selected_profile", "") == PROFILE_LOCAL_CONSTRAINED
+        ):
+            local_backend = backend.LocalConstrainedBackend(
+                proxy_preflight=self._proxy_preflight,
+                interactive=self._preflight_interactive,
+                input_fn=self._preflight_input,
+                output_fn=self._preflight_output,
+                evidence_path=self._preflight_evidence_path,
+            )
+            return local_backend.run(request)
+        if not preflight_allowed:
+            detail = _safe_error(
+                getattr(preflight, "error", "") or "proxy preflight refused execution"
+            )
+            message = f"BLOCKED: {detail}"
+            return self._base_result(
+                stderr=message,
+                returncode=126,
+                duration_ms=elapsed_ms(),
+                error=detail,
+                policy_blocked=True,
+                cleanup_ok=True,
+                **base_defaults,
+            )
+        try:
+            relay_materials = _resolve_relay_materials(preflight)
+        except backend.ExecutionAuthorityError as exc:
+            detail = _safe_error(str(exc))
+            message = f"BLOCKED: proxy relay validation failed: {detail}"
+            return self._base_result(
+                stderr=message,
+                returncode=126,
+                duration_ms=elapsed_ms(),
+                error=f"proxy relay validation failed: {detail}",
+                policy_blocked=True,
+                cleanup_ok=True,
+                **base_defaults,
+            )
+        try:
             self.verify_runtime()
         except RuntimeVerificationError as exc:
             message = f"isolated runtime verification failed: {_safe_error(exc)}"
@@ -1170,7 +1480,9 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             else:
                 container_cwd = "/workspace"
             try:
-                container_env = _build_container_env(request)
+                container_env = _build_container_env(
+                    request, relay_proxy_url=relay_materials.proxy_url
+                )
                 labels = self._labels(
                     request, correlation, "pentx-" + uuid.uuid4().hex[:24]
                 )
@@ -1220,6 +1532,7 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                 input_mounts=input_mounts,
                 labels=labels,
                 env=container_env,
+                relay=relay_materials,
             )
             limits = request.limits or backend.ContainerLimits()
             wall_limit = min(
@@ -1345,61 +1658,81 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             killed = False
             exit_code = 0
             wait_error: Optional[str] = None
-            remaining = max(0.05, wall_limit - (time.monotonic() - started))
-            wait_result = self._call_runtime(
-                [self.runtime, "wait", container_id],
-                timeout=remaining + _WAIT_COMMAND_SLACK_SECONDS,
-                output_limit=_RUNTIME_INFO_LIMIT_BYTES,
-            )
-            if wait_result.timed_out:
-                timed_out = True
-            elif wait_result.returncode == 0:
-                wait_text = wait_result.stdout.strip()
-                if re.fullmatch(r"\d{1,3}", wait_text):
-                    exit_code = int(wait_text)
-                    if exit_code > 255:
-                        wait_error = "container wait returned invalid exit code"
-                elif wait_text == "":
-                    wait_error = "container wait returned no exit code"
-                else:
-                    wait_error = "container wait returned an invalid exit code"
-            else:
-                wait_text = wait_result.stdout.strip()
-                if re.fullmatch(r"\d{1,3}", wait_text):
-                    exit_code = int(wait_text)
-                else:
-                    wait_error = (
-                        "container wait failed: "
-                        + _safe_error(
-                            wait_result.stderr.strip() or f"exit {wait_result.returncode}"
-                        )
-                    )
-            if timed_out:
-                timed_out = True
-                terminated = True
-                stop_seconds = max(0, int(math.ceil(request.terminate_grace_seconds)))
-                stop_result = self._call_runtime(
-                    [
-                        self.runtime,
-                        "stop",
-                        "--time",
-                        str(stop_seconds),
-                        container_id,
-                    ],
-                    timeout=max(5.0, stop_seconds + 5.0),
+            runtime_lease_error = ""
+            wait_timed_out = False
+            wait_result: Optional[RuntimeCommandResult] = None
+            deadline = started + wall_limit
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    wait_timed_out = True
+                    break
+                chunk_timeout = min(_WAIT_POLL_SECONDS, max(0.05, remaining))
+                before_wait = time.monotonic()
+                chunk_result = self._call_runtime(
+                    [self.runtime, "wait", container_id],
+                    timeout=chunk_timeout,
                     output_limit=_RUNTIME_INFO_LIMIT_BYTES,
                 )
-                if stop_result.timed_out or stop_result.returncode != 0:
-                    killed = True
-                    self._call_runtime(
-                        [self.runtime, "kill", container_id],
-                        timeout=5.0,
-                        output_limit=_RUNTIME_INFO_LIMIT_BYTES,
-                    )
+                waited_for = time.monotonic() - before_wait
+                if chunk_result.timed_out:
+                    if waited_for < max(0.05, chunk_timeout * 0.5):
+                        wait_result = chunk_result
+                        wait_timed_out = True
+                        break
+                    try:
+                        backend.validate_execution_authority(
+                            request, now=self._clock()
+                        )
+                    except backend.ExecutionAuthorityError as exc:
+                        runtime_lease_error = (
+                            "execution authority rejected during execution: "
+                            + _safe_error(exc)
+                        )
+                        wait_result = chunk_result
+                        break
+                    wait_result = chunk_result
+                    continue
+                wait_result = chunk_result
+                break
+            if wait_result is None:
+                wait_timed_out = True
+            if wait_timed_out:
+                timed_out = True
+                terminated = True
+                killed = self._stop_container(container_id, request)
                 exit_code = 124
                 marker = f"TIMEOUT after {wall_limit:g}s"
                 wait_stderr = marker
+            elif runtime_lease_error:
+                terminated = True
+                killed = self._stop_container(container_id, request)
+                exit_code = _RELAY_LEASE_FAILURE_EXIT_CODE
+                wait_stderr = f"BLOCKED: {runtime_lease_error}"
             else:
+                assert wait_result is not None
+                if wait_result.returncode == 0:
+                    wait_text = wait_result.stdout.strip()
+                    if re.fullmatch(r"\d{1,3}", wait_text):
+                        exit_code = int(wait_text)
+                        if exit_code > 255:
+                            wait_error = "container wait returned invalid exit code"
+                    elif wait_text == "":
+                        wait_error = "container wait returned no exit code"
+                    else:
+                        wait_error = "container wait returned an invalid exit code"
+                else:
+                    wait_text = wait_result.stdout.strip()
+                    if re.fullmatch(r"\d{1,3}", wait_text):
+                        exit_code = int(wait_text)
+                    else:
+                        wait_error = (
+                            "container wait failed: "
+                            + _safe_error(
+                                wait_result.stderr.strip()
+                                or f"exit {wait_result.returncode}"
+                            )
+                        )
                 wait_stderr = ""
             logs_ok = True
             log_stdout = ""
@@ -1451,9 +1784,27 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
             )
             error_text = ""
             incomplete = False
+            policy_blocked = False
+            relay_failure = _detect_relay_failure(log_stdout, log_stderr)
             if redaction_error is not None:
                 error_text = redaction_error
                 incomplete = True
+            if relay_failure is not None:
+                if not runtime_lease_error:
+                    exit_code = _RELAY_FAILURE_EXIT_CODE
+                error_text = (
+                    f"{error_text}; {relay_failure}" if error_text else relay_failure
+                )
+                incomplete = True
+                policy_blocked = True
+            if runtime_lease_error:
+                error_text = (
+                    f"{error_text}; {runtime_lease_error}"
+                    if error_text
+                    else runtime_lease_error
+                )
+                incomplete = True
+                policy_blocked = True
             if wait_error is not None:
                 error_text = (
                     f"{error_text}; {wait_error}" if error_text else wait_error
@@ -1475,6 +1826,7 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                     else authority_error
                 )
                 incomplete = True
+                policy_blocked = True
             artifact_count, artifact_bytes, manifest, artifact_error = (
                 self._scan_workspace_artifacts(workspace, limits)
             )
@@ -1525,7 +1877,7 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                 stderr_truncated=stderr_truncated,
                 workspace=str(workspace),
                 error=error_text,
-                policy_blocked=False,
+                policy_blocked=policy_blocked,
                 container_id=container_id,
                 cleanup_ok=cleanup_ok,
                 incomplete=incomplete,

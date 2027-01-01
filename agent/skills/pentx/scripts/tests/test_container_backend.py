@@ -3,12 +3,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import socket
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -46,6 +51,7 @@ from host_capabilities import (
     select_execution_profile,
 )
 from runtime_contracts import ActorRef, BranchLease, ExecutionContext
+from traffic_proxy import LocalTrafficProxy, ProxyDecision
 
 DIGEST = "sha256:" + "a" * 64
 IMAGE = "registry.example/pentx/tool@" + DIGEST
@@ -276,6 +282,64 @@ def _workspace_from_create(argv):
     raise AssertionError("workspace mount not found")
 
 
+class ProxyPreflightFixture:
+    def __init__(self, root: Path):
+        self.runtime_dir = root / "proxy-runtime"
+        self.runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.runtime_dir, 0o700)
+        self.socket_path = self.runtime_dir / "proxy.sock"
+        self.helper_path = self.runtime_dir / "proxy-relay"
+        self.helper_path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        os.chmod(self.helper_path, 0o700)
+        self.helper_sha256 = hashlib.sha256(self.helper_path.read_bytes()).hexdigest()
+        self._listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._listener.bind(str(self.socket_path))
+        os.chmod(self.socket_path, 0o600)
+        self._listener.listen(8)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._accept_loop, daemon=True)
+        self._thread.start()
+
+    def _accept_loop(self):
+        while not self._stop.is_set():
+            try:
+                self._listener.settimeout(0.05)
+                connection, _ = self._listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                connection.close()
+            except OSError:
+                pass
+
+    def close(self):
+        self._stop.set()
+        try:
+            self._listener.close()
+        except OSError:
+            pass
+        self._thread.join(timeout=1.0)
+        for path in (self.socket_path, self.helper_path):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    def config(self):
+        import proxy_preflight
+
+        return proxy_preflight.ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            runtime_dir=self.runtime_dir,
+            proxy_socket_path=self.socket_path,
+            relay_helper_path=self.helper_path,
+            relay_helper_sha256=self.helper_sha256,
+            interactive=False,
+        )
+
+
 class ContainerBackendTestBase(unittest.TestCase):
     def setUp(self):
         reset_cleanup_state()
@@ -283,6 +347,8 @@ class ContainerBackendTestBase(unittest.TestCase):
         self.addCleanup(self.tempdir.cleanup)
         self.root = Path(self.tempdir.name)
         self.addCleanup(reset_cleanup_state)
+        self.proxy_fixture = ProxyPreflightFixture(self.root)
+        self.addCleanup(self.proxy_fixture.close)
 
     def backend(self, runner=None, **kwargs):
         runner = runner or FakeRuntime()
@@ -294,11 +360,13 @@ class ContainerBackendTestBase(unittest.TestCase):
                 "PATH": "/nonexistent",
                 "SECRET_TOKEN": "host-secret-must-not-leak",
             }
+        proxy_preflight = kwargs.pop("proxy_preflight", self.proxy_fixture.config())
         return IsolatedContainerBackend(
             runtime=kwargs.pop("runtime", "podman"),
             image=kwargs.pop("image", IMAGE),
             runner=runner,
             env=env,
+            proxy_preflight=proxy_preflight,
             **kwargs,
         )
 
@@ -558,6 +626,10 @@ class IsolatedBackendRunTests(ContainerBackendTestBase):
         self.assertTrue(
             create[create.index("--tmpfs") + 1].startswith("/tmp:rw,noexec,nosuid,nodev,size=")
         )
+        self.assertEqual(
+            create[create.index("--entrypoint") + 1],
+            "/run/pentx/proxy-relay",
+        )
         mounts = [
             create[index + 1]
             for index, value in enumerate(create)
@@ -566,6 +638,16 @@ class IsolatedBackendRunTests(ContainerBackendTestBase):
         self.assertIn(f"type=bind,source={workspace.resolve()},target=/workspace", mounts)
         self.assertIn(
             f"type=bind,source={artifact_source.resolve()},target=/inputs/0,readonly",
+            mounts,
+        )
+        self.assertIn(
+            f"type=bind,source={self.proxy_fixture.socket_path.resolve()},"
+            "target=/run/pentx/proxy.sock,readonly",
+            mounts,
+        )
+        self.assertIn(
+            f"type=bind,source={self.proxy_fixture.helper_path.resolve()},"
+            "target=/run/pentx/proxy-relay,readonly",
             mounts,
         )
         labels = [
@@ -589,14 +671,126 @@ class IsolatedBackendRunTests(ContainerBackendTestBase):
         self.assertIn("CUSTOM_VALUE=explicit", envs)
         self.assertIn("PENTX_FAKE_FIXTURE=visible", envs)
         self.assertIn("HOME=/tmp", envs)
+        self.assertIn("HTTPS_PROXY=http://127.0.0.1:18080", envs)
+        self.assertIn("ALL_PROXY=http://127.0.0.1:18080", envs)
+        self.assertIn("PENTX_NETWORK_PROXY=http://127.0.0.1:18080", envs)
+        self.assertIn("NO_PROXY=", envs)
+        self.assertIn("no_proxy=", envs)
         self.assertNotIn("SECRET_TOKEN=host-secret-must-not-leak", envs)
         self.assertTrue(any(value.startswith("HOME=") for value in envs))
         self.assertIn(IMAGE, create)
         image_index = create.index(IMAGE)
-        self.assertEqual(create[image_index + 1 :], ["tool", "--flag", "value"])
+        self.assertEqual(
+            create[image_index + 1 :],
+            [
+                "--bind",
+                "127.0.0.1",
+                "--port",
+                "18080",
+                "--unix-socket",
+                "/run/pentx/proxy.sock",
+                "--idle-timeout",
+                "11",
+                "--failure-exit-code",
+                "125",
+                "--",
+                "tool",
+                "--flag",
+                "value",
+            ],
+        )
         self.assertEqual(runner.rm_count, 1)
         for runtime_env in runner.runtime_envs:
             self.assertNotIn("SECRET_TOKEN", runtime_env)
+        self.assertEqual(runner.calls[-1][1], "rm")
+
+    def test_preflight_without_relay_materials_fails_closed(self):
+        class AllowedPreflight:
+            action = "use_existing"
+            allowed = True
+            selected_profile = PROFILE_ISOLATED
+            proxy_socket = ""
+            relay_helper = ""
+            relay_helper_sha256 = ""
+
+            def evaluate(self, **kwargs):
+                return self
+
+        runner = FakeRuntime()
+        result = self.backend(runner=runner, proxy_preflight=AllowedPreflight()).run(
+            make_request()
+        )
+        self.assertEqual(result.returncode, 126)
+        self.assertTrue(result.policy_blocked)
+        self.assertTrue(result.cleanup_ok)
+        self.assertIn("relay", result.error)
+        self.assertEqual(runner.create_argv, [])
+
+    def test_relay_failure_marker_fails_closed(self):
+        runner = FakeRuntime(
+            wait_stdout="125\n",
+            logs_stderr=(
+                "PENTX_PROXY_RELAY_FAILURE: unix_socket_lost: "
+                "host proxy socket unavailable (ConnectionRefusedError)\n"
+            ),
+        )
+        result = self.backend(runner=runner).run(make_request())
+        self.assertEqual(result.returncode, 125)
+        self.assertTrue(result.policy_blocked)
+        self.assertTrue(result.incomplete)
+        self.assertFalse(result.ok)
+        self.assertIn("proxy relay failed closed", result.error)
+        self.assertTrue(result.cleanup_ok)
+        self.assertEqual(runner.calls[-1][1], "rm")
+
+    def test_lease_expiry_during_wait_stops_container(self):
+        class BlockingWaitRuntime(FakeRuntime):
+            def run(self, argv, *, timeout, env, output_limit_bytes=1024 * 1024):
+                if len(argv) > 1 and argv[1] == "wait":
+                    self.calls.append(list(argv))
+                    self.runtime_envs.append(dict(env))
+                    time.sleep(min(float(timeout), 0.3))
+                    return RuntimeCommandResult(
+                        returncode=1,
+                        stderr="wait timed out",
+                        timed_out=True,
+                    )
+                return super().run(
+                    argv,
+                    timeout=timeout,
+                    env=env,
+                    output_limit_bytes=output_limit_bytes,
+                )
+
+        runner = BlockingWaitRuntime()
+        current = datetime.now(timezone.utc)
+        context, actor = make_authority()[0], make_authority()[2]
+        short_lease = BranchLease(
+            lease_id="lease-short",
+            mission_id="mission-1",
+            branch_id="branch-1",
+            holder=actor,
+            epoch=1,
+            acquired_at=_iso(current - timedelta(minutes=1)),
+            expires_at=_iso(current + timedelta(milliseconds=350)),
+        )
+        result = self.backend(runner=runner).run(
+            make_request(
+                context=context,
+                lease=short_lease,
+                actor=actor,
+                timeout=3.0,
+                limits=ContainerLimits(cpu_timeout_seconds=3.0),
+            )
+        )
+        self.assertEqual(result.returncode, 126)
+        self.assertTrue(result.policy_blocked)
+        self.assertTrue(result.incomplete)
+        self.assertTrue(result.terminated)
+        self.assertFalse(result.timed_out)
+        self.assertIn("during execution", result.error)
+        self.assertIn("stop", [call[1] for call in runner.calls])
+        self.assertTrue(result.cleanup_ok)
         self.assertEqual(runner.calls[-1][1], "rm")
 
     def test_requires_complete_active_authority_before_create(self):
@@ -972,6 +1166,62 @@ class IsolatedBackendRunTests(ContainerBackendTestBase):
         self.assertEqual(local.assurance, "non-sandboxed")
 
 
+class _IntegrationTargetHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        body = ("relay-target:" + self.path).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        return
+
+
+class _IntegrationTargetServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class _IntegrationRelayPolicy:
+    def __init__(self, allowed_port: int):
+        self.allowed_port = int(allowed_port)
+
+    def evaluate(self, request):
+        allowed = (
+            request.host == "127.0.0.1"
+            and int(request.port) == self.allowed_port
+            and str(request.protocol).lower() == "http"
+            and str(request.method).upper() in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        )
+        return ProxyDecision(
+            allowed=allowed,
+            canonical_host=request.host,
+            pinned_ip="127.0.0.1" if allowed else "",
+            reason_code="scope_allowed" if allowed else "out_of_scope",
+            reason=(
+                "target is inside the integration allowlist"
+                if allowed
+                else "target is outside the integration allowlist"
+            ),
+            scope_version=1,
+            scope_version_hash="a" * 64,
+            scope_policy_hash="b" * 64,
+            policy_hash="c" * 64,
+            mission_id="mission-1",
+            branch_id="branch-1",
+            action_id=str(getattr(request, "action_id", "") or "action-1"),
+            request_id=str(getattr(request, "request_id", "") or "req-1"),
+            actor=str(request.actor or "operator-1"),
+        )
+
+    def recheck(self, decision):
+        return True
+
+
 @unittest.skipUnless(
     os.environ.get("PENTX_CONTAINER_TESTS") == "1",
     "set PENTX_CONTAINER_TESTS=1 with a verified rootless runtime and pinned image",
@@ -990,7 +1240,91 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
         workspace = tempfile.mkdtemp(prefix="pentx-container-it-")
         self.addCleanup(lambda: __import__("shutil").rmtree(workspace, ignore_errors=True))
         self.workspace = Path(workspace)
-        self.real_backend = IsolatedContainerBackend(env=os.environ)
+        self.relay_runtime_dir = self.root / "relay-runtime"
+        self.relay_runtime_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.relay_runtime_dir, 0o700)
+        self.relay_socket_path = self.relay_runtime_dir / "proxy.sock"
+        configured_helper = os.environ.get("PENTX_PROXY_RELAY_HELPER", "").strip()
+        self.relay_helper_path = (
+            Path(configured_helper)
+            if configured_helper
+            else SCRIPTS / "lib" / "container_proxy_relay.py"
+        )
+        self.assertTrue(
+            self.relay_helper_path.is_file(),
+            "relay helper is missing",
+        )
+        actual_pin = hashlib.sha256(
+            self.relay_helper_path.read_bytes()
+        ).hexdigest()
+        expected_pin = os.environ.get("PENTX_PROXY_RELAY_SHA256", "").strip().lower()
+        if expected_pin.startswith("sha256:"):
+            expected_pin = expected_pin[len("sha256:") :]
+        if expected_pin:
+            self.assertEqual(
+                expected_pin,
+                actual_pin,
+                "relay helper does not match PENTX_PROXY_RELAY_SHA256 pin",
+            )
+        self.relay_helper_sha256 = expected_pin or actual_pin
+        self.relay_evidence_path = self.root / "relay-evidence" / "network.jsonl"
+        self.target_server = _IntegrationTargetServer(
+            ("127.0.0.1", 0), _IntegrationTargetHandler
+        )
+        self.target_port = int(self.target_server.server_address[1])
+        self.target_thread = threading.Thread(
+            target=self.target_server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        self.target_thread.start()
+
+        def stop_target():
+            self.target_server.shutdown()
+            self.target_server.server_close()
+            self.target_thread.join(timeout=2.0)
+
+        self.addCleanup(stop_target)
+        self.real_proxy = LocalTrafficProxy(
+            self.relay_evidence_path,
+            mission_id="mission-1",
+            branch_id="branch-1",
+            policy=_IntegrationRelayPolicy(self.target_port),
+            actor="operator-1",
+            action_id="action-1",
+            request_id="req-1",
+            scope_version=1,
+            scope_version_hash="a" * 64,
+            rate_limit_per_second=1000.0,
+            rate_burst=100,
+            max_concurrency=8,
+            connect_timeout=2.0,
+            io_timeout=5.0,
+            unix_socket_path=self.relay_socket_path,
+        )
+        self.real_proxy.start()
+
+        def stop_proxy():
+            try:
+                self.real_proxy.stop()
+            except Exception:
+                pass
+
+        self.addCleanup(stop_proxy)
+        import proxy_preflight
+
+        self.real_preflight = proxy_preflight.ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            runtime_dir=self.relay_runtime_dir,
+            proxy_socket_path=self.relay_socket_path,
+            relay_helper_path=self.relay_helper_path,
+            relay_helper_sha256=self.relay_helper_sha256,
+            interactive=False,
+        )
+        self.real_backend = IsolatedContainerBackend(
+            env=os.environ,
+            proxy_preflight=self.real_preflight,
+        )
 
     def _real_request(self, argv, **kwargs):
         kwargs.setdefault("workspace", self.workspace)
@@ -1012,6 +1346,78 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return [line for line in result.stdout.splitlines() if line.strip()]
+
+    def _evidence_records(self):
+        if not self.relay_evidence_path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self.relay_evidence_path.read_text(
+                encoding="utf-8"
+            ).splitlines()
+            if line.strip()
+        ]
+
+    def _wait_for_decisions(self, *, expected_decision, count, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        records = []
+        while time.monotonic() < deadline:
+            records = [
+                record
+                for record in self._evidence_records()
+                if record.get("event_type") == "decision"
+                and record.get("decision") == expected_decision
+            ]
+            if len(records) >= count:
+                return records
+            time.sleep(0.05)
+        return records
+
+    def _relay_probe_code(self, requests, *, secret=""):
+        lines = [
+            "import os, socket",
+            "proxy = os.environ.get('PENTX_NETWORK_PROXY', '')",
+            "assert proxy == 'http://127.0.0.1:18080', proxy",
+            "for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):",
+            "    assert os.environ.get(key) == proxy, (key, os.environ.get(key))",
+            "assert os.environ.get('NO_PROXY') == '', repr(os.environ.get('NO_PROXY'))",
+            "assert os.environ.get('no_proxy') == '', repr(os.environ.get('no_proxy'))",
+            "host, port = proxy[len('http://'):].rsplit(':', 1)",
+            "def request(path, host_port):",
+            "    sock = socket.create_connection((host, int(port)), timeout=5)",
+            "    lines = [",
+            "        'GET http://127.0.0.1:' + host_port + path + ' HTTP/1.1',",
+            "        'Host: 127.0.0.1:' + host_port,",
+            "        'X-Probe: ' + " + repr(secret) + ",",
+            "        'Connection: close',",
+            r"        '',",
+            r"        '',",
+            "    ]",
+            r"    sock.sendall('\r\n'.join(lines).encode())",
+            "    data = b''",
+            "    while True:",
+            "        chunk = sock.recv(4096)",
+            "        if not chunk:",
+            "            break",
+            "        data += chunk",
+            "    sock.close()",
+            "    return data.decode('latin1')",
+        ]
+        for index, request in enumerate(requests):
+            path = request["path"]
+            host_port = str(request["port"])
+            lines.extend(
+                [
+                    f"response_{index} = request({path!r}, {host_port!r})",
+                    rf"print('RESPONSE_{index}=' + response_{index}.replace('\r\n', '|'))",
+                ]
+            )
+        if requests:
+            first_path = requests[0]["path"]
+            lines.append(
+                f"assert 'HTTP/1.1 200 OK' in response_0 and 'relay-target:{first_path}' in response_0, response_0"
+            )
+        return "\n".join(lines)
 
     def test_real_backend_selection_and_rootless_readonly_rootfs(self):
         caps = probe_host_capabilities(environ=os.environ)
@@ -1066,23 +1472,191 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
         self.assertTrue(result.ok, result.error)
         self.assertEqual(result.stdout, "fixture-data")
 
+        probe_code = (
+            "import socket, sys\n"
+            "sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+            "sock.settimeout(1.5)\n"
+            "code = sock.connect_ex(('192.0.2.1', 80))\n"
+            "sock.close()\n"
+            "print('DIRECT_RC=' + str(code))\n"
+            "sys.exit(0 if code != 0 else 9)\n"
+        )
         egress = self.real_backend.run(
             self._real_request(
-                (
-                    "/bin/sh",
-                    "-c",
-                    "if ! command -v wget >/dev/null 2>&1; then exit 77; fi; "
-                    "if wget -T 2 -q -O /dev/null http://192.0.2.1/ "
-                    ">/dev/null 2>&1; then exit 9; fi; exit 0",
-                ),
+                ("python3", "-c", probe_code),
                 timeout=10.0,
                 limits=ContainerLimits(cpu_timeout_seconds=10.0),
             )
         )
-        if egress.returncode == 77:
-            self.skipTest("fixture image lacks wget; cannot probe direct egress")
         self.assertEqual(egress.returncode, 0, egress.stderr)
         self.assertTrue(egress.ok, egress.error)
+        self.assertIn("DIRECT_RC=", egress.stdout)
+        self.assertNotIn("DIRECT_RC=0", egress.stdout)
+        self.assertEqual(self._managed_containers(), [])
+
+    def test_relay_forwards_allowed_request_and_records_metadata_only_evidence(self):
+        secret = "integration-secret-value-should-not-appear"
+        code = self._relay_probe_code(
+            [
+                {"path": "/allowed-one", "port": self.target_port},
+                {"path": "/allowed-two", "port": self.target_port},
+            ],
+            secret=secret,
+        )
+        result = self.real_backend.run(
+            self._real_request(
+                ("python3", "-c", code),
+                timeout=15.0,
+                limits=ContainerLimits(cpu_timeout_seconds=15.0),
+            )
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.ok, result.error)
+        self.assertIn("RESPONSE_0=", result.stdout)
+        self.assertIn("relay-target:/allowed-one", result.stdout)
+        self.assertIn("relay-target:/allowed-two", result.stdout)
+        self.assertEqual(self._managed_containers(), [])
+        decisions = self._wait_for_decisions(
+            expected_decision="allow", count=2
+        )
+        self.assertGreaterEqual(len(decisions), 2)
+        attempt_ids = [record["attempt_id"] for record in decisions]
+        self.assertEqual(len(attempt_ids), len(set(attempt_ids)))
+        raw_evidence = self.relay_evidence_path.read_text(encoding="utf-8")
+        self.assertNotIn(secret, raw_evidence)
+        for record in decisions:
+            self.assertEqual(record.get("mission_id"), "mission-1")
+            self.assertEqual(record.get("branch_id"), "branch-1")
+            for forbidden_key in (
+                "request_body",
+                "response_body",
+                "payload",
+                "headers",
+                "authorization",
+                "cookie",
+            ):
+                self.assertNotIn(forbidden_key, record)
+        self.assertEqual(self.real_proxy.snapshot().requests_allowed, 2)
+
+    def test_relay_denies_out_of_scope_target(self):
+        secret = "out-of-scope-secret-should-not-appear"
+        denied_port = self.target_port + 1
+        target = "http://127.0.0.1:%d/denied" % denied_port
+        lines = [
+            "import os, socket",
+            "proxy = os.environ.get('PENTX_NETWORK_PROXY', '')",
+            "assert proxy == 'http://127.0.0.1:18080', proxy",
+            "host, port = proxy[len('http://'):].rsplit(':', 1)",
+            "sock = socket.create_connection((host, int(port)), timeout=5)",
+            f"target = {target!r}",
+            "request = (",
+            r"    'GET ' + target + ' HTTP/1.1\r\n'",
+            f"    'Host: 127.0.0.1:{denied_port}\\r\\n'",
+            f"    'X-Probe: {secret}\\r\\n'",
+            r"    'Connection: close\r\n\r\n'",
+            ")",
+            "sock.sendall(request.encode())",
+            "data = b''",
+            "while True:",
+            "    chunk = sock.recv(4096)",
+            "    if not chunk:",
+            "        break",
+            "    data += chunk",
+            "sock.close()",
+            "text = data.decode('latin1')",
+            r"print('DENIED_RESPONSE=' + text.replace('\r\n', '|'))",
+            "assert '403' in text, text",
+        ]
+        code = "\n".join(lines)
+        result = self.real_backend.run(
+            self._real_request(
+                ("python3", "-c", code),
+                timeout=15.0,
+                limits=ContainerLimits(cpu_timeout_seconds=15.0),
+            )
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.ok, result.error)
+        self.assertIn("DENIED_RESPONSE=", result.stdout)
+        decisions = self._wait_for_decisions(
+            expected_decision="deny", count=1
+        )
+        self.assertTrue(decisions)
+        self.assertEqual(decisions[-1]["reason_code"], "out_of_scope")
+        raw_evidence = self.relay_evidence_path.read_text(encoding="utf-8")
+        self.assertNotIn(secret, raw_evidence)
+        self.assertEqual(self._managed_containers(), [])
+
+    def test_proxy_loss_stops_container_fail_closed(self):
+        result_holder = []
+
+        def run_backend():
+            result_holder.append(
+                self.real_backend.run(
+                    self._real_request(
+                        ("python3", "-c", "import time; time.sleep(30)"),
+                        timeout=20.0,
+                        terminate_grace_seconds=1.0,
+                        limits=ContainerLimits(cpu_timeout_seconds=20.0),
+                    )
+                )
+            )
+
+        worker = threading.Thread(target=run_backend, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            if self._managed_containers():
+                break
+            if not worker.is_alive():
+                break
+            time.sleep(0.1)
+        self.assertTrue(self._managed_containers(), "container did not start")
+        time.sleep(1.0)
+        self.real_proxy.stop()
+        worker.join(timeout=20.0)
+        self.assertFalse(worker.is_alive(), "container did not stop after proxy loss")
+        self.assertTrue(result_holder)
+        result = result_holder[0]
+        self.assertEqual(result.returncode, 125)
+        self.assertTrue(result.policy_blocked)
+        self.assertTrue(result.incomplete)
+        self.assertFalse(result.ok)
+        self.assertIn("proxy relay failed closed", result.error)
+        self.assertTrue(result.cleanup_ok, result.error)
+        self.assertEqual(self._managed_containers(), [])
+
+    def test_lease_expiry_stops_container_fail_closed(self):
+        current = datetime.now(timezone.utc)
+        context, _lease, actor = make_authority(now=current)
+        lease = BranchLease(
+            lease_id="lease-short",
+            mission_id="mission-1",
+            branch_id="branch-1",
+            holder=actor,
+            epoch=1,
+            acquired_at=_iso(current - timedelta(minutes=1)),
+            expires_at=_iso(current + timedelta(seconds=4)),
+        )
+        result = self.real_backend.run(
+            self._real_request(
+                ("python3", "-c", "import time; time.sleep(30)"),
+                context=context,
+                lease=lease,
+                actor=actor,
+                timeout=20.0,
+                terminate_grace_seconds=1.0,
+                limits=ContainerLimits(cpu_timeout_seconds=20.0),
+            )
+        )
+        self.assertEqual(result.returncode, 126)
+        self.assertTrue(result.policy_blocked)
+        self.assertTrue(result.incomplete)
+        self.assertTrue(result.terminated)
+        self.assertFalse(result.ok)
+        self.assertIn("authority", result.error)
+        self.assertTrue(result.cleanup_ok, result.error)
+        self.assertEqual(self._managed_containers(), [])
 
     def test_timeout_and_cleanup_remove_container(self):
         result = self.real_backend.run(

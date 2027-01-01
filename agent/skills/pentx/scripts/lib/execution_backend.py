@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
@@ -682,6 +682,50 @@ def _proxy_url_from_env(env: Mapping[str, str]) -> str:
     return ""
 
 
+def _preflight_safe_error(exc: Any) -> str:
+    try:
+        import findings_schema
+
+        return findings_schema.redact_text(str(exc) or exc.__class__.__name__)
+    except Exception:
+        return "proxy preflight failed"
+
+
+def _correlation_from_request(request: ExecutionRequest) -> Dict[str, Any]:
+    context = request.context
+    lease = request.lease
+    actor = request.actor
+    if actor is None and context is not None:
+        actor = getattr(context, "actor", None)
+
+    def value(source: Any, key: str) -> Any:
+        if isinstance(source, Mapping):
+            return source.get(key)
+        return getattr(source, key, None)
+
+    mission_id = value(context, "mission_id") or value(lease, "mission_id") or ""
+    branch_id = value(context, "branch_id") or value(lease, "branch_id") or ""
+    request_id = value(context, "request_id") or ""
+    lease_id = value(lease, "lease_id") or ""
+    lease_epoch = value(lease, "epoch")
+    if lease_epoch is None:
+        lease_epoch = value(lease, "lease_epoch")
+    actor_id = value(actor, "actor_id")
+    if actor_id is None:
+        actor_id = value(actor, "id")
+    actor_kind = value(actor, "actor_kind") or value(actor, "kind")
+    return {
+        "mission_id": mission_id,
+        "branch_id": branch_id,
+        "request_id": request_id,
+        "action_id": request.action_id,
+        "lease_id": lease_id,
+        "lease_epoch": lease_epoch,
+        "actor_id": actor_id,
+        "actor_kind": actor_kind,
+    }
+
+
 def _build_child_env(
     request: ExecutionRequest,
     workspace: str,
@@ -792,6 +836,58 @@ class LocalConstrainedBackend(ExecutionBackend):
     profile = PROFILE_LOCAL_CONSTRAINED
     assurance = ASSURANCE_NON_SANDBOXED
 
+    def __init__(
+        self,
+        *,
+        proxy_preflight: Optional[Any] = None,
+        interactive: Optional[bool] = None,
+        input_fn: Optional[Any] = None,
+        output_fn: Optional[Any] = None,
+        evidence_path: Optional[Union[str, Path]] = None,
+    ) -> None:
+        self._proxy_preflight = proxy_preflight
+        self._preflight_interactive = interactive
+        self._preflight_input = input_fn
+        self._preflight_output = output_fn
+        self._preflight_evidence_path = evidence_path
+
+    def _proxy_preflight_for(self, request: ExecutionRequest) -> Any:
+        from proxy_preflight import ProxyPreflight
+
+        config = self._proxy_preflight
+        if isinstance(config, Mapping):
+            return ProxyPreflight.from_mapping(
+                config,
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                interactive=self._preflight_interactive,
+                input_fn=self._preflight_input,
+                output_fn=self._preflight_output,
+                evidence_path=self._preflight_evidence_path,
+            )
+        if config is None:
+            return ProxyPreflight.from_environment(
+                PROFILE_LOCAL_CONSTRAINED,
+                source_env=os.environ,
+                interactive=self._preflight_interactive,
+                input_fn=self._preflight_input,
+                output_fn=self._preflight_output,
+                evidence_path=self._preflight_evidence_path,
+            )
+        if not hasattr(config, "evaluate"):
+            raise TypeError("proxy_preflight must provide evaluate()")
+        return config
+
+    def _preflight_result(self, request: ExecutionRequest) -> Any:
+        config = self._proxy_preflight_for(request)
+        return config.evaluate(
+            profile=PROFILE_LOCAL_CONSTRAINED,
+            request=request,
+            correlation=_correlation_from_request(request),
+            interactive=self._preflight_interactive,
+            input_fn=self._preflight_input,
+            output_fn=self._preflight_output,
+        )
+
     def _base_result(self, **kwargs: Any) -> ExecutionResult:
         defaults: Dict[str, Any] = {
             "backend": self.name,
@@ -815,12 +911,40 @@ class LocalConstrainedBackend(ExecutionBackend):
                 error=f"network policy '{mode}' forbids subprocess execution",
                 policy_blocked=True,
             )
+        try:
+            preflight = self._preflight_result(request)
+        except Exception as exc:
+            detail = _preflight_safe_error(exc)
+            message = f"BLOCKED: proxy preflight failed: {detail}"
+            return self._base_result(
+                stderr=message,
+                returncode=126,
+                duration_ms=(time.monotonic() - started) * 1000.0,
+                error=f"proxy preflight failed: {detail}",
+                policy_blocked=True,
+            )
+        if not getattr(preflight, "allowed", False):
+            detail = _preflight_safe_error(
+                getattr(preflight, "error", "") or "proxy preflight refused execution"
+            )
+            message = f"BLOCKED: {detail}"
+            return self._base_result(
+                stderr=message,
+                returncode=126,
+                duration_ms=(time.monotonic() - started) * 1000.0,
+                error=detail,
+                policy_blocked=True,
+            )
+        effective_request = request
+        selected_proxy_url = getattr(preflight, "proxy_url", None)
+        if selected_proxy_url and selected_proxy_url != request.proxy_url:
+            effective_request = replace(request, proxy_url=selected_proxy_url)
 
         workspace = ""
         workspace_owned = False
         try:
-            workspace, workspace_owned = _workspace_for(request)
-            env = _build_child_env(request, workspace)
+            workspace, workspace_owned = _workspace_for(effective_request)
+            env = _build_child_env(effective_request, workspace)
             cwd = request.cwd
             if cwd is not None and not Path(cwd).is_dir():
                 return self._base_result(

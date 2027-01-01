@@ -6,11 +6,18 @@ on:
       - ".github/workflows/e3a-container.yml"
       - "agent/skills/pentx/scripts/requirements.txt"
       - "agent/skills/pentx/scripts/lib/container_backend.py"
+      - "agent/skills/pentx/scripts/lib/container_proxy_relay.py"
+      - "agent/skills/pentx/scripts/lib/proxy_preflight.py"
+      - "agent/skills/pentx/scripts/lib/traffic_proxy.py"
+      - "agent/skills/pentx/scripts/lib/network_evidence.py"
+      - "agent/skills/pentx/scripts/lib/audit_journal.py"
       - "agent/skills/pentx/scripts/lib/execution_backend.py"
       - "agent/skills/pentx/scripts/lib/host_capabilities.py"
       - "agent/skills/pentx/scripts/lib/runtime_contracts.py"
       - "agent/skills/pentx/scripts/lib/findings_schema.py"
       - "agent/skills/pentx/scripts/tests/test_container_backend.py"
+      - "agent/skills/pentx/scripts/tests/test_container_proxy_relay.py"
+      - "agent/skills/pentx/scripts/tests/test_proxy_preflight.py"
       - "agent/skills/pentx/scripts/tests/test_adaptive_execution.py"
       - "agent/skills/pentx/scripts/tests/test_docs_consistency.py"
       - "agent/skills/pentx/docs/adr/0025-adaptive-execution-profiles.md"
@@ -23,11 +30,18 @@ on:
       - ".github/workflows/e3a-container.yml"
       - "agent/skills/pentx/scripts/requirements.txt"
       - "agent/skills/pentx/scripts/lib/container_backend.py"
+      - "agent/skills/pentx/scripts/lib/container_proxy_relay.py"
+      - "agent/skills/pentx/scripts/lib/proxy_preflight.py"
+      - "agent/skills/pentx/scripts/lib/traffic_proxy.py"
+      - "agent/skills/pentx/scripts/lib/network_evidence.py"
+      - "agent/skills/pentx/scripts/lib/audit_journal.py"
       - "agent/skills/pentx/scripts/lib/execution_backend.py"
       - "agent/skills/pentx/scripts/lib/host_capabilities.py"
       - "agent/skills/pentx/scripts/lib/runtime_contracts.py"
       - "agent/skills/pentx/scripts/lib/findings_schema.py"
       - "agent/skills/pentx/scripts/tests/test_container_backend.py"
+      - "agent/skills/pentx/scripts/tests/test_container_proxy_relay.py"
+      - "agent/skills/pentx/scripts/tests/test_proxy_preflight.py"
       - "agent/skills/pentx/scripts/tests/test_adaptive_execution.py"
       - "agent/skills/pentx/scripts/tests/test_docs_consistency.py"
       - "agent/skills/pentx/docs/adr/0025-adaptive-execution-profiles.md"
@@ -179,6 +193,30 @@ jobs:
           fi
           echo "runtime=docker" >> "$GITHUB_OUTPUT"
 
+      - name: Pin relay helper checksum
+        id: relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          HELPER="$GITHUB_WORKSPACE/agent/skills/pentx/scripts/lib/container_proxy_relay.py"
+          test -f "$HELPER"
+          if [ -L "$HELPER" ]; then
+            echo "Relay helper must not be a symlink: $HELPER" >&2
+            exit 1
+          fi
+          chmod +x "$HELPER"
+          SHA="$(sha256sum "$HELPER" | awk '{print $1}')"
+          python3 - "$SHA" <<'PY'
+          import re
+          import sys
+          value = sys.argv[1].strip().lower()
+          if re.fullmatch(r"[0-9a-f]{64}", value) is None:
+              raise SystemExit(f"relay helper checksum is invalid: {value!r}")
+          print(f"Pinned relay helper: {value}")
+          PY
+          echo "helper=$HELPER" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+
       - name: Resolve digest-pinned fixture image
         id: image
         shell: bash
@@ -189,7 +227,7 @@ jobs:
             podman|docker) ;;
             *) echo "Unexpected or missing runtime: $RUNTIME"; exit 1 ;;
           esac
-          IMAGE_REF="docker.io/library/alpine:3.20"
+          IMAGE_REF="docker.io/library/python:3.12-alpine"
           "$RUNTIME" pull "$IMAGE_REF"
           DIGEST_REF="$("$RUNTIME" inspect --format '{{index .RepoDigests 0}}' "$IMAGE_REF")"
           python3 - "$DIGEST_REF" <<'PY'
@@ -237,6 +275,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s tests -p 'test_container_backend.py' -v
+          python3 -m unittest discover -s tests -p 'test_container_proxy_relay.py' -v
+          python3 -m unittest discover -s tests -p 'test_proxy_preflight.py' -v
           python3 -m unittest discover -s tests -p 'test_adaptive_execution.py' -v
           python3 -m unittest discover -s tests -p 'test_docs_consistency.py' -v
 
@@ -246,6 +286,8 @@ jobs:
           PENTX_CONTAINER_TESTS: "1"
           PENTX_ISOLATED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
           PENTX_ISOLATED_IMAGE: ${{ steps.image.outputs.image }}
+          PENTX_PROXY_RELAY_HELPER: ${{ steps.relay.outputs.helper }}
+          PENTX_PROXY_RELAY_SHA256: ${{ steps.relay.outputs.sha256 }}
         run: python3 -m unittest discover -s tests -p 'test_container_backend.py' -v -k ContainerIntegrationTests
 
       - name: Verify no leftover managed containers

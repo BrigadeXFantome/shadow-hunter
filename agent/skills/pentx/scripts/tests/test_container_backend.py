@@ -1294,7 +1294,7 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
             scope_version=1,
             scope_version_hash="a" * 64,
             rate_limit_per_second=1000.0,
-            rate_limit_burst=100,
+            rate_burst=100,
             max_concurrency=8,
             connect_timeout=2.0,
             io_timeout=5.0,

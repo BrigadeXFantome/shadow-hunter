@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import socket
 import subprocess
@@ -17,6 +19,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(SCRIPTS / "lib"))
 
+import container_proxy_relay
 from container_proxy_relay import (
     LoopbackUnixRelay,
     RELAY_FAILURE_MARKER,
@@ -378,6 +381,250 @@ class LoopbackUnixRelayTests(unittest.TestCase):
             stderr,
         )
         self.assertEqual(stdout, "")
+
+
+class RelayCliInProcessTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.socket_path = self.root / "proxy.sock"
+
+    def test_main_runs_child_and_restores_signal_handlers(self):
+        server = UnixTestServer(self.socket_path, mode="echo")
+        self.addCleanup(server.stop)
+        port = _free_tcp_port()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = container_proxy_relay.main(
+                [
+                    "--port",
+                    str(port),
+                    "--unix-socket",
+                    str(self.socket_path),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "import time; time.sleep(0.15)",
+                ]
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_main_missing_proxy_socket_fails_closed_in_process(self):
+        port = _free_tcp_port()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = container_proxy_relay.main(
+                [
+                    "--port",
+                    str(port),
+                    "--unix-socket",
+                    str(self.root / "missing.sock"),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                ]
+            )
+        self.assertEqual(code, 125)
+        self.assertIn(RELAY_FAILURE_MARKER, stderr.getvalue())
+        self.assertIn("unix_socket_unavailable", stderr.getvalue())
+
+    def test_main_relay_bind_failure_fails_closed(self):
+        server = UnixTestServer(self.socket_path, mode="echo")
+        self.addCleanup(server.stop)
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        self.addCleanup(holder.close)
+        port = int(holder.getsockname()[1])
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = container_proxy_relay.main(
+                [
+                    "--port",
+                    str(port),
+                    "--unix-socket",
+                    str(self.socket_path),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    "pass",
+                ]
+            )
+        self.assertEqual(code, 125)
+        self.assertIn("relay_start_failed", stderr.getvalue())
+
+    def test_main_command_start_failure_fails_closed(self):
+        server = UnixTestServer(self.socket_path, mode="echo")
+        self.addCleanup(server.stop)
+        port = _free_tcp_port()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = container_proxy_relay.main(
+                [
+                    "--port",
+                    str(port),
+                    "--unix-socket",
+                    str(self.socket_path),
+                    "--",
+                    str(self.root / "missing-container-command"),
+                ]
+            )
+        self.assertEqual(code, 125)
+        self.assertIn("command_start_failed", stderr.getvalue())
+
+    def test_main_rejects_invalid_arguments(self):
+        invalid_argvs = [
+            ["--port", "0", "--unix-socket", "x", "--", "true"],
+            ["--port", "70000", "--unix-socket", "x", "--", "true"],
+            [
+                "--port",
+                "18080",
+                "--unix-socket",
+                "x",
+                "--failure-exit-code",
+                "0",
+                "--",
+                "true",
+            ],
+            ["--port", "18080", "--unix-socket", "x"],
+        ]
+        for argv in invalid_argvs:
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    container_proxy_relay.main(argv)
+        with self.assertRaises(ValueError):
+            container_proxy_relay.main(
+                [
+                    "--port",
+                    "18080",
+                    "--unix-socket",
+                    "x",
+                    "--health-interval",
+                    "0",
+                    "--",
+                    "true",
+                ]
+            )
+        with self.assertRaises(ValueError):
+            container_proxy_relay.main(
+                [
+                    "--port",
+                    "18080",
+                    "--unix-socket",
+                    "x",
+                    "--terminate-grace",
+                    "-1",
+                    "--",
+                    "true",
+                ]
+            )
+
+    def test_main_monitor_stops_child_on_proxy_loss(self):
+        server = UnixTestServer(self.socket_path, mode="echo")
+        self.addCleanup(server.stop)
+        marker = self.root / "child-started"
+        child_code = (
+            f"import pathlib, time; pathlib.Path({str(marker)!r}).write_text('x'); "
+            "time.sleep(30)"
+        )
+        port = _free_tcp_port()
+
+        def remove_proxy():
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and not marker.exists():
+                time.sleep(0.01)
+            server.stop(close_connections=False)
+            try:
+                self.socket_path.unlink()
+            except OSError:
+                pass
+
+        remover = threading.Thread(target=remove_proxy, daemon=True)
+        remover.start()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = container_proxy_relay.main(
+                [
+                    "--port",
+                    str(port),
+                    "--unix-socket",
+                    str(self.socket_path),
+                    "--health-interval",
+                    "0.05",
+                    "--terminate-grace",
+                    "0.2",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    child_code,
+                ]
+            )
+        remover.join(timeout=2.0)
+        self.assertEqual(code, 125)
+        self.assertIn(RELAY_FAILURE_MARKER, stderr.getvalue())
+        self.assertTrue(
+            "unix_socket_lost" in stderr.getvalue()
+            or "unix_socket_error" in stderr.getvalue(),
+            stderr.getvalue(),
+        )
+
+    def test_start_is_idempotent_and_stop_blocks_probe_and_restart(self):
+        relay = LoopbackUnixRelay(
+            unix_socket_path=self.socket_path,
+            idle_timeout=1.0,
+        )
+        relay.start()
+        self.assertIs(relay.start(), relay)
+        relay.stop()
+        relay.stop()
+        healthy, reason = relay.probe_unix_socket()
+        self.assertFalse(healthy)
+        self.assertIn("not running", reason)
+        with self.assertRaises(RuntimeError):
+            relay.start()
+
+    def test_terminate_child_handles_exited_and_sigterm_ignoring_processes(self):
+        exited = subprocess.Popen([sys.executable, "-c", "pass"])
+        exited.wait(timeout=2.0)
+        container_proxy_relay._terminate_child(exited, 0.1)
+        self.assertIsNotNone(exited.poll())
+
+        stubborn = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import signal, sys, time; "
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "print('ready', flush=True); time.sleep(30)",
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        self.addCleanup(lambda: stubborn.poll() is None and stubborn.kill())
+        self.addCleanup(lambda: stubborn.stdout and stubborn.stdout.close())
+        line = stubborn.stdout.readline().strip() if stubborn.stdout else ""
+        self.assertEqual(line, "ready")
+        container_proxy_relay._terminate_child(stubborn, 0.1)
+        self.assertIsNotNone(stubborn.poll())
+
+    def test_print_failure_sanitizes_code_and_reason(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            container_proxy_relay._print_failure(
+                "bad code!", "line\x00with\r\ncontrol"
+            )
+        self.assertIn(RELAY_FAILURE_MARKER, stderr.getvalue())
+        self.assertIn("bad_code_", stderr.getvalue())
+        self.assertNotIn("\x00", stderr.getvalue())
+
+        empty = io.StringIO()
+        with contextlib.redirect_stderr(empty):
+            container_proxy_relay._print_failure("", "")
+        self.assertIn("relay_failed", empty.getvalue())
 
 
 if __name__ == "__main__":

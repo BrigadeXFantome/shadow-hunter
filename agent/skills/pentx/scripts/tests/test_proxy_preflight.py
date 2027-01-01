@@ -32,6 +32,9 @@ from proxy_preflight import (
     ACTION_SWITCH_PROFILE,
     ACTION_USE_EXISTING,
     ProxyPreflight,
+    ProxyPreflightError,
+    run_isolated_proxy_preflight,
+    run_local_proxy_preflight,
 )
 from runtime_contracts import ActorRef, BranchLease, ExecutionContext
 from traffic_proxy import LocalTrafficProxy, ProxyDecision
@@ -763,6 +766,591 @@ class BackendPreflightIntegrationTests(ProxyPreflightTestBase):
         self.assertFalse(result.policy_blocked)
         commands = [call[1] for call in runner.calls if len(call) > 1]
         self.assertIn("create", commands)
+
+
+class ProxyPreflightConfigurationTests(ProxyPreflightTestBase):
+    def isolated_config(self, fixture, **overrides):
+        values = {
+            "profile": PROFILE_ISOLATED,
+            "runtime_dir": fixture.runtime_dir,
+            "proxy_socket_path": fixture.socket_path,
+            "relay_helper_path": fixture.helper_path,
+            "relay_helper_sha256": fixture.helper_sha256,
+            "interactive": False,
+        }
+        values.update(overrides)
+        return ProxyPreflight(**values)
+
+    def test_from_mapping_from_environment_and_run_wrappers(self):
+        fixture = self.fixture(name="env-runtime")
+        env = {
+            "PENTX_PROXY_RUNTIME_DIR": str(fixture.runtime_dir),
+            "PENTX_PROXY_RELAY_SHA256": fixture.helper_sha256,
+            "PENTX_PROXY_PREFLIGHT_EVIDENCE": str(self.journal_path),
+            "PENTX_PROXY_PREFLIGHT_INTERACTIVE": "on",
+            "PENTX_PROXY_ALLOWED_ENDPOINTS": json.dumps(
+                {"approved": {"proxy_url": "http://127.0.0.1:8888"}}
+            ),
+        }
+        preflight = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env=env,
+        )
+        self.assertEqual(preflight.runtime_dir, fixture.runtime_dir)
+        self.assertEqual(preflight.proxy_socket_path, fixture.socket_path)
+        self.assertEqual(preflight.relay_helper_path, fixture.helper_path)
+        self.assertEqual(preflight.evidence_path, self.journal_path)
+        self.assertIs(preflight.interactive, True)
+        self.assertEqual(
+            preflight.allowed_endpoints["approved"]["proxy_url"],
+            "http://127.0.0.1:8888",
+        )
+        result = preflight.evaluate()
+        self.assertTrue(result.allowed, result.error)
+        self.assertEqual(result.action, ACTION_USE_EXISTING)
+        self.assertEqual(len(self.events()), 1)
+
+        xdg = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={"XDG_RUNTIME_DIR": "/tmp/pentx-xdg-test"},
+            interactive=False,
+        )
+        expected_runtime = Path("/tmp/pentx-xdg-test") / "pentx"
+        self.assertEqual(xdg.runtime_dir, expected_runtime)
+        self.assertEqual(xdg.proxy_socket_path, expected_runtime / "proxy.sock")
+        self.assertEqual(xdg.relay_helper_path, expected_runtime / "proxy-relay")
+
+        with self.assertRaises(ProxyPreflightError):
+            ProxyPreflight.from_environment(
+                PROFILE_ISOLATED,
+                source_env={"PENTX_PROXY_ALLOWED_ENDPOINTS": "{not-json"},
+                interactive=False,
+            )
+
+        reader = SequenceInput([])
+        writer = lambda _text: None
+        mapped = ProxyPreflight.from_mapping(
+            {
+                "runtime_dir": fixture.runtime_dir,
+                "relay_helper_sha256": fixture.helper_sha256,
+            },
+            profile=PROFILE_ISOLATED,
+            interactive=False,
+            input_fn=reader,
+            output_fn=writer,
+            evidence_path=self.journal_path,
+        )
+        self.assertIs(mapped.input_fn, reader)
+        self.assertIs(mapped.output_fn, writer)
+        self.assertEqual(mapped.profile, PROFILE_ISOLATED)
+        self.assertFalse(mapped.interactive)
+        self.assertTrue(mapped.evaluate().allowed)
+        with self.assertRaises(ProxyPreflightError):
+            ProxyPreflight.from_mapping([])
+        with self.assertRaises(ProxyPreflightError):
+            ProxyPreflight.from_mapping({"unknown_key": True})
+
+        wrapper_env = {
+            "PENTX_PROXY_RUNTIME_DIR": str(fixture.runtime_dir),
+            "PENTX_PROXY_RELAY_SHA256": fixture.helper_sha256,
+        }
+        isolated_wrapper = run_isolated_proxy_preflight(
+            source_env=wrapper_env,
+            interactive=False,
+        )
+        self.assertTrue(isolated_wrapper.allowed, isolated_wrapper.error)
+        self.assertEqual(isolated_wrapper.action, ACTION_USE_EXISTING)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            local_wrapper = run_local_proxy_preflight(
+                source_env={"PENTX_PROXY_ALLOW_LOCAL_WITHOUT_PROXY": "1"},
+                interactive=False,
+            )
+        self.assertTrue(local_wrapper.allowed, local_wrapper.error)
+        self.assertEqual(local_wrapper.action, ACTION_CONTINUE_WITHOUT_PROXY)
+
+    def test_environment_start_commands_validate_and_report_errors(self):
+        host = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={
+                "PENTX_PROXY_START_COMMAND": f"{sys.executable} -c pass",
+            },
+            interactive=False,
+        )
+        self.assertTrue(host.start_host_proxy())
+        local = ProxyPreflight.from_environment(
+            PROFILE_LOCAL_CONSTRAINED,
+            source_env={
+                "PENTX_LOCAL_PROXY_START_COMMAND": f"{sys.executable} -c pass",
+            },
+            interactive=False,
+        )
+        self.assertTrue(local.start_local_proxy())
+
+        absent = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={"PENTX_PROXY_START_COMMAND": "   "},
+            interactive=False,
+        )
+        self.assertIsNone(absent.start_host_proxy)
+
+        failing = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={
+                "PENTX_PROXY_START_COMMAND": (
+                    f"{sys.executable} -c 'import sys; sys.exit(4)'"
+                ),
+            },
+            interactive=False,
+        )
+        with self.assertRaises(ProxyPreflightError):
+            failing.start_host_proxy()
+
+        malformed = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={"PENTX_PROXY_START_COMMAND": "'unterminated"},
+            interactive=False,
+        )
+        with self.assertRaises(ProxyPreflightError):
+            malformed.start_host_proxy()
+
+        missing = ProxyPreflight.from_environment(
+            PROFILE_ISOLATED,
+            source_env={
+                "PENTX_PROXY_START_COMMAND": str(self.root / "missing-starter"),
+            },
+            interactive=False,
+        )
+        with self.assertRaises(ProxyPreflightError):
+            missing.start_host_proxy()
+
+    def test_socket_and_helper_validation_reports_specific_failures(self):
+        wide_dir = self.fixture(name="wide-dir", dir_mode=0o755)
+        wide_result = self.isolated_config(wide_dir).evaluate()
+        self.assertFalse(wide_result.allowed)
+        self.assertIn("must be private (0700)", wide_result.error)
+
+        stale = self.fixture(name="stale-socket", create_socket=False)
+        stale_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stale_sock.bind(str(stale.socket_path))
+        stale_sock.close()
+        os.chmod(stale.socket_path, 0o600)
+        stale_result = self.isolated_config(stale).evaluate()
+        self.assertFalse(stale_result.allowed)
+        self.assertIn("is not active", stale_result.error)
+
+        regular = self.fixture(name="regular-socket", create_socket=False)
+        regular.socket_path.write_text("not-a-socket", encoding="utf-8")
+        os.chmod(regular.socket_path, 0o600)
+        regular_result = self.isolated_config(regular).evaluate()
+        self.assertFalse(regular_result.allowed)
+        self.assertIn("not a Unix socket", regular_result.error)
+
+        linked = self.fixture(name="linked-socket", create_socket=False)
+        target = self.root / "socket-target"
+        target.write_text("target", encoding="utf-8")
+        os.symlink(target, linked.socket_path)
+        linked_result = self.isolated_config(linked).evaluate()
+        self.assertFalse(linked_result.allowed)
+        self.assertIn("must not be a symlink", linked_result.error)
+
+        helper_cases = []
+
+        symlink_helper = self.fixture(name="helper-symlink")
+        target_helper = self.root / "helper-target"
+        target_helper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        os.chmod(target_helper, 0o700)
+        symlink_helper.helper_path.unlink()
+        os.symlink(target_helper, symlink_helper.helper_path)
+        helper_cases.append((symlink_helper, symlink_helper.helper_sha256, "must not be a symlink"))
+
+        directory_helper = self.fixture(name="helper-dir")
+        directory_helper.helper_path.unlink()
+        directory_helper.helper_path.mkdir()
+        helper_cases.append((directory_helper, directory_helper.helper_sha256, "not a regular file"))
+
+        writable_helper = self.fixture(name="helper-writable")
+        os.chmod(writable_helper.helper_path, 0o720)
+        helper_cases.append((writable_helper, writable_helper.helper_sha256, "group/world writable"))
+
+        nonexec_helper = self.fixture(name="helper-nonexec")
+        os.chmod(nonexec_helper.helper_path, 0o600)
+        helper_cases.append((nonexec_helper, nonexec_helper.helper_sha256, "not executable"))
+
+        empty_helper = self.fixture(name="helper-empty")
+        empty_helper.helper_path.write_text("", encoding="utf-8")
+        os.chmod(empty_helper.helper_path, 0o700)
+        helper_cases.append((empty_helper, empty_helper.helper_sha256, "invalid size"))
+
+        missing_pin = self.fixture(name="helper-no-pin")
+        malformed_pin = self.fixture(name="helper-bad-pin")
+
+        for fixture, sha, expected in helper_cases:
+            with self.subTest(fixture=fixture.runtime_dir.name):
+                result = self.isolated_config(
+                    fixture, relay_helper_sha256=sha
+                ).evaluate()
+                self.assertFalse(result.allowed)
+                self.assertIn(expected, result.error)
+                fixture.close()
+
+        no_pin_result = self.isolated_config(
+            missing_pin, relay_helper_sha256=""
+        ).evaluate()
+        self.assertFalse(no_pin_result.allowed)
+        self.assertIn("SHA-256 pin is missing", no_pin_result.error)
+        self.assertIn("relay_helper_sha256", no_pin_result.missing)
+
+        bad_pin_result = self.isolated_config(
+            malformed_pin, relay_helper_sha256="not-a-sha"
+        ).evaluate()
+        self.assertFalse(bad_pin_result.allowed)
+        self.assertIn("SHA-256 pin is malformed", bad_pin_result.error)
+
+    def test_allowed_endpoint_normalization_accepts_supported_forms_and_rejects_invalid(self):
+        preflight = ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            allowed_endpoints=[
+                "http://127.0.0.1:8888",
+                "/tmp/pentx-endpoint.sock",
+                "unix:///tmp/pentx-unix.sock",
+                {"name": "named", "proxy_url": "http://127.0.0.1:9999"},
+            ],
+        )
+        self.assertEqual(
+            preflight.allowed_endpoints["0"],
+            {"proxy_url": "http://127.0.0.1:8888"},
+        )
+        self.assertEqual(
+            preflight.allowed_endpoints["1"],
+            {"socket_path": "/tmp/pentx-endpoint.sock"},
+        )
+        self.assertEqual(
+            preflight.allowed_endpoints["2"],
+            {"socket_path": "/tmp/pentx-unix.sock"},
+        )
+        self.assertEqual(
+            preflight.allowed_endpoints["named"]["proxy_url"],
+            "http://127.0.0.1:9999",
+        )
+        invalid_inputs = [
+            42,
+            [123],
+            {"": {"proxy_url": "http://127.0.0.1:8080"}},
+            {
+                "first": {"name": "duplicate", "proxy_url": "http://127.0.0.1:8080"},
+                "second": {"name": "duplicate", "proxy_url": "http://127.0.0.1:8081"},
+            },
+        ]
+        for invalid in invalid_inputs:
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ProxyPreflightError):
+                    ProxyPreflight(profile=PROFILE_ISOLATED, allowed_endpoints=invalid)
+
+    def test_endpoint_descriptor_validation_branches_in_interactive_selection(self):
+        fixture = self.fixture(name="descriptor-valid")
+        missing = self.root / "missing-descriptor-runtime"
+        missing.mkdir(mode=0o700)
+        outputs = []
+        endpoints = {
+            "inactive": {
+                "active": False,
+                "socket_path": str(fixture.socket_path),
+            },
+            "validator-false": {
+                "validator": lambda: False,
+                "socket_path": str(fixture.socket_path),
+            },
+            "validator-raises": {
+                "validator": lambda: 1 / 0,
+                "socket_path": str(fixture.socket_path),
+            },
+            "url-only": {"proxy_url": "http://127.0.0.1:8080"},
+            "no-socket": {"name": "no-socket"},
+            "valid-with-url": {
+                "proxy_url": "http://127.0.0.1:8080",
+                "socket_path": str(fixture.socket_path),
+                "relay_helper": str(fixture.helper_path),
+                "helper_sha256": fixture.helper_sha256,
+            },
+        }
+        choices = ["2"]
+        for name in (
+            "inactive",
+            "validator-false",
+            "validator-raises",
+            "url-only",
+            "no-socket",
+            "valid-with-url",
+        ):
+            choices.extend([name, "2"] if name != "valid-with-url" else [name])
+        preflight = ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            runtime_dir=missing,
+            proxy_socket_path=missing / "proxy.sock",
+            relay_helper_path=missing / "proxy-relay",
+            relay_helper_sha256="",
+            allowed_endpoints=endpoints,
+            interactive=True,
+            input_fn=SequenceInput(choices),
+            output_fn=outputs.append,
+        )
+        result = preflight.evaluate()
+        self.assertTrue(result.allowed, result.error)
+        self.assertEqual(result.action, ACTION_SELECT_ENDPOINT)
+        self.assertEqual(result.proxy_socket, str(fixture.socket_path))
+        joined = "\n".join(outputs)
+        self.assertIn("not active", joined)
+        self.assertIn("failed validation", joined)
+        self.assertIn("must provide a Unix socket", joined)
+        self.assertIn("does not provide a proxy socket", joined)
+
+    def test_host_proxy_starter_signatures_results_and_failures(self):
+        fixture = self.fixture(name="starter-runtime", create_socket=False)
+        captured = []
+
+        def one_argument_starter(config):
+            captured.append(config)
+            fixture.start_socket()
+            return {
+                "proxy_socket": fixture.socket_path,
+                "relay_helper": fixture.helper_path,
+                "helper_sha256": fixture.helper_sha256,
+            }
+
+        preflight = self.isolated_config(
+            fixture,
+            interactive=True,
+            input_fn=SequenceInput(["1"]),
+            output_fn=lambda _text: None,
+            start_host_proxy=one_argument_starter,
+            mission_policy={"id": "policy-1"},
+            mission_scope={"version": 2},
+            correlation={"mission_id": "mission-1"},
+        )
+        result = preflight.evaluate()
+        self.assertTrue(result.allowed, result.error)
+        self.assertEqual(result.action, ACTION_START_PROXY)
+        self.assertEqual(captured[0]["mission_policy"], {"id": "policy-1"})
+        self.assertEqual(captured[0]["mission_scope"], {"version": 2})
+        self.assertEqual(captured[0]["correlation"], {"mission_id": "mission-1"})
+
+        valid = self.fixture(name="starter-path-valid")
+        missing = self.fixture(name="starter-path-missing", create_socket=False)
+        path_preflight = ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            runtime_dir=missing.runtime_dir,
+            proxy_socket_path=missing.socket_path,
+            relay_helper_path=valid.helper_path,
+            relay_helper_sha256=valid.helper_sha256,
+            interactive=True,
+            input_fn=SequenceInput(["1"]),
+            output_fn=lambda _text: None,
+            start_host_proxy=lambda: str(valid.socket_path),
+        )
+        self.assertTrue(path_preflight.evaluate().allowed)
+
+        raising = self.isolated_config(
+            fixture,
+            proxy_socket_path=fixture.runtime_dir / "absent.sock",
+            interactive=True,
+            input_fn=SequenceInput(["1"]),
+            output_fn=lambda _text: None,
+            start_host_proxy=lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+        )
+        raised_result = raising.evaluate()
+        self.assertFalse(raised_result.allowed)
+        self.assertEqual(raised_result.action, ACTION_REFUSE)
+        self.assertEqual(raised_result.reason_code, "proxy_start_failed")
+        self.assertIn("boom", raised_result.error)
+
+        revalidation = ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            runtime_dir=missing.runtime_dir,
+            proxy_socket_path=missing.socket_path,
+            relay_helper_path=missing.helper_path,
+            relay_helper_sha256=missing.helper_sha256,
+            interactive=True,
+            input_fn=SequenceInput(["1"]),
+            output_fn=lambda _text: None,
+            start_host_proxy=lambda: {},
+        )
+        revalidation_result = revalidation.evaluate()
+        self.assertFalse(revalidation_result.allowed)
+        self.assertEqual(revalidation_result.action, ACTION_REFUSE)
+        self.assertEqual(
+            revalidation_result.reason_code,
+            "proxy_start_revalidation_failed",
+        )
+
+        no_callback = self.isolated_config(
+            fixture,
+            proxy_socket_path=fixture.runtime_dir / "absent.sock",
+        )
+        with self.assertRaises(ProxyPreflightError):
+            no_callback._invoke_host_starter()
+
+    def test_interactive_eof_invalid_selection_limits_and_implicit_io(self):
+        fixture = self.fixture(name="eof-runtime", create_socket=False)
+        eof = self.isolated_config(
+            fixture,
+            interactive=True,
+            input_fn=SequenceInput([]),
+            output_fn=lambda _text: None,
+        )
+        eof_result = eof.evaluate()
+        self.assertFalse(eof_result.allowed)
+        self.assertEqual(eof_result.action, ACTION_CANCEL)
+        self.assertEqual(eof_result.reason_code, "operator_cancelled_eof")
+
+        implicit = self.isolated_config(
+            fixture,
+            interactive=True,
+        )
+        with mock.patch("builtins.input", return_value="4") as input_mock:
+            with mock.patch("builtins.print") as print_mock:
+                implicit_result = implicit.evaluate()
+        self.assertEqual(input_mock.call_count, 1)
+        self.assertTrue(print_mock.called)
+        self.assertEqual(implicit_result.action, ACTION_CANCEL)
+        self.assertEqual(implicit_result.reason_code, "operator_cancelled")
+
+        invalid = self.isolated_config(
+            fixture,
+            interactive=True,
+            input_fn=SequenceInput(["invalid"] * 8),
+            output_fn=lambda _text: None,
+        )
+        invalid_result = invalid.evaluate()
+        self.assertFalse(invalid_result.allowed)
+        self.assertEqual(invalid_result.reason_code, "invalid_selection_limit")
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            local_eof = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=True,
+                interactive=True,
+                input_fn=SequenceInput([]),
+                output_fn=lambda _text: None,
+            )
+            local_eof_result = local_eof.evaluate()
+            self.assertEqual(local_eof_result.action, ACTION_CANCEL)
+            self.assertEqual(
+                local_eof_result.reason_code,
+                "operator_cancelled_eof",
+            )
+            local_invalid = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=False,
+                interactive=True,
+                input_fn=SequenceInput(["invalid"] * 8),
+                output_fn=lambda _text: None,
+            )
+            local_invalid_result = local_invalid.evaluate()
+            self.assertEqual(local_invalid_result.action, ACTION_CANCEL)
+            self.assertEqual(
+                local_invalid_result.reason_code,
+                "invalid_selection_limit",
+            )
+
+    def test_local_start_proxy_branches_cover_failure_fallback_and_validation(self):
+        def raising_starter():
+            raise RuntimeError("local boom")
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            raising = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=False,
+                interactive=True,
+                input_fn=SequenceInput(["1"]),
+                output_fn=lambda _text: None,
+                start_local_proxy=raising_starter,
+            )
+            raised = raising.evaluate()
+            self.assertFalse(raised.allowed)
+            self.assertEqual(raised.action, ACTION_REFUSE)
+            self.assertEqual(raised.reason_code, "local_proxy_start_failed")
+            self.assertIn("local boom", raised.error)
+
+            no_url = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=False,
+                interactive=True,
+                input_fn=SequenceInput(["1"]),
+                output_fn=lambda _text: None,
+                start_local_proxy=lambda: None,
+            )
+            missing = no_url.evaluate()
+            self.assertFalse(missing.allowed)
+            self.assertEqual(missing.action, ACTION_REFUSE)
+            self.assertEqual(missing.reason_code, "local_proxy_url_missing")
+
+            invalid_url = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=False,
+                interactive=True,
+                input_fn=SequenceInput(["1"]),
+                output_fn=lambda _text: None,
+                start_local_proxy=lambda: "ftp://127.0.0.1:8080",
+            )
+            invalid = invalid_url.evaluate()
+            self.assertFalse(invalid.allowed)
+            self.assertEqual(invalid.action, ACTION_REFUSE)
+            self.assertEqual(invalid.reason_code, "invalid_local_proxy_url")
+
+        def configure_environment_proxy():
+            os.environ["HTTP_PROXY"] = "http://127.0.0.1:8888"
+            return None
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            fallback = ProxyPreflight(
+                profile=PROFILE_LOCAL_CONSTRAINED,
+                allow_local_without_proxy=False,
+                interactive=True,
+                input_fn=SequenceInput(["1"]),
+                output_fn=lambda _text: None,
+                start_local_proxy=configure_environment_proxy,
+            )
+            fallback_result = fallback.evaluate()
+            self.assertTrue(fallback_result.allowed, fallback_result.error)
+            self.assertEqual(fallback_result.action, ACTION_START_PROXY)
+            self.assertEqual(
+                fallback_result.proxy_url,
+                "http://127.0.0.1:8888",
+            )
+
+    def test_default_effective_paths_invalid_profile_and_interactive_fallback(self):
+        preflight = ProxyPreflight(profile=PROFILE_ISOLATED, interactive=False)
+        self.assertEqual(
+            preflight._effective_runtime_dir,
+            Path(tempfile.gettempdir()) / "pentx-proxy",
+        )
+        self.assertEqual(
+            preflight._effective_proxy_socket,
+            preflight._effective_runtime_dir / "proxy.sock",
+        )
+        self.assertEqual(
+            preflight._effective_relay_helper,
+            preflight._effective_runtime_dir / "proxy-relay",
+        )
+        socket_only = ProxyPreflight(
+            profile=PROFILE_ISOLATED,
+            proxy_socket_path="/tmp/pentx-effective/proxy.sock",
+        )
+        self.assertEqual(
+            socket_only._effective_runtime_dir,
+            Path("/tmp/pentx-effective"),
+        )
+        self.assertEqual(
+            socket_only._effective_relay_helper,
+            Path("/tmp/pentx-effective/proxy-relay"),
+        )
+        preflight.profile = "unsupported"
+        with self.assertRaises(ProxyPreflightError):
+            preflight.evaluate()
+        with mock.patch("sys.stdin") as stdin, mock.patch("sys.stdout") as stdout:
+            stdin.isatty.side_effect = OSError("closed")
+            stdout.isatty.return_value = True
+            self.assertFalse(preflight._is_interactive(None))
 
 
 class HostProxyUnixSocketTests(ProxyPreflightTestBase):

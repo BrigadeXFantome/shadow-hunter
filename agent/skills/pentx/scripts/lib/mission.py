@@ -3354,6 +3354,18 @@ class MissionController:
                 resolver=self.scope_resolver,
             )
             evidence_path = self.mission_dir / "network-evidence.jsonl"
+            unix_socket_raw = str(
+                os.environ.get("PENTX_PROXY_SOCKET", "") or ""
+            ).strip()
+            if unix_socket_raw:
+                unix_socket_path: Optional[Path] = Path(unix_socket_raw)
+            else:
+                runtime_raw = str(
+                    os.environ.get("PENTX_PROXY_RUNTIME_DIR", "") or ""
+                ).strip()
+                unix_socket_path = (
+                    Path(runtime_raw) / "proxy.sock" if runtime_raw else None
+                )
             proxy = LocalTrafficProxy(
                 evidence_path,
                 mission_id=mission_id,
@@ -3362,6 +3374,7 @@ class MissionController:
                 actor="agent:mission-controller",
                 context_provider=self._traffic_proxy_context,
                 upstream_proxy=self.proxy_url,
+                unix_socket_path=unix_socket_path,
             )
             proxy.start()
             proxy.install_environment()

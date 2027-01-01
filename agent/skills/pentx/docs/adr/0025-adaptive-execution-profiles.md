@@ -226,8 +226,10 @@ container.
   AppArmor/SELinux enablement (from runtime info or host kernel facts);
   unsupported hosts still cannot use isolated execution, and remote execution
   remains deferred.
-- The ADR-0020 proxy relay inside a `--network=none` container is not yet
-  functional; proxy traffic fails closed until an approved relay is available.
+- E3a.3 adds a checksum-pinned loopback relay that bridges container
+  `127.0.0.1` traffic to the host traffic proxy's Unix socket mounted
+  read-only; relay loss, lease expiry, or timeout stops the container
+  fail-closed, and host evidence records metadata only.
 - Process-group and pipe-draining logic is more complex than a plain
   subprocess call, and output beyond the configured cap is intentionally lost
   after being drained.

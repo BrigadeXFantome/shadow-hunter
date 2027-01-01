@@ -10,6 +10,8 @@ import ipaddress
 import os
 import select
 import socket
+import socketserver
+import stat
 import threading
 import time
 import urllib.parse
@@ -17,7 +19,7 @@ import uuid
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, cast
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union, cast
 
 from network_evidence import (
     DECISION_ALLOW,
@@ -140,6 +142,7 @@ class ProxySnapshot:
     requests_denied: int
     requests_failed: int
     active_connections: int
+    unix_socket_path: str = ""
 
 
 def _normalize_policy_hash(value: Any, *, name: str) -> str:
@@ -524,6 +527,20 @@ class _ProxyHTTPServer(ThreadingHTTPServer):
         super().__init__(server_address, _ProxyRequestHandler)
 
 
+class _ProxyUnixServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    request_queue_size = 16
+    owner: "LocalTrafficProxy"
+
+    def __init__(self, socket_path: str, owner: "LocalTrafficProxy"):
+        self.owner = owner
+        super().__init__(socket_path, _ProxyRequestHandler)
+
+    def server_bind(self) -> None:
+        self.socket.bind(self.server_address)
+        self.server_address = self.socket.getsockname()
+
+
 class _ProxyRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "PentXProxy/1.0"
@@ -533,7 +550,7 @@ class _ProxyRequestHandler(BaseHTTPRequestHandler):
 
     @property
     def owner(self) -> "LocalTrafficProxy":
-        return cast(_ProxyHTTPServer, self.server).owner
+        return cast(Any, self.server).owner
 
     def log_message(self, format: str, *args: Any) -> None:
         return
@@ -599,6 +616,7 @@ class LocalTrafficProxy:
         connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
         io_timeout: float = DEFAULT_IO_TIMEOUT,
         on_failure: Optional[Callable[[str, str], None]] = None,
+        unix_socket_path: Optional[Union[str, Path]] = None,
     ):
         if not str(mission_id or "").strip():
             raise ProxyStartupError("mission_id is required")
@@ -653,6 +671,11 @@ class LocalTrafficProxy:
         self._action_contexts: List[Dict[str, Any]] = []
         self._server: Optional[_ProxyHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
+        self._unix_socket_path = (
+            None if unix_socket_path is None else Path(unix_socket_path)
+        )
+        self._unix_server: Optional[_ProxyUnixServer] = None
+        self._unix_thread: Optional[threading.Thread] = None
         self._stopping = False
         self._running = False
         self._failure_reason = ""
@@ -819,6 +842,54 @@ class LocalTrafficProxy:
                 if self._action_contexts:
                     self._action_contexts.pop()
 
+    def _bind_unix_server(self) -> Optional[_ProxyUnixServer]:
+        path = self._unix_socket_path
+        if path is None:
+            return None
+        raw = str(path)
+        if not raw or any(char in raw for char in ("\x00", "\n", "\r")):
+            raise ProxyStartupError("unix proxy socket path is invalid")
+        if len(raw.encode("utf-8")) > 103:
+            raise ProxyStartupError("unix proxy socket path is too long")
+        if path.is_symlink():
+            raise ProxyStartupError("unix proxy socket path must not be a symlink")
+        if path.exists():
+            raise ProxyStartupError("unix proxy socket path already exists")
+        parent = path.parent
+        if parent.is_symlink():
+            raise ProxyStartupError("unix proxy runtime directory must not be a symlink")
+        try:
+            if not parent.exists():
+                parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            parent_info = parent.lstat()
+        except OSError as exc:
+            raise ProxyStartupError(
+                f"cannot prepare unix proxy runtime directory: {exc}"
+            ) from exc
+        if not stat.S_ISDIR(parent_info.st_mode):
+            raise ProxyStartupError("unix proxy runtime directory is not a directory")
+        if stat.S_IMODE(parent_info.st_mode) & 0o077:
+            raise ProxyStartupError(
+                "unix proxy runtime directory must be private (0700)"
+            )
+        try:
+            server = _ProxyUnixServer(raw, self)
+        except OSError as exc:
+            raise ProxyStartupError(f"cannot bind unix proxy socket: {exc}") from exc
+        try:
+            os.chmod(raw, 0o600)
+        except OSError as exc:
+            try:
+                server.server_close()
+            except Exception:
+                pass
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            raise ProxyStartupError(f"cannot secure unix proxy socket: {exc}") from exc
+        return server
+
     def start(self) -> "LocalTrafficProxy":
         with self._lock:
             if self._running:
@@ -836,30 +907,60 @@ class LocalTrafficProxy:
             server = _ProxyHTTPServer((PROXY_BIND_HOST, 0), self)
         except OSError as exc:
             raise ProxyStartupError(f"cannot bind local traffic proxy: {exc}") from exc
+        try:
+            unix_server = self._bind_unix_server()
+        except Exception:
+            try:
+                server.server_close()
+            except Exception:
+                pass
+            raise
         thread = threading.Thread(
             target=server.serve_forever,
             kwargs={"poll_interval": 0.05},
             name="pentx-traffic-proxy",
             daemon=True,
         )
+        unix_thread = (
+            threading.Thread(
+                target=unix_server.serve_forever,
+                kwargs={"poll_interval": 0.05},
+                name="pentx-traffic-proxy-unix",
+                daemon=True,
+            )
+            if unix_server is not None
+            else None
+        )
         self._server = server
         self._thread = thread
+        self._unix_server = unix_server
+        self._unix_thread = unix_thread
         with self._lock:
             self._stopping = False
             self._running = True
         thread.start()
+        if unix_thread is not None:
+            unix_thread.start()
         return self
 
     def stop(self) -> None:
         with self._lock:
             server = self._server
             thread = self._thread
+            unix_server = self._unix_server
+            unix_thread = self._unix_thread
+            unix_path = self._unix_socket_path
             self._stopping = True
             self._running = False
             sockets = list(self._active_sockets)
         if server is not None:
             try:
                 server.shutdown()
+            except Exception:
+                pass
+        if unix_server is not None:
+            try:
+                unix_server.shutdown()
             except Exception:
                 pass
         for sock in sockets:
@@ -871,15 +972,27 @@ class LocalTrafficProxy:
                 sock.close()
             except OSError:
                 pass
-        if server is not None:
-            try:
-                server.server_close()
-            except Exception:
-                pass
+        for item in (server, unix_server):
+            if item is not None:
+                try:
+                    item.server_close()
+                except Exception:
+                    pass
         if thread is not None and thread.is_alive():
             thread.join(timeout=5.0)
+        if unix_thread is not None and unix_thread.is_alive():
+            unix_thread.join(timeout=5.0)
+        if unix_server is not None and unix_path is not None:
+            try:
+                info = unix_path.lstat()
+                if stat.S_ISSOCK(info.st_mode):
+                    unix_path.unlink()
+            except OSError:
+                pass
         self._server = None
         self._thread = None
+        self._unix_server = None
+        self._unix_thread = None
         self.restore_environment()
 
     def __enter__(self) -> "LocalTrafficProxy":
@@ -2027,6 +2140,11 @@ class LocalTrafficProxy:
             denied = self._requests_denied
             failed_requests = self._requests_failed
             failure_reason = self._failure_reason
+            unix_socket = (
+                str(self._unix_socket_path)
+                if self._unix_socket_path is not None and self._unix_server is not None
+                else ""
+            )
         return ProxySnapshot(
             status="ok" if running and not failed else ("failed" if failed else "stopped"),
             healthy=running and not failed,
@@ -2039,6 +2157,7 @@ class LocalTrafficProxy:
             requests_denied=denied,
             requests_failed=failed_requests,
             active_connections=active,
+            unix_socket_path=unix_socket,
         )
 
     def health(self) -> Dict[str, Any]:

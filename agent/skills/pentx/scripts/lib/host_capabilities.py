@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Tuple
@@ -26,6 +27,12 @@ ASSURANCE_UNAVAILABLE = "unavailable"
 LOCAL_BACKEND_NAME = "local-process-group"
 ISOLATED_BACKEND_NAME = "isolated-container"
 REMOTE_BACKEND_NAME = "remote-deferred"
+ISOLATED_RUNTIME_ENV = "PENTX_ISOLATED_RUNTIME"
+ISOLATED_IMAGE_ENV = "PENTX_ISOLATED_IMAGE"
+SUPPORTED_ISOLATED_RUNTIMES = ("podman", "docker")
+_DIGEST_IMAGE_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._/:+-]*@sha256:[0-9a-f]{64}$"
+)
 
 
 class ExecutionProfileError(ValueError):
@@ -120,9 +127,10 @@ def probe_host_capabilities(
 ) -> HostCapabilities:
     """Probe host facts without running commands or mutating the host.
 
-    E3a.1 implements only the bounded local backend. Container runtimes may be
-    reported for operator visibility, but isolated execution remains unavailable
-    until the ADR-0021 backend and its security review exist.
+    Isolated execution requires explicit operator approval via a supported
+    runtime name and a digest-pinned image, plus availability of that runtime
+    binary. The backend still verifies rootless/cgroup/seccomp/LSM properties
+    before starting any container and fails closed if verification fails.
     """
 
     env = os.environ if environ is None else environ
@@ -143,22 +151,57 @@ def probe_host_capabilities(
             container_runtime = candidate
             break
 
-    reasons = [
-        "isolated backend is not implemented or approved in E3a.1",
-        "remote execution backend is deferred",
-    ]
-    if container_runtime:
-        reasons.insert(
-            0,
-            f"{container_runtime} binary detected but isolated isolation is not verified or approved",
+    approved_runtime = str(env.get(ISOLATED_RUNTIME_ENV, "") or "").strip().lower()
+    approved_image = str(env.get(ISOLATED_IMAGE_ENV, "") or "").strip()
+    runtime_valid = approved_runtime in SUPPORTED_ISOLATED_RUNTIMES
+    image_valid = bool(approved_image) and _DIGEST_IMAGE_RE.fullmatch(
+        approved_image
+    ) is not None
+    approval_configured = runtime_valid and image_valid
+    approved_binary = (
+        _find_executable(approved_runtime, env, search_path)
+        if approval_configured
+        else ""
+    )
+    isolated_available = (
+        not termux
+        and not proot
+        and approval_configured
+        and bool(approved_binary)
+    )
+    reasons = []
+    if not isolated_available:
+        if termux or proot:
+            reasons.append(
+                "isolated execution is unavailable on Termux/PRoot; "
+                "local_constrained remains non-sandboxed"
+            )
+        elif not approval_configured:
+            reasons.append(
+                "isolated execution requires explicit approved "
+                "PENTX_ISOLATED_RUNTIME (podman/docker) and digest-pinned "
+                "PENTX_ISOLATED_IMAGE"
+            )
+        elif not approved_binary:
+            reasons.append(
+                f"approved container runtime '{approved_runtime}' binary is not available"
+            )
+        else:
+            reasons.append(
+                "isolated container runtime is not verified or approved"
+            )
+    if container_runtime and not isolated_available and approval_configured:
+        reasons.append(
+            f"{container_runtime} binary detected but isolated runtime verification failed"
         )
+    reasons.append("remote execution backend is deferred")
     return HostCapabilities(
         platform=host_platform,
         termux=termux,
         proot=proot,
         container_runtime=container_runtime,
         local_backend_available=True,
-        isolated_backend_available=False,
+        isolated_backend_available=isolated_available,
         remote_backend_available=False,
         reasons=tuple(reasons),
     )

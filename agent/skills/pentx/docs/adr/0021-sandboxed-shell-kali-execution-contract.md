@@ -50,8 +50,10 @@ or change current compensation behavior.
 
 ## Decision outcome
 
-An E3a implementation MUST provide an execution contract with all of the
-following properties:
+E3a.2 implements this contract through the strict rootless container backend
+(`isolated-container`, assurance `os-isolated`) documented in
+[ADR-0025](0025-adaptive-execution-profiles.md); any implementation MUST provide
+an execution contract with all of the following properties:
 
 - **Ephemeral isolated environment.** Each shell/Kali action runs in a fresh
   isolated container or equivalent OS sandbox, destroyed after the action.
@@ -219,6 +221,9 @@ following properties:
   [interfaces](../design/interfaces.md),
   [threat model](../design/threat-model.md),
   [testing](../dev/testing.md)
+- Implementation: [container backend](../../scripts/lib/container_backend.py),
+  [container tests](../../scripts/tests/test_container_backend.py),
+  [rootless CI workflow](../../../../../.github/workflows/e3a-container.yml)
 - Plan: [risks](../plan/risks.md) (R-24, R-28),
   [acceptance criteria](../plan/acceptance-criteria.md),
   [implementation plan](../plan/implementation-plan.md)

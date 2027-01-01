@@ -21,8 +21,10 @@ The runtime needs one explicit, persistable decision about how tool commands
 are executed, a backend identity distinct from the security assurance it
 provides, and a bounded local launcher that fails closed instead of silently
 falling back. E3a.0 captures that contract in documentation; E3a.1 implements
-the first bounded local backend. The isolated container backend remains
-unavailable and remote execution remains deferred.
+the first bounded local backend. E3a.2 implements the strict rootless isolated
+container backend (`isolated-container`) with explicit authority, bounded
+resources, redacted evidence and fail-closed cleanup; remote execution remains
+deferred.
 
 ## Decision drivers
 
@@ -66,10 +68,10 @@ The supported execution-profile values are:
 
 | Requested profile | Resolution |
 |---|---|
-| `isolated` | Select `isolated-container` with `os-isolated` assurance only when an approved isolated backend is available; otherwise raise a fail-closed unavailable error. MUST NOT fall back to `local_constrained`. |
+| `isolated` | Select `isolated-container` with `os-isolated` assurance only when an explicitly approved, reachable and verified rootless container runtime is available; otherwise raise a fail-closed unavailable error before creating any container. MUST NOT fall back to `local_constrained`. |
 | `local_constrained` | Select `local-process-group` with `non-sandboxed` assurance on the host. This is explicitly not a sandbox and has no host-isolation guarantee. |
 | `auto` | Select the available isolated backend when one is approved and available; otherwise select `local_constrained` and record that reason. If neither is available, fail closed. |
-| `remote` | Deferred. The `remote-deferred` identity is reserved but MUST fail closed as unavailable in E3a.1. |
+| `remote` | Deferred. The `remote-deferred` identity is reserved but MUST fail closed as unavailable in E3a.2. |
 
 There is no silent fallback from an unavailable explicit profile: selection
 fails closed and records why. A backend name identifies the implementation
@@ -94,10 +96,14 @@ selection once and persist it.
 The host probe MUST read environment and filesystem facts without launching a
 command or mutating the host. It detects platform, Termux, PRoot, and known
 container runtime binaries for visibility only. Detecting a container runtime
-does not make isolation available: E3a.1 MUST report
-`isolated_backend_available = False` and include an explanatory reason unless a
-reviewed ADR-0021 backend exists. An empty search path MUST NOT search the
-current working directory.
+does not make isolation available by itself: E3a.2 requires explicit operator
+approval through `PENTX_ISOLATED_RUNTIME` (`podman` or `docker`) and a
+digest-pinned `PENTX_ISOLATED_IMAGE`, plus the approved runtime binary, and
+Termux/PRoot always report isolated execution unavailable. The backend verifies
+rootless mode, cgroup v2, seccomp, AppArmor/SELinux and user-namespace-backed
+isolation through a bounded runtime info query before accepting work; probe
+output alone grants no execution authority. An empty search path MUST NOT search
+the current working directory.
 
 ### Unified bounded local backend
 
@@ -136,6 +142,56 @@ gate, approval, proxy, evidence, and network-policy controls enforced by the
 mission/runtime layers. It MUST NOT bypass those controls and MUST fail closed
 when the active network policy forbids subprocess execution.
 
+### Isolated container backend (E3a.2)
+
+The `isolated-container` backend is selected only for an `isolated` selection
+with `os-isolated` assurance and an explicit approved runtime configuration. It
+MUST fail closed without creating or starting a container when the runtime
+approval is missing, the image is not pinned by `sha256` digest, rootless mode
+is not proven, cgroup v2 is unavailable, seccomp is disabled, neither AppArmor
+nor SELinux is enabled, or the runtime binary is missing. Runtime verification
+is repeated before each execution; startup failures return an explicit failure
+and never fall back to `local_constrained`.
+
+Each isolated `ExecutionRequest` carries explicit authority and correlation:
+`ExecutionContext`, an active and unexpired `BranchLease` with its fencing
+epoch, matching `ActorRef`, `mission_id`, `branch_id`, `request_id`, `action_id`
+and mandate/scope/gate/budget approvals. Identity, holder, mission, branch and
+approval mismatches are rejected before `create`; the lease and authority are
+revalidated before `start` and near completion. `BranchLease` expiration,
+release, stale epoch, wrong actor or missing approval is a typed `126` policy
+block with no container creation. Correlation labels (`pentx.managed`,
+`pentx.mission_id`, `pentx.branch_id`, `pentx.actor_id`, `pentx.request_id`,
+`pentx.action_id`, `pentx.lease_id`, `pentx.lease_epoch`, `pentx.backend`,
+`pentx.assurance`, `pentx.image`, owner PID and bounded container name) are
+attached to every ephemeral container.
+
+The container is created with `--pull=never`, a read-only root filesystem,
+`--network=none`, dropped capabilities (`--cap-drop=ALL`), a non-root user,
+`no-new-privileges`, a digest-pinned image, bounded CPU/memory/pids/open-files/
+tmpfs limits, and only a bounded temporary workspace plus explicit read-only
+input artifacts. Host home directories, runtime sockets, credentials, `/proc`
+host views and arbitrary host paths are never mounted. Environment variables
+are explicit and filtered for secret material; host environment variables are
+never inherited. Input artifacts reject symlinks, traversal, sensitive paths and
+unsafe mount syntax. Direct target egress is blocked by `--network=none`;
+ADR-0020 proxy integration remains the only allowed traffic path and an
+unreachable proxy fails closed rather than allowing direct network access.
+
+Outputs and artifacts are bounded per stream and by artifact count/bytes and
+workspace bytes, secret-scanned and redacted through the findings-schema
+redactor before being returned. Each regular artifact is recorded by relative
+path, size, SHA-256 digest and source; an evidence digest binds correlation,
+image digest, limits, redacted output hashes, artifacts and cleanup outcome.
+Symlinks, non-regular files and filesystem boundary crossings fail closed.
+Timeout triggers a bounded `stop`, `kill` fallback and `rm -f`; every lifecycle
+path cleans up the container. Cleanup failure marks the result incomplete,
+surfaces an operator-visible error and blocks all new container starts until
+the failure is explicitly cleared. Startup reconciliation removes orphaned
+`pentx.managed=true` containers whose owner process is gone while preserving
+active owners, and reconciliation failure fails closed without creating a
+container.
+
 ## Consequences
 
 ### Positive
@@ -149,13 +205,19 @@ when the active network policy forbids subprocess execution.
   output, environment hygiene, and structured results across wrappers.
 - Capability probing and profile selection are deterministic and testable
   without side effects.
+- E3a.2 gives isolated execution an auditable rootless, digest-pinned, bounded
+  container lifecycle with explicit lease/actor/action authority and fail-closed
+  cleanup, reachable on Linux CI while remaining unavailable on Termux/PRoot.
 
 ### Negative
 
 - `local_constrained` does not isolate filesystem, credentials, or kernel
   resources; operators must treat it as a trusted-host execution mode.
-- E3a.1 does not deliver the container backend required by ADR-0021, and
-  remote execution remains deferred.
+- E3a.2 requires a verified rootless runtime, cgroup v2, seccomp and an
+  AppArmor/SELinux LSM; unsupported hosts still cannot use isolated execution,
+  and remote execution remains deferred.
+- The ADR-0020 proxy relay inside a `--network=none` container is not yet
+  functional; proxy traffic fails closed until an approved relay is available.
 - Process-group and pipe-draining logic is more complex than a plain
   subprocess call, and output beyond the configured cap is intentionally lost
   after being drained.
@@ -181,9 +243,11 @@ when the active network policy forbids subprocess execution.
 ## Security and operational impact
 
 - **Threat model impact:** local execution deliberately expands the trusted
-  computing base on hosts without an approved sandbox. It grants no new scope,
-  gate, mandate, or approval authority. Command arguments are shell-free,
-  output and duration are bounded, and child environments are minimized.
+  computing base on hosts without an approved sandbox, while E3a.2 adds a
+  rootless container boundary for isolated execution. Neither backend grants
+  scope, gate, mandate, or approval authority. Command arguments are shell-free,
+  output, artifacts, duration and resources are bounded, host credentials and
+  runtime sockets are excluded, and cleanup failures block new isolated starts.
 - **Failure mode and fail-closed behavior:** unavailable explicit profiles,
   policy-blocked subprocesses, invalid commands, invalid requests, spawn
   errors, missing working directories, workspace errors, and profile conflicts
@@ -193,8 +257,9 @@ when the active network policy forbids subprocess execution.
 - **Operator-visible changes:** `--execution-profile` accepts `auto`,
   `local_constrained`, `isolated`, and `remote`; `auto` is the default for
   compatibility. Selection metadata is persisted and exposed in mission
-  execution metadata. `isolated` and `remote` fail closed until their
-  backends are approved.
+  execution metadata. `isolated` requires an explicitly approved and verified
+  rootless runtime with a digest-pinned image; `remote` still fails closed as
+  unavailable.
 - **Migration and rollback:** existing missions without execution metadata
   adopt the current selection once; persisted missions require matching
   requested profile, selected profile, backend, and assurance on resume. A
@@ -229,6 +294,13 @@ when the active network policy forbids subprocess execution.
   reaped, and no longer alive, with return code `124` and a timeout marker.
 - CLI tests prove `--execution-profile` defaults to `auto`, forwards valid
   choices, and rejects unknown values with exit code `2`.
+- E3a.2 container tests prove runtime approval and rootless/cgroup v2/seccomp/LSM
+  verification, digest-pinned images, authority/lease validation before create
+  and near completion, strict container flags, read-only input mounts, secret
+  redaction and output/artifact/workspace bounds, timeout stop/kill/rm, cleanup
+  failure blocking, startup orphan reconciliation, and fail-closed runtime
+  errors. Opt-in integration tests exercise a real rootless Podman/Docker
+  runtime in CI; no test falls back to host networking or local execution.
 
 ## Links
 
@@ -240,4 +312,7 @@ when the active network policy forbids subprocess execution.
 - [Program status](../plan/status.md)
 - [Host capability probing](../../scripts/lib/host_capabilities.py)
 - [Unified execution backend](../../scripts/lib/execution_backend.py)
+- [Isolated container backend](../../scripts/lib/container_backend.py)
 - [Adaptive execution tests](../../scripts/tests/test_adaptive_execution.py)
+- [Container backend tests](../../scripts/tests/test_container_backend.py)
+- [Rootless container CI workflow](../../../../../.github/workflows/e3a-container.yml)

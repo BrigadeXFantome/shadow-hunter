@@ -4,9 +4,9 @@ Dernière mise à jour : 2026-12-31
 
 ## État courant
 
-**État courant (source unique de vérité, 2026-12-31) : `main` est à `9533a92`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3, Option A, D5, E2a et E2b sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est fusionné en docs-only via PR #94 (`ff11141`) : ADR-0018 est Accepté, ADR-0019 à ADR-0025 restent Proposés. E2a est fusionné via PR #95 (`773ad50`) : scope versionné immuable et hash-chaîné, `scope.propose` avec preuves/justification, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action/journal, API/CLI et tests dédiés. E2b est fusionné via PR #96 (`9533a92`). **E3a est implémenté sur la branche `feat/lot-e3a-adaptive-exec` (non fusionné, en attente de revue)** : ADR-0025 (E3a.0) et backend local borné E3a.1 (`local-process-group`, assurance `non-sandboxed`, sonde de capacités sans effet de bord, sélection persistée au démarrage de mission, CLI `--execution-profile`) ; le backend conteneur isolé ADR-0021 et l'exécution distante restent indisponibles/différés. E3b, E1 et E4 ne sont pas engagés.
+**État courant (source unique de vérité, 2026-12-31) : `main` est à `ef78b36`.** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3, Option A, D5, E2a, E2b et E3a.0/E3a.1 sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est fusionné en docs-only via PR #94 (`ff11141`) : ADR-0018 est Accepté, ADR-0019 à ADR-0025 restent Proposés. E2a est fusionné via PR #95 (`773ad50`) : scope versionné immuable et hash-chaîné, `scope.propose` avec preuves/justification, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action/journal, API/CLI et tests dédiés. E2b est fusionné via PR #96 (`9533a92`). E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde de capacités sans effet de bord, sélection persistée au démarrage de mission, CLI `--execution-profile`) sont fusionnés via PR #97 (`ef78b36`). **E3a.2 est implémenté sur la branche `feat/lot-e3a2-container-backend` (non fusionné, validé localement, en attente de revue)** : backend conteneur isolé ADR-0021 `isolated-container` avec runtime rootless approuvé et vérifié, image épinglée par digest, autorité/lease avant création et près de la complétion, limites de ressources, sorties/artefacts rédigés et bornés, nettoyage fail-closed et tests hermétiques/intégration opt-in ; l'exécution distante `remote` reste différée. E3b, E1 et E4 ne sont pas engagés.
 
-Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal) ; PR #94 (`ff11141`) fusionne D5 (cadre architectural, ADR-0018 à ADR-0024 et alignement documentaire) ; PR #95 (`773ad50`) fusionne E2a ; PR #96 (`9533a92`) fusionne E2b. Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
+Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal) ; PR #94 (`ff11141`) fusionne D5 (cadre architectural, ADR-0018 à ADR-0024 et alignement documentaire) ; PR #95 (`773ad50`) fusionne E2a ; PR #96 (`9533a92`) fusionne E2b ; PR #97 (`ef78b36`) fusionne E3a.0/E3a.1. Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
 
 ## Historique détaillé (sections datées)
 
@@ -396,23 +396,27 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 D5 est un lot **docs-only fusionné** dans `main` via PR #94 (`ff11141`), basé
 sur l'état Option A (`8bc510e`, PR #93). [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
 est Accepté ; les ADR-0019 à ADR-0025 restent Proposés. E2a est fusionné via
-PR #95 (`773ad50`) et E2b via PR #96 (`9533a92`). **E3a est implémenté sur
-`feat/lot-e3a-adaptive-exec` (en attente de revue, non fusionné)** : E3a.0
-ajoute [ADR-0025](../adr/0025-adaptive-execution-profiles.md) et son résumé ;
-E3a.1 livre le backend local borné `local-process-group` avec assurance
-`non-sandboxed`, la sonde de capacités sans effet de bord, la sélection
-persistée au démarrage de mission et CLI `--execution-profile`. Le backend
-conteneur isolé ADR-0021 et `remote` restent indisponibles/différés. E3b, E1
-et E4 ne sont ni planifiés, ni engagés, ni inclus dans S5. Toute implémentation
-supplémentaire exige la validation explicite d'un lot séparé. D2c reste
-différé ; les budgets ADR-0012 restent inchangés.
+PR #95 (`773ad50`), E2b via PR #96 (`9533a92`) et E3a.0/E3a.1 via PR #97
+(`ef78b36`). **E3a.2 est implémenté sur `feat/lot-e3a2-container-backend`
+(validé localement, en attente de revue, non fusionné)** : E3a.0/E3a.1 fusionnés livrent
+[ADR-0025](../adr/0025-adaptive-execution-profiles.md), son résumé, le backend
+local borné `local-process-group` avec assurance `non-sandboxed`, la sonde de
+capacités sans effet de bord, la sélection persistée au démarrage de mission et
+la CLI `--execution-profile`. E3a.2 ajoute le backend conteneur isolé
+`isolated-container` avec vérification runtime rootless/cgroup v2/seccomp/
+AppArmor-SELinux, image épinglée par digest, autorité/lease corrélés, limites
+bornées, rédaction des sorties/preuves, nettoyage fail-closed et réconciliation
+des orphelins ; `remote` reste différé. E3b, E1 et E4 ne sont ni planifiés, ni
+engagés, ni inclus dans S5. Toute implémentation supplémentaire exige la
+validation explicite d'un lot séparé. D2c reste différé ; les budgets ADR-0012
+restent inchangés.
 
 | ID | Proposition | Notes et cible |
 |---|---|---|
 | D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only fusionné via PR #94 (`ff11141`) : ADR-0018 Accepté, ADR-0019 à ADR-0025 Proposés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
 | E2a | Scope évolutif versionné et `scope.propose` | **GO prioritaire**, cible [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22. Fusionné via PR #95 (`773ad50`) : preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, rollback audité, intégration gate/mission/run-context/action, API/CLI, hors chemin chaud (gate p95 < 20 ms). |
 | E2b | Proxy trafic obligatoire et preuves réseau rejouables | Fusionné via PR #96 (`9533a92`), cible [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md), R-23. Proxy local-first zéro-config et preuves réseau rejouables ; échec fermé sur contournement/indisponibilité/preuve invalide, budgets ADR-0012 inchangés. |
-| E3a | Contrat d'exécution sandboxée shell/Kali et profils adaptatifs | **En revue sur `feat/lot-e3a-adaptive-exec`** : E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde sans effet de bord, sélection persistée, `--execution-profile`) ; cible initiale [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28. Le conteneur éphémère isolé et `remote` restent indisponibles/différés ; aucun repli hôte silencieux pour `isolated`. |
+| E3a | Contrat d'exécution sandboxée shell/Kali et profils adaptatifs | **E3a.0/E3a.1 fusionnés via PR #97 (`ef78b36`) ; E3a.2 validé localement sur `feat/lot-e3a2-container-backend`, en attente de revue** : E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde sans effet de bord, sélection persistée, `--execution-profile`) ; E3a.2 ajoute `isolated-container` (runtime rootless approuvé/vérifié, image épinglée, autorité/lease, limites, preuves rédigées, nettoyage fail-closed) ; cible initiale [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28. `remote` reste différé ; aucun repli hôte silencieux pour `isolated`. |
 | E3b | Outils/skills/MCP dynamiques en deux temps | **GO conditionnel après E3a/E2b**, cible [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), R-25. `tool.propose` en sandbox uniquement, puis analyse statique/validation/approbation explicite liée aux hashes avant promotion déclarative dans `ModuleRegistry` via handlers revus. |
 | E1 | Planificateur événementiel persistant | **GO étude/ADR ; implémentation après D5 dans un lot séparé**, cible [ADR-0023](../adr/0023-persistent-event-driven-planner.md), R-26. État/événements durables versionnés, replay déterministe, intention avant dispatch, replay sans réseau/outil, corruption fail-closed, p95 planner < 100 ms et budgets graphe inchangés. |
 | E4 | Orchestration hiérarchique bornée | **Implémentation différée après E1**, cible [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md), R-26/R-18. Plafonds de profondeur/fan-out/nœuds/concurrence/leases/timeouts/budgets, chaque action gatée et auditée, aucun swarm. |
@@ -439,13 +443,14 @@ ci-dessus, [backlog](backlog.md), [acceptance-criteria](acceptance-criteria.md),
    `omit` vide). Ne jamais abaisser les seuils cœur `>= 85 %` et sûreté `>= 90 %`.
 3. Lots 1 à 3 fusionnés dans `main` : PR #90 (`1ccf40d`), PR #91 (`3775e23`),
    PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). D5 est
-   fusionné via PR #94 (`ff11141`). `main` est à `9533a92` (PR #96, 2026-12-30).
+   fusionné via PR #94 (`ff11141`). `main` est à `ef78b36` (PR #97, 2026-12-31).
 4. D5 est fusionné (PR #94 `ff11141`, docs-only : ADR-0018 Accepté, ADR-0019 à
-   ADR-0025 Proposés). E2a (PR #95 `773ad50`) et E2b (PR #96 `9533a92`) sont
-   fusionnés. E3a est en revue sur `feat/lot-e3a-adaptive-exec` (ADR-0025,
-   backend local borné, isolé/remote indisponibles) ; E3b, E1 et E4 restent non
-   engagés et nécessitent chacun une validation séparée. Suivre la marge du
-   benchmark graphe CI après D4.
+   ADR-0025 Proposés). E2a (PR #95 `773ad50`), E2b (PR #96 `9533a92`) et
+   E3a.0/E3a.1 (PR #97 `ef78b36`) sont fusionnés. E3a.2 est validé localement
+   sur `feat/lot-e3a2-container-backend` (en attente de revue) (backend conteneur isolé
+   rootless et vérifié ; `remote` différé) ; E3b, E1 et E4 restent non engagés
+   et nécessitent chacun une validation séparée. Suivre la marge du benchmark
+   graphe CI après D4.
 
 ## Journal
 
@@ -598,3 +603,4 @@ courant, qui fait foi dans « État courant ».
 | 2026-12-30 | D5 docs-only sur `docs/lot-d5-architecture-adrs` (en revue, non fusionné) : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés, résumés FR et alignement plan/design/dev/garde-fou documentaire ; aucun code runtime, D2c différé | D5 / ADR-0018 à ADR-0024 |
 | 2026-12-30 | D5 fusionné via PR #94 (`ff11141`, docs-only : ADR-0018 Accepté, ADR-0019 à ADR-0024 Proposés) ; E2a implémenté sur `feat/lot-e2a-versioned-scope` (en attente de revue, sans commit/push) : `scope_versions.py` (versions immuables hash-chaînées, `scope.propose`, preuves/justification, auto-inclusion bornée au mandat initial signé, approbation asynchrone/CAS, rollback audité, denylists/zones interdites fail-closed), intégration `risk_gate.py`, `mission.py`, `run_context.py`, `action_executor.py`, API/client/CLI d'approbation et tests `test_scope_versions.py` (13) ; validation locale : suite complète 1458 tests OK (223,857 s), `test_scope_versions` 13 OK, `test_docs_consistency` 11 OK, `git diff --check` OK ; `ruff`/`mypy`/`bandit` indisponibles localement | E2a / ADR-0019 |
 | 2026-12-31 | E3a sur `feat/lot-e3a-adaptive-exec` (en attente de revue) : ADR-0025 et résumé FR (E3a.0), backend local borné `local-process-group` avec assurance `non-sandboxed` (E3a.1), sonde de capacités sans effet de bord, sélection persistée au démarrage de mission avec validation des reprises, CLI `--execution-profile`, environnement/workspace bornés, sortie drainée, groupe de processus TERM/KILL/reaping et tests `test_adaptive_execution.py` ; isolé/remote restent indisponibles/différés | E3a / ADR-0025 |
+| 2026-12-31 | E3a.2 backend conteneur isolé sur `feat/lot-e3a2-container-backend` (validé localement, en attente de revue, non fusionné) : `IsolatedContainerBackend` (`isolated-container`, `os-isolated`) avec approbation runtime explicite, image épinglée par digest, vérification rootless/cgroup v2/seccomp/AppArmor-SELinux, autorité/lease `ExecutionContext`/`ActorRef`/`BranchLease` avant création et près de la complétion, conteneur éphémère étiqueté et corrélé, racine lecture seule, `--network=none`, capacités abandonnées, utilisateur non-root, `no-new-privileges`, limites CPU/mémoire/pids/fichiers ouverts/tmpfs/workspace/artefacts, entrées en lecture seule, sorties/artefacts rédigés et bornés avec empreinte SHA-256 et digest de preuve, timeout stop/kill/rm, blocage après échec de nettoyage et réconciliation des orphelins ; `host_capabilities.py` étendu, tests `test_container_backend.py` (28, dont 3 intégration opt-in) et `test_adaptive_execution.py` (24), workflow `.github/workflows/e3a-container.yml`, ADR-0025/0021 et documentation alignées ; validation locale : suite complète 1554 tests OK (3 skipped), `test_docs_consistency` 11 OK, `ruff` OK, `mypy` 81 fichiers OK, `compileall` et `git diff --check` OK ; intégration rootless réelle non exécutée localement (opt-in CI) | E3a / ADR-0025 |

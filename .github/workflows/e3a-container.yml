@@ -1,0 +1,272 @@
+name: E3a Container Backend
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/e3a-container.yml"
+      - "agent/skills/pentx/scripts/requirements.txt"
+      - "agent/skills/pentx/scripts/lib/container_backend.py"
+      - "agent/skills/pentx/scripts/lib/execution_backend.py"
+      - "agent/skills/pentx/scripts/lib/host_capabilities.py"
+      - "agent/skills/pentx/scripts/lib/runtime_contracts.py"
+      - "agent/skills/pentx/scripts/lib/findings_schema.py"
+      - "agent/skills/pentx/scripts/tests/test_container_backend.py"
+      - "agent/skills/pentx/scripts/tests/test_adaptive_execution.py"
+      - "agent/skills/pentx/scripts/tests/test_docs_consistency.py"
+      - "agent/skills/pentx/docs/adr/0025-adaptive-execution-profiles.md"
+      - "agent/skills/pentx/docs/adr/0021-sandboxed-shell-kali-execution-contract.md"
+      - "agent/skills/pentx/docs/plan/status.md"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/e3a-container.yml"
+      - "agent/skills/pentx/scripts/requirements.txt"
+      - "agent/skills/pentx/scripts/lib/container_backend.py"
+      - "agent/skills/pentx/scripts/lib/execution_backend.py"
+      - "agent/skills/pentx/scripts/lib/host_capabilities.py"
+      - "agent/skills/pentx/scripts/lib/runtime_contracts.py"
+      - "agent/skills/pentx/scripts/lib/findings_schema.py"
+      - "agent/skills/pentx/scripts/tests/test_container_backend.py"
+      - "agent/skills/pentx/scripts/tests/test_adaptive_execution.py"
+      - "agent/skills/pentx/scripts/tests/test_docs_consistency.py"
+      - "agent/skills/pentx/docs/adr/0025-adaptive-execution-profiles.md"
+      - "agent/skills/pentx/docs/adr/0021-sandboxed-shell-kali-execution-contract.md"
+      - "agent/skills/pentx/docs/plan/status.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e3a-container-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container-backend:
+    name: Rootless container backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install runtime dependencies
+        working-directory: agent/skills/pentx/scripts
+        run: python3 -m pip install -r requirements.txt
+
+      - name: Prepare rootless Podman with rootless Docker fallback
+        id: runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ensure_xdg_runtime_dir() {
+            if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "${XDG_RUNTIME_DIR:-}" ]; then
+              if [ -d "/run/user/$(id -u)" ]; then
+                export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+              else
+                export XDG_RUNTIME_DIR="$(mktemp -d)"
+              fi
+            fi
+            echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          }
+          verify_runtime_info() {
+            local runtime="$1"
+            local info_path="$2"
+            python3 - "$runtime" "$info_path" <<'PY'
+          import json
+          import sys
+          sys.path.insert(0, "agent/skills/pentx/scripts/lib")
+          from container_backend import detect_host_lsm, parse_runtime_info
+          runtime = sys.argv[1]
+          info_path = sys.argv[2]
+          with open(info_path, encoding="utf-8") as handle:
+              info = json.load(handle)
+          parsed = parse_runtime_info(
+              info, runtime, host_lsm=detect_host_lsm()
+          )
+          print(f"Verified {runtime}: {parsed}")
+          PY
+          }
+          verify_podman() {
+            podman info --format json > /tmp/pentx-runtime-info.json 2>/tmp/pentx-podman-verify.log
+            verify_runtime_info podman /tmp/pentx-runtime-info.json 2>>/tmp/pentx-podman-verify.log
+          }
+          show_log() {
+            local label="$1"
+            local path="$2"
+            if [ -s "$path" ]; then
+              echo "--- $label ---"
+              tail -n 80 "$path" || true
+              echo "--- end $label ---"
+            fi
+          }
+          ensure_xdg_runtime_dir
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
+            echo "runtime=podman" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Podman rootless unavailable; installing/configuring rootless Podman"
+          show_log "podman initial verification" /tmp/pentx-podman-verify.log
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1 >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          if ! grep -q "^$(id -un):" /etc/subuid 2>/dev/null; then
+            sudo usermod --add-subuids 100000-165535 "$(id -un)" >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid 2>/dev/null; then
+            sudo usermod --add-subgids 100000-165535 "$(id -un)" >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          podman system reset --force >>/tmp/pentx-podman-install.log 2>&1 || true
+          podman system migrate >>/tmp/pentx-podman-install.log 2>&1 || true
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
+            echo "runtime=podman" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Podman rootless setup failed; retrying with vfs storage driver"
+          show_log "podman verification" /tmp/pentx-podman-verify.log
+          mkdir -p "$HOME/.config/containers"
+          printf '[storage]\ndriver = "vfs"\n' > "$HOME/.config/containers/storage.conf"
+          podman system reset --force >>/tmp/pentx-podman-install.log 2>&1 || true
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
+            echo "runtime=podman" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          show_log "podman vfs verification" /tmp/pentx-podman-verify.log
+          show_log "podman install/config" /tmp/pentx-podman-install.log
+          echo "Podman rootless setup failed; configuring rootless Docker fallback"
+          sudo apt-get install -y -qq uidmap dbus-user-session slirp4netns fuse-overlayfs curl iptables
+          curl -fsSL https://get.docker.com/rootless -o /tmp/get-docker-rootless.sh
+          if ! FORCE_ROOTLESS_INSTALL=1 sh /tmp/get-docker-rootless.sh >>/tmp/pentx-docker-install.log 2>&1; then
+            show_log "docker installation" /tmp/pentx-docker-install.log
+            echo "Rootless Docker installation failed." >&2
+            exit 1
+          fi
+          export PATH="$HOME/bin:$PATH"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          ensure_xdg_runtime_dir
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
+          if ! systemctl --user is-active --quiet docker 2>/dev/null; then
+            (nohup dockerd-rootless.sh >/tmp/pentx-dockerd-rootless.log 2>&1 &) || true
+          fi
+          docker_ok=0
+          for _ in $(seq 1 60); do
+            if docker info --format '{{json .}}' >/tmp/pentx-runtime-info.json 2>/tmp/pentx-docker-verify.log; then
+              if verify_runtime_info docker /tmp/pentx-runtime-info.json >>/tmp/pentx-docker-verify.log 2>&1; then
+                docker_ok=1
+                break
+              fi
+            fi
+            sleep 1
+          done
+          if [ "$docker_ok" -ne 1 ]; then
+            show_log "rootless dockerd" /tmp/pentx-dockerd-rootless.log
+            show_log "docker installation" /tmp/pentx-docker-install.log
+            show_log "docker verification" /tmp/pentx-docker-verify.log
+            echo "No verified rootless container runtime is available." >&2
+            exit 1
+          fi
+          echo "runtime=docker" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve digest-pinned fixture image
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="${{ steps.runtime.outputs.runtime }}"
+          case "$RUNTIME" in
+            podman|docker) ;;
+            *) echo "Unexpected or missing runtime: $RUNTIME"; exit 1 ;;
+          esac
+          IMAGE_REF="docker.io/library/alpine:3.20"
+          "$RUNTIME" pull "$IMAGE_REF"
+          DIGEST_REF="$("$RUNTIME" inspect --format '{{index .RepoDigests 0}}' "$IMAGE_REF")"
+          python3 - "$DIGEST_REF" <<'PY'
+          import re
+          import sys
+          value = sys.argv[1].strip()
+          if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:+-]*@sha256:[0-9a-f]{64}', value) is None:
+              raise SystemExit(f'image is not digest-pinned: {value!r}')
+          print(f'Pinned fixture image: {value}')
+          PY
+          echo "image=$DIGEST_REF" >> "$GITHUB_OUTPUT"
+
+      - name: Verify fail-closed selection without approval
+        working-directory: agent/skills/pentx/scripts
+        env:
+          PENTX_ISOLATED_RUNTIME: ""
+          PENTX_ISOLATED_IMAGE: ""
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, 'lib')
+          from host_capabilities import (
+              PROFILE_AUTO,
+              PROFILE_ISOLATED,
+              PROFILE_LOCAL_CONSTRAINED,
+              ExecutionProfileUnavailable,
+              probe_host_capabilities,
+              select_execution_profile,
+          )
+          caps = probe_host_capabilities(environ={"PATH": ""}, platform="linux", search_path="")
+          auto = select_execution_profile(PROFILE_AUTO, caps)
+          assert auto.selected_profile == PROFILE_LOCAL_CONSTRAINED, auto
+          try:
+              select_execution_profile(PROFILE_ISOLATED, caps)
+          except ExecutionProfileUnavailable:
+              pass
+          else:
+              raise SystemExit("isolated profile must fail closed without approval")
+          PY
+
+      - name: Run hermetic container, adaptive execution, and docs tests
+        working-directory: agent/skills/pentx/scripts
+        env:
+          PENTX_ISOLATED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_container_backend.py' -v
+          python3 -m unittest discover -s tests -p 'test_adaptive_execution.py' -v
+          python3 -m unittest discover -s tests -p 'test_docs_consistency.py' -v
+
+      - name: Run opt-in rootless integration tests
+        working-directory: agent/skills/pentx/scripts
+        env:
+          PENTX_CONTAINER_TESTS: "1"
+          PENTX_ISOLATED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
+          PENTX_ISOLATED_IMAGE: ${{ steps.image.outputs.image }}
+        run: python3 -m unittest discover -s tests -p 'test_container_backend.py' -v -k ContainerIntegrationTests
+
+      - name: Verify no leftover managed containers
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNTIME="${{ steps.runtime.outputs.runtime }}"
+          if [ -z "$RUNTIME" ]; then
+            echo "Runtime setup failed before cleanup check; failing explicitly."
+            exit 1
+          fi
+          export PATH="$HOME/bin:$PATH"
+          if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+            export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+          fi
+          LEFT="$("$RUNTIME" ps -a --filter label=pentx.managed=true --format '{{.ID}}')"
+          if [ -n "$LEFT" ]; then
+            echo "Leftover managed containers detected:"
+            echo "$LEFT"
+            "$RUNTIME" rm -f $LEFT || true
+            exit 1
+          fi
+          echo "No leftover managed containers."

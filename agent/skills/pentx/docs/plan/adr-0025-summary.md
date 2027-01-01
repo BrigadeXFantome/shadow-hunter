@@ -1,6 +1,6 @@
 # Résumé ADR-0025 — Profils d'exécution adaptatifs et lancement local borné
 
-- **Statut :** Proposé (E3a.0 documentaire et E3a.1 backend local sur branche, en revue)
+- **Statut :** Proposé (E3a.0/E3a.1 fusionnés via PR #97 ; E3a.2 backend conteneur isolé sur branche, en cours de validation)
 - **Date :** 2026-12-31
 - **ADR complet :** [ADR-0025](../adr/0025-adaptive-execution-profiles.md)
 
@@ -10,10 +10,12 @@ Pentx distingue quatre profils d'exécution : `isolated`, `local_constrained`,
 `auto` et `remote`. Le backend local `local-process-group` fournit le profil
 `local_constrained` avec l'assurance `non-sandboxed` ; il n'est pas un sandbox
 et ne prétend jamais l'être. `auto` choisit un backend isolé uniquement s'il
-est approuvé et disponible, sinon il sélectionne `local_constrained` avec une
-raison explicite. `isolated` échoue fermé si le backend isolé est indisponible,
-sans repli silencieux vers l'hôte ; `remote` reste différé et indisponible en
-E3a.1.
+est explicitement approuvé et vérifié, sinon il sélectionne `local_constrained`
+avec une raison explicite. `isolated` échoue fermé si le runtime approuvé est
+absent, non rootless, sans cgroup v2/seccomp ou sans AppArmor/SELinux
+(rapporté par le runtime ou activé sur l'hôte), ou si l'image n'est pas
+épinglée par digest, sans repli silencieux vers l'hôte ; `remote` reste
+différé et indisponible en E3a.2.
 
 Le choix est effectué une seule fois au démarrage de la mission, avant tout
 effet de bord, puis persisté dans `state.metadata["execution"]` avec le profil
@@ -24,8 +26,35 @@ métadonnées d'exécution peut adopter le choix courant une seule fois.
 
 La détection des capacités est sans effet de bord et ne lance aucun processus.
 Elle signale Termux, PRoot et un éventuel runtime de conteneur pour information,
-sans activer l'isolation. Un chemin de recherche vide ne fouille pas le
-répertoire courant.
+sans activer l'isolation par simple détection : E3a.2 exige une approbation
+explicite (`PENTX_ISOLATED_RUNTIME`, image épinglée
+`PENTX_ISOLATED_IMAGE`), puis le backend vérifie le runtime racine sans
+privilèges, cgroup v2, seccomp et AppArmor/SELinux avant toute création. Le LSM
+est lu depuis les informations du runtime lorsqu'il est rapporté, sinon depuis
+les faits noyau hôte (`/sys/module/apparmor/parameters/enabled`,
+`/sys/fs/selinux/enforce`) : Podman/Docker rootless peuvent ne pas attacher de
+profil LSM au conteneur, mais les user namespaces rootless, seccomp, capacités
+abandonnées, `no-new-privileges`, racine lecture seule et `--network=none`
+restent obligatoires. Un chemin de recherche vide ne fouille pas le répertoire
+courant.
+
+Le backend `isolated-container` exige un `ExecutionContext`, un `BranchLease`
+actif au bon epoch, l'`ActorRef`, le `mission_id`, le `branch_id`,
+`request_id`, `action_id` et les approbations mandat/scope/gate/budget
+cohérents avant `create`, avant `start` et près de la complétion. Il crée un
+conteneur éphémère étiqueté et corrélé, avec racine en lecture seule, réseau
+désactivé (`--network=none`), capacités abandonnées, `no-new-privileges`,
+limites CPU/mémoire/pids/fichiers ouverts/tmpfs/workspace/artefacts, workspace
+temporaire borné en mode `0700` et artefacts d'entrée en lecture seule. Podman
+utilise `--userns=keep-id` (utilisateur hôte propriétaire) ; rootless Docker
+mappe l'uid 0 du conteneur vers l'utilisateur hôte non privilégié avec toutes
+les capacités supprimées.
+Aucun home hôte, socket runtime, secret ou chemin arbitraire n'est monté. Les
+sorties et artefacts sont bornés, analysés et rédigés via le schéma findings,
+avec empreinte SHA-256 et digest de preuve ; timeout, échec ou artefact
+interdit déclenchent arrêt tué puis suppression. Un échec de nettoyage bloque
+les nouveaux démarrages ; au démarrage, les conteneurs orphelins étiquetés
+sont réconciliés.
 
 Tous les lancements locaux passent par un contrat unifié de requête/résultat :
 commande sans shell, environnement autorisé et surchargeable explicitement,
@@ -48,9 +77,11 @@ politique réseau et échoue fermé si les sous-processus sont interdits.
 - Risque de processus orphelins après timeout. Mitigation : groupe de
   processus, escalade TERM/KILL, reaping et tests avec descendants ignorant
   TERM.
-- Le backend isolé ADR-0021 et l'exécution distante ne sont pas livrés par
-  E3a.1 ; les budgets ADR-0012 et les contrats ADR-0020/0021/0022 restent
-  inchangés.
+- Le relais proxy ADR-0020 dans un conteneur `--network=none` n'est pas encore
+  fonctionnel ; le trafic proxy échoue fermé en attendant un relais approuvé.
+- L'exécution distante reste différée et les hôtes Termux/PRoot sans runtime
+  vérifié restent limités à `local_constrained` ; les budgets ADR-0012 et les
+  contrats ADR-0020/0021/0022 restent inchangés.
 
 ## Tests de conformité futurs
 
@@ -72,3 +103,9 @@ politique réseau et échoue fermé si les sous-processus sont interdits.
   absents ; code `124` et marqueur de timeout.
 - CLI : `--execution-profile` vaut `auto` par défaut, transmet les choix valides
   et rejette les valeurs inconnues avec le code `2`.
+- E3a.2 : vérification rootless/cgroup v2/seccomp/LSM (repli sur les faits
+  noyau hôte pour AppArmor/SELinux), approbation et image épinglée,
+  autorité/lease avant création et près de la fin, drapeaux stricts,
+  artefacts d'entrée en lecture seule, rédaction et bornes de sorties/artefacts,
+  timeout stop/kill/rm, blocage après échec de nettoyage, réconciliation des
+  orphelins, absence de repli local et tests d'intégration opt-in rootless en CI.

@@ -83,7 +83,7 @@ class HostCapabilityTests(unittest.TestCase):
         self.assertFalse(caps.termux)
         self.assertFalse(caps.proot)
         self.assertEqual(caps.container_runtime, "")
-        self.assertIn("isolated backend", caps.reasons[0])
+        self.assertIn("isolated execution", caps.reasons[0])
         self.assertIn("remote execution backend", caps.reasons[-1])
 
     def test_probe_detects_termux_proot_and_container_runtime(self):
@@ -98,7 +98,7 @@ class HostCapabilityTests(unittest.TestCase):
         self.assertTrue(caps.proot)
         self.assertEqual(caps.container_runtime, "docker")
         self.assertFalse(caps.isolated_backend_available)
-        self.assertIn("docker binary detected", caps.reasons[0])
+        self.assertIn("Termux/PRoot", caps.reasons[0])
 
         prefix = probe_host_capabilities(
             environ={"PREFIX": "/data/data/com.termux/files/usr"},
@@ -182,8 +182,15 @@ class HostCapabilityTests(unittest.TestCase):
         self.assertEqual(isolated.assurance, ASSURANCE_OS_ISOLATED)
         self.assertTrue(isolated.sandboxed)
 
-        with self.assertRaisesRegex(ExecutionProfileUnavailable, "not implemented"):
-            backend_for_selection(isolated)
+        with mock.patch.dict(
+            os.environ,
+            {"PENTX_ISOLATED_RUNTIME": "", "PENTX_ISOLATED_IMAGE": ""},
+            clear=False,
+        ):
+            with self.assertRaisesRegex(
+                ExecutionProfileUnavailable, "not approved"
+            ):
+                backend_for_selection(isolated)
 
     def test_backend_scope_and_selection_are_explicit(self):
         caps = HostCapabilities(

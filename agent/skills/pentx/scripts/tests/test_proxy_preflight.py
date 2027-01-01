@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -968,10 +969,6 @@ class ProxyPreflightConfigurationTests(ProxyPreflightTestBase):
         directory_helper.helper_path.mkdir()
         helper_cases.append((directory_helper, directory_helper.helper_sha256, "not a regular file"))
 
-        writable_helper = self.fixture(name="helper-writable")
-        os.chmod(writable_helper.helper_path, 0o720)
-        helper_cases.append((writable_helper, writable_helper.helper_sha256, "group/world writable"))
-
         nonexec_helper = self.fixture(name="helper-nonexec")
         os.chmod(nonexec_helper.helper_path, 0o600)
         helper_cases.append((nonexec_helper, nonexec_helper.helper_sha256, "not executable"))
@@ -992,6 +989,33 @@ class ProxyPreflightConfigurationTests(ProxyPreflightTestBase):
                 self.assertFalse(result.allowed)
                 self.assertIn(expected, result.error)
                 fixture.close()
+
+        mocked_writable = self.fixture(name="helper-writable")
+        real_lstat = Path.lstat
+
+        def writable_helper_lstat(path_self):
+            if path_self == mocked_writable.helper_path:
+                mode = stat.S_IFREG | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR | stat.S_IWGRP
+                return os.stat_result(
+                    (
+                        mode,
+                        0,
+                        0,
+                        1,
+                        os.getuid(),
+                        os.getgid(),
+                        32,
+                        0,
+                        0,
+                        0,
+                    )
+                )
+            return real_lstat(path_self)
+
+        with mock.patch.object(Path, "lstat", writable_helper_lstat):
+            writable_result = self.isolated_config(mocked_writable).evaluate()
+        self.assertFalse(writable_result.allowed)
+        self.assertIn("group/world writable", writable_result.error)
 
         no_pin_result = self.isolated_config(
             missing_pin, relay_helper_sha256=""

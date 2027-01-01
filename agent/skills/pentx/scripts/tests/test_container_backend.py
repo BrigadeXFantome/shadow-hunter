@@ -1167,6 +1167,8 @@ class IsolatedBackendRunTests(ContainerBackendTestBase):
 
 
 class _IntegrationTargetHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def do_GET(self):
         body = ("relay-target:" + self.path).encode("utf-8")
         self.send_response(200)

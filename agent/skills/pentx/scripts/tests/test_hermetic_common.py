@@ -19,137 +19,74 @@ import pentx_common
 from pentx_common import FindingsStore, make_evidence_artifact
 
 
-class _FakeSocket:
-    def __init__(self, response: bytes = b"", error: Exception | None = None) -> None:
-        self.response = response
-        self.error = error
-        self.sent = b""
-        self.closed = False
-
-    def sendall(self, data: bytes) -> None:
-        if self.error is not None:
-            raise self.error
-        self.sent += data
-
-    def settimeout(self, timeout: float) -> None:
-        return
-
-    def recv(self, size: int) -> bytes:
-        chunk = self.response
-        self.response = b""
-        return chunk
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class _TimeoutSocket(_FakeSocket):
-    def recv(self, size: int) -> bytes:
-        raise socket.timeout("timed out")
-
-
 class PentxCommonHermeticTests(unittest.TestCase):
-    def test_raw_http_helper_post_and_status_detection(self):
-        fake = _FakeSocket(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-        with HermeticHarness():
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
-                pentx_common.socket, "create_connection", return_value=fake
-            ):
-                request, response, code = pentx_common.http_request(
-                    "POST",
-                    "http://localhost:4321/login",
-                    headers={"X-Fixture": "1"},
-                    data="username=fixture",
-                    timeout=3,
-                )
-            self.assertEqual(code, 200)
-            self.assertIn("HTTP/1.1 200 OK", response)
-            self.assertIn("POST /login HTTP/1.1", request)
-            self.assertIn("Host: localhost:4321", request)
-            self.assertIn("X-Fixture: 1", request)
-            self.assertIn("Content-Length: 16", request)
-            self.assertIn("\r\n\r\nusername=fixture", request)
-            self.assertIn(b"X-Fixture: 1", fake.sent)
-            self.assertTrue(fake.closed)
+    def test_raw_request_builder_and_status_parser(self):
+        request, parsed, headers = pentx_common._build_raw_http_request(
+            "POST",
+            "http://localhost:4321/login?x=1",
+            {"X-Fixture": "1"},
+            "username=fixture",
+        )
+        self.assertEqual(parsed.hostname, "localhost")
+        self.assertEqual(headers["X-Fixture"], "1")
+        self.assertIn("POST /login?x=1 HTTP/1.1", request)
+        self.assertIn("Host: localhost:4321", request)
+        self.assertIn("X-Fixture: 1", request)
+        self.assertIn("Content-Length: 16", request)
+        self.assertIn("\r\n\r\nusername=fixture", request)
 
-        fake_get = _FakeSocket(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
-        with HermeticHarness():
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
-                pentx_common.socket, "create_connection", return_value=fake_get
-            ):
-                request, response, code = pentx_common.http_request(
-                    "GET",
-                    "http://localhost:4321/missing?x=1",
-                    timeout=3,
-                )
-            self.assertEqual(code, 404)
-            self.assertTrue(request.endswith("\r\n\r\n"))
-            self.assertTrue(fake_get.sent.endswith(b"\r\n\r\n"))
-            self.assertIn("GET /missing?x=1 HTTP/1.1", request)
-            self.assertTrue(fake_get.closed)
+        get_request, _, _ = pentx_common._build_raw_http_request(
+            "GET", "http://localhost:4321/missing?x=1", None, None
+        )
+        self.assertTrue(get_request.endswith("\r\n\r\n"))
+        self.assertIn("GET /missing?x=1 HTTP/1.1", get_request)
 
-        malformed = _FakeSocket(b"not-an-http-response")
-        with HermeticHarness():
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
-                pentx_common.socket, "create_connection", return_value=malformed
-            ):
-                _, _, malformed_code = pentx_common.http_request(
-                    "GET",
-                    "http://localhost:4321/",
-                    timeout=3,
-                )
-            self.assertEqual(malformed_code, 0)
-            self.assertTrue(malformed.closed)
+        self.assertEqual(
+            pentx_common._parse_http_status(
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+            ),
+            200,
+        )
+        self.assertEqual(
+            pentx_common._parse_http_status("HTTP/1.1 404 Not Found\r\n"), 404
+        )
+        self.assertEqual(pentx_common._parse_http_status("not-an-http-response"), 0)
+        self.assertEqual(pentx_common._parse_http_status(""), 0)
 
-    def test_raw_http_helper_error_timeout_and_loopback(self):
-        with HermeticHarness():
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
-                pentx_common.socket,
-                "create_connection",
-                side_effect=OSError("fixture connection refused"),
-            ):
-                request, response, code = pentx_common.http_request(
-                    "GET",
-                    "http://localhost:4321/",
-                    timeout=2,
-                )
-            self.assertEqual(code, 0)
-            self.assertIn("fixture connection refused", response)
-            self.assertIn("GET / HTTP/1.1", request)
-
-        timed_out = _TimeoutSocket()
-        with HermeticHarness():
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
-                pentx_common.socket, "create_connection", return_value=timed_out
-            ):
-                request, response, code = pentx_common.http_request(
-                    "GET",
-                    "http://localhost:4321/",
-                    timeout=2,
-                )
-            self.assertEqual(code, 0)
-            self.assertIn("timed out", response)
-            self.assertIn("GET / HTTP/1.1", request)
-            self.assertTrue(timed_out.closed)
-
+    def test_missing_runtime_dependencies_fail_explicitly(self):
         with HermeticHarness() as harness:
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
-                request, response, code = pentx_common.http_request(
-                    "GET",
-                    harness.base_url + "/",
-                    timeout=2,
+            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False), patch.object(
+                pentx_common, "requests", None
+            ):
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "requests"
+                ):
+                    pentx_common.http_tool_identity()
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "requests"
+                ):
+                    pentx_common.http_request("GET", harness.base_url + "/", timeout=2)
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "requests"
+                ):
+                    pentx_common.dir_brute(harness.base_url, wordlist=["admin"])
+
+            with patch.object(pentx_common, "BS4_AVAILABLE", False), patch.object(
+                pentx_common, "BeautifulSoup", None
+            ), patch.object(pentx_common, "REQUESTS_AVAILABLE", True), patch.object(
+                pentx_common, "requests", SimpleNamespace(__version__="fixture"), create=True
+            ):
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "beautifulsoup4"
+                ):
+                    pentx_common.dir_brute(harness.base_url, wordlist=["admin"])
+
+            with patch.object(pentx_common, "REQUESTS_AVAILABLE", True), patch.object(
+                pentx_common, "requests", SimpleNamespace(__version__="fixture"), create=True
+            ):
+                self.assertEqual(
+                    pentx_common.http_tool_identity(), ("python-requests", "fixture")
                 )
-                missing_request, missing_response, missing_code = pentx_common.http_request(
-                    "GET",
-                    harness.base_url + "/missing",
-                    timeout=2,
-                )
-            self.assertEqual(code, 200)
-            self.assertIn("Fixture Lab", response)
-            self.assertTrue(request.endswith("\r\n\r\n"))
-            self.assertEqual(missing_code, 404)
-            self.assertIn("Not Found", missing_response)
-            self.assertTrue(missing_request.endswith("\r\n\r\n"))
 
     def test_requests_branch_observations_profile_and_failure(self):
         recorded_calls: list[dict] = []
@@ -298,9 +235,15 @@ class PentxCommonHermeticTests(unittest.TestCase):
             self.assertIn(open_port, found_ports)
             self.assertNotIn(closed_port, found_ports)
 
+            class _TitleOnlySoup:
+                def __init__(self, markup="", parser="html.parser"):
+                    self.title = None
+
             with patch.object(pentx_common, "REQUESTS_AVAILABLE", True), patch.object(
-                pentx_common, "http_request", harness.fixture_http_request
-            ):
+                pentx_common, "requests", SimpleNamespace(__version__="fixture"), create=True
+            ), patch.object(pentx_common, "BS4_AVAILABLE", True), patch.object(
+                pentx_common, "BeautifulSoup", _TitleOnlySoup
+            ), patch.object(pentx_common, "http_request", harness.fixture_http_request):
                 results = pentx_common.dir_brute(
                     harness.base_url,
                     wordlist=["admin", "missing-fixture-path"],
@@ -313,11 +256,16 @@ class PentxCommonHermeticTests(unittest.TestCase):
             self.assertEqual(by_path["/missing-fixture-path"]["status"], 404)
             self.assertEqual(results[0]["status"], 200)
 
-            with patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
-                self.assertEqual(
-                    pentx_common.dir_brute(harness.base_url, wordlist=["admin"]),
-                    [],
-                )
+            with patch.object(pentx_common, "REQUESTS_AVAILABLE", True), patch.object(
+                pentx_common, "requests", SimpleNamespace(__version__="fixture"), create=True
+            ), patch.object(pentx_common, "BS4_AVAILABLE", False), patch.object(
+                pentx_common, "BeautifulSoup", None
+            ), patch.object(pentx_common, "http_request") as http_mock:
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "beautifulsoup4"
+                ):
+                    pentx_common.dir_brute(harness.base_url, wordlist=["admin"])
+                http_mock.assert_not_called()
 
     def test_common_command_helpers_and_timeout(self):
         with HermeticHarness() as harness:

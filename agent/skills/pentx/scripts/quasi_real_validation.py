@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
-import importlib.util
 import json
 import os
 import re
@@ -527,99 +526,6 @@ for _spawn_name in (
 ):
     if hasattr(os, _spawn_name):
         setattr(os, _spawn_name, _blocked_call(_spawn_name))
-'''
-
-BS4_SHIM_SOURCE = r'''from html.parser import HTMLParser
-
-
-class _Element:
-    def __init__(self, name, attrs=None):
-        self.name = name
-        self._attrs = {str(key): value for key, value in (attrs or [])}
-        self.string = ""
-        self._children = []
-
-    def get(self, key, default=None):
-        return self._attrs.get(key, default)
-
-    def find_all(self, names=None, attrs=None):
-        if isinstance(names, str):
-            wanted = {names}
-        elif names is None:
-            wanted = None
-        else:
-            wanted = set(names)
-        matches = []
-        for child in self._children:
-            if wanted is not None and child.name not in wanted:
-                continue
-            if attrs is not None:
-                ok = True
-                for key, expected in attrs.items():
-                    value = child._attrs.get(key)
-                    if callable(expected):
-                        if not expected(value):
-                            ok = False
-                            break
-                    elif value != expected:
-                        ok = False
-                        break
-                if not ok:
-                    continue
-            matches.append(child)
-        return matches
-
-
-class _Title:
-    def __init__(self, text):
-        self.string = text
-
-
-class _Parser(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.forms = []
-        self.title_parts = []
-        self.in_title = False
-        self.current_form = None
-
-    def handle_starttag(self, tag, attrs):
-        tag = tag.lower()
-        if tag == "title":
-            self.in_title = True
-        elif tag == "form":
-            form = _Element(tag, attrs)
-            self.forms.append(form)
-            self.current_form = form
-        elif tag == "input" and self.current_form is not None:
-            self.current_form._children.append(_Element(tag, attrs))
-
-    def handle_endtag(self, tag):
-        tag = tag.lower()
-        if tag == "title":
-            self.in_title = False
-        elif tag == "form":
-            self.current_form = None
-
-    def handle_data(self, data):
-        if self.in_title:
-            self.title_parts.append(data)
-
-
-class BeautifulSoup:
-    def __init__(self, markup="", parser="html.parser"):
-        self._parser = _Parser()
-        self._parser.feed(str(markup))
-        title_text = "".join(self._parser.title_parts).strip()
-        self.title = _Title(title_text) if title_text else None
-        self._forms = self._parser.forms
-
-    def find_all(self, names=None, attrs=None):
-        if names == "form" or (
-            isinstance(names, (list, tuple, set)) and "form" in names
-        ):
-            return list(self._forms)
-        return []
 '''
 
 LAB_SERVER_SOURCE = r'''const http = require("http");
@@ -1655,7 +1561,6 @@ def _initial_report(opt_in_source: str) -> Dict[str, Any]:
             "nuclei_absent_from_path": False,
             "proxies_removed": True,
             "environment_sanitized": True,
-            "optional_dependency_shims": [],
             "lab_bind_host": "127.0.0.1",
             "kernel_interface_counters": {},
         },
@@ -1926,16 +1831,6 @@ def run_validation(
             ),
             mode=0o600,
         )
-        if (
-            importlib.util.find_spec("requests") is not None
-            and importlib.util.find_spec("bs4") is None
-        ):
-            _write_text(
-                paths["site_dir"] / "bs4.py",
-                BS4_SHIM_SOURCE,
-                mode=0o600,
-            )
-            report["safety"]["optional_dependency_shims"] = ["bs4"]
         lab_script = paths["lab_dir"] / "server.cjs"
         _write_text(lab_script, LAB_SERVER_SOURCE, mode=0o600)
         lab_proc, lab_port = _start_lab(

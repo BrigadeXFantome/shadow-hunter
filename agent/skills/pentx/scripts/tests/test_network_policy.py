@@ -160,7 +160,13 @@ class NetworkPolicyUnitTests(unittest.TestCase):
     def test_http_request_policy_variants(self):
         with HermeticHarness() as harness:
             with network_policy.network_policy(network_policy.LOOPBACK_ONLY), \
-                    mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
+                    mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", True), \
+                    mock.patch.object(
+                        pentx_common,
+                        "requests",
+                        harness.fixture_requests_module(),
+                        create=True,
+                    ):
                 request, response, code = pentx_common.http_request(
                     "GET", harness.base_url + "/", timeout=2
                 )
@@ -174,7 +180,13 @@ class NetworkPolicyUnitTests(unittest.TestCase):
             self.assertIn("loopback-only", external_response)
 
             with network_policy.network_policy(network_policy.OFFLINE), \
-                    mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
+                    mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", True), \
+                    mock.patch.object(
+                        pentx_common,
+                        "requests",
+                        harness.fixture_requests_module(),
+                        create=True,
+                    ):
                 request, response, code = pentx_common.http_request(
                     "GET", harness.base_url + "/", timeout=2
                 )
@@ -289,8 +301,15 @@ class NetworkPolicyCliTests(unittest.TestCase):
             )
             return "state"
 
-        with HermeticHarness():
-            run_mission = self._run_cli(["--offline"], side_effect)
+        with HermeticHarness() as harness:
+            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", True), \
+                    mock.patch.object(
+                        pentx_common,
+                        "requests",
+                        harness.fixture_requests_module(),
+                        create=True,
+                    ):
+                run_mission = self._run_cli(["--offline"], side_effect)
 
         self.assertEqual(observed["mode"], network_policy.OFFLINE)
         self.assertEqual(observed["cmd"][2], 126)
@@ -303,7 +322,13 @@ class NetworkPolicyCliTests(unittest.TestCase):
     def test_loopback_only_cli_allows_fixture_and_blocks_external(self):
         observed = {}
         with HermeticHarness() as harness:
-            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
+            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", True), \
+                    mock.patch.object(
+                        pentx_common,
+                        "requests",
+                        harness.fixture_requests_module(),
+                        create=True,
+                    ):
                 def side_effect(*args, **kwargs):
                     observed["mode"] = network_policy.current_mode()
                     _, response, code = pentx_common.http_request(

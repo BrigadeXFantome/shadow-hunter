@@ -170,25 +170,10 @@ class QuasiRealValidationHelpersTests(unittest.TestCase):
             stat.S_IMODE(Path(mandate["path"]).stat().st_mode), 0o600
         )
 
-    def test_bs4_shim_parses_title_and_forms(self):
-        namespace: dict = {}
-        exec(compile(q.BS4_SHIM_SOURCE, "bs4.py", "exec"), namespace)
-        soup = namespace["BeautifulSoup"](
-            "<html><head><title> Lab </title></head><body>"
-            "<form method='post' action='/login'>"
-            "<input name='username'><input name='csrf_token'></form></body></html>",
-            "html.parser",
-        )
-        self.assertEqual(soup.title.string, "Lab")
-        forms = soup.find_all("form")
-        self.assertEqual(len(forms), 1)
-        self.assertEqual(forms[0].get("method"), "post")
-        self.assertEqual(forms[0].get("action"), "/login")
-        tokens = forms[0].find_all(
-            ["input"],
-            attrs={"name": lambda value: value and ("csrf" in value or "token" in value)},
-        )
-        self.assertEqual([item.get("name") for item in tokens], ["csrf_token"])
+    def test_validation_does_not_inject_bs4_dependency_shim(self):
+        self.assertFalse(hasattr(q, "BS4_SHIM_SOURCE"))
+        report = q._initial_report("flag")
+        self.assertNotIn("optional_dependency_shims", report["safety"])
 
     def test_guard_blocks_external_dns_and_process_and_allows_loopback(self):
         workspace = self.root / "guard-ws"

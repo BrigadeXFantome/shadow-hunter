@@ -16,10 +16,6 @@ phase_vuln.py — Phase 3: Vulnerability Assessment + Proof-of-Concept Generatio
 import sys, re, json, ssl, socket, datetime, time
 from pathlib import Path
 from urllib.parse import urlparse, quote, urlencode, urljoin
-try:
-    from bs4 import BeautifulSoup
-except ImportError:
-    BeautifulSoup = None  # type: ignore[assignment, misc]
 from pentx_common import (
     run_cmd,
     command_available,
@@ -27,6 +23,7 @@ from pentx_common import (
     http_request,
     http_tool_identity,
     open_tcp_connection,
+    require_bs4,
 )
 from findings_schema import validate_evidence_artifact
 from run_context import ensure_context
@@ -617,7 +614,11 @@ def token_security_checks(base_url, store):
 
 # ── 3o: CSRF token testing ──
 def csrf_checks(base_url, store, d):
-    """Test CSRF token protection."""
+    """Test CSRF token protection.
+
+    Requires beautifulsoup4; raises MissingDependencyError if unavailable.
+    """
+    parser = require_bs4()
     host = urlparse(base_url).hostname or "unknown"
     csrf_forms = []
     
@@ -629,47 +630,44 @@ def csrf_checks(base_url, store, d):
             if f["name"] == "exposed-endpoint" and "endpoint" in f["evidence"]:
                 urls_to_check.append(base_url + f["evidence"]["path"])
     
-    if not callable(BeautifulSoup):
-        print("      -> BeautifulSoup unavailable; skipping CSRF checks")
-    else:
-        for url in urls_to_check[:10]:
-            req, resp, code = http_request("GET", url, timeout=8)
-            if code != 200:
-                continue
-            try:
-                soup = BeautifulSoup(resp, "html.parser")
-                forms = soup.find_all("form") if soup is not None else []
-                if forms is None or isinstance(forms, (str, bytes)):
-                    forms = []
-                else:
-                    forms = list(forms)
-            except Exception:
+    for url in urls_to_check[:10]:
+        req, resp, code = http_request("GET", url, timeout=8)
+        if code != 200:
+            continue
+        try:
+            soup = parser(resp, "html.parser")
+            forms = soup.find_all("form") if soup is not None else []
+            if forms is None or isinstance(forms, (str, bytes)):
                 forms = []
-            for form in forms:
-                try:
-                    raw_action = form.get("action")
-                    if isinstance(raw_action, str) and raw_action.startswith(("http://", "https://")):
-                        action = raw_action
-                    elif raw_action:
-                        action = urljoin(url, raw_action)
-                    else:
-                        action = url
-                    method = str(form.get("method") or "GET").upper()
-                    csrf_tokens = form.find_all(
-                        ["input"],
-                        attrs={"name": lambda x: x and ("csrf" in x.lower() or "token" in x.lower())},
-                    )
-                    if csrf_tokens is None or isinstance(csrf_tokens, (str, bytes)):
-                        continue
-                    csrf_tokens = list(csrf_tokens)
-                except Exception:
+            else:
+                forms = list(forms)
+        except Exception:
+            forms = []
+        for form in forms:
+            try:
+                raw_action = form.get("action")
+                if isinstance(raw_action, str) and raw_action.startswith(("http://", "https://")):
+                    action = raw_action
+                elif raw_action:
+                    action = urljoin(url, raw_action)
+                else:
+                    action = url
+                method = str(form.get("method") or "GET").upper()
+                csrf_tokens = form.find_all(
+                    ["input"],
+                    attrs={"name": lambda x: x and ("csrf" in x.lower() or "token" in x.lower())},
+                )
+                if csrf_tokens is None or isinstance(csrf_tokens, (str, bytes)):
                     continue
-                if method in ("POST", "PUT", "DELETE", "PATCH") and not csrf_tokens:
-                    csrf_forms.append({
-                        "url": action,
-                        "method": method,
-                        "has_csrf": False
-                    })
+                csrf_tokens = list(csrf_tokens)
+            except Exception:
+                continue
+            if method in ("POST", "PUT", "DELETE", "PATCH") and not csrf_tokens:
+                csrf_forms.append({
+                    "url": action,
+                    "method": method,
+                    "has_csrf": False
+                })
     
     Path(d_path/"csrf-forms.json").write_text(json.dumps(csrf_forms, indent=2))
     if csrf_forms:

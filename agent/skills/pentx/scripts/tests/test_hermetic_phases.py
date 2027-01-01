@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from _hermetic_harness import HermeticHarness
 from execution_policy import AdaptiveDirective, ExecutionMode, ImpactClass
+import pentx_common
 from pentx_common import FindingsStore, make_evidence_artifact
 from risk_gate import ExecutionProfile, GateBlocked
 from run_context import ensure_context
@@ -529,19 +530,20 @@ class HermeticPhaseRunTests(unittest.TestCase):
             phase3_dir.mkdir(parents=True, exist_ok=True)
             store = FindingsStore(phase3_dir)
 
-            with patch.object(phase_vuln, "BeautifulSoup", None), patch.object(
+            with patch.object(pentx_common, "BS4_AVAILABLE", False), patch.object(
+                pentx_common, "BeautifulSoup", None
+            ), patch.object(
                 phase_vuln,
                 "http_request",
                 return_value=("", "<form method='post'></form>", 200),
             ) as http_mock:
-                with _quiet():
+                with _quiet(), self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "beautifulsoup4"
+                ):
                     phase_vuln.csrf_checks(harness.base_url, store, phase3_dir)
             http_mock.assert_not_called()
             self.assertEqual(store.get_all(), [])
-            self.assertEqual(
-                json.loads((phase3_dir / "csrf-forms.json").read_text(encoding="utf-8")),
-                [],
-            )
+            self.assertFalse((phase3_dir / "csrf-forms.json").exists())
 
             class _UnexpectedSoup:
                 def find_all(self, name, attrs=None):
@@ -552,7 +554,13 @@ class HermeticPhaseRunTests(unittest.TestCase):
                 lambda *args, **kwargs: _UnexpectedSoup(),
                 lambda *args, **kwargs: 1 / 0,
             ):
-                with patch.object(phase_vuln, "BeautifulSoup", parser):
+                with patch.object(pentx_common, "BS4_AVAILABLE", True), patch.object(
+                    pentx_common, "BeautifulSoup", parser
+                ), patch.object(
+                    phase_vuln,
+                    "http_request",
+                    return_value=("", "<form method='post'></form>", 200),
+                ):
                     with _quiet():
                         phase_vuln.csrf_checks(harness.base_url, store, phase3_dir)
                 self.assertEqual(store.get_all(), [])

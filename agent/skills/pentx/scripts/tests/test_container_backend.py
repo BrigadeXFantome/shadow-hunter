@@ -903,7 +903,6 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
             )
         workspace = tempfile.mkdtemp(prefix="pentx-container-it-")
         self.addCleanup(lambda: __import__("shutil").rmtree(workspace, ignore_errors=True))
-        os.chmod(workspace, 0o777)
         self.workspace = Path(workspace)
         self.real_backend = IsolatedContainerBackend(env=os.environ)
 
@@ -928,7 +927,7 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return [line for line in result.stdout.splitlines() if line.strip()]
 
-    def test_real_backend_selection_and_nonroot_readonly_rootfs(self):
+    def test_real_backend_selection_and_rootless_readonly_rootfs(self):
         caps = probe_host_capabilities(environ=os.environ)
         self.assertTrue(caps.isolated_backend_available, caps.reasons)
         selection = select_execution_profile(PROFILE_ISOLATED, caps)
@@ -942,7 +941,10 @@ class ContainerIntegrationTests(ContainerBackendTestBase):
                 (
                     "/bin/sh",
                     "-c",
-                    "set -e; [ \"$(id -u)\" != \"0\" ]; "
+                    "set -e; "
+                    "if [ \"$(id -u)\" = \"0\" ]; then "
+                    "[ \"$(awk 'NR == 1 {print $2}' /proc/self/uid_map)\" != \"0\" ]; "
+                    "fi; "
                     "echo ok > /workspace/out.txt; cat /workspace/out.txt; "
                     "if touch /readonly-probe 2>/dev/null; then exit 9; fi",
                 )

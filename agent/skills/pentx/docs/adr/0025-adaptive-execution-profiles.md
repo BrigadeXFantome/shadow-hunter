@@ -167,10 +167,12 @@ block with no container creation. Correlation labels (`pentx.managed`,
 attached to every ephemeral container.
 
 The container is created with `--pull=never`, a read-only root filesystem,
-`--network=none`, dropped capabilities (`--cap-drop=ALL`), a non-root user,
+`--network=none`, dropped capabilities (`--cap-drop=ALL`),
 `no-new-privileges`, a digest-pinned image, bounded CPU/memory/pids/open-files/
-tmpfs limits, and only a bounded temporary workspace plus explicit read-only
-input artifacts. Host home directories, runtime sockets, credentials, `/proc`
+tmpfs limits, and only a bounded temporary workspace (mode `0700`) plus explicit
+read-only input artifacts. Podman uses `--userns=keep-id` so the host user owns
+the workspace; rootless Docker maps container uid 0 to the unprivileged host
+user with all capabilities dropped. Host home directories, runtime sockets, credentials, `/proc`
 host views and arbitrary host paths are never mounted. Environment variables
 are explicit and filtered for secret material; host environment variables are
 never inherited. Input artifacts reject symlinks, traversal, sensitive paths and

@@ -60,71 +60,109 @@ jobs:
         run: |
           set -euo pipefail
           ensure_xdg_runtime_dir() {
-            if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+            if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "${XDG_RUNTIME_DIR:-}" ]; then
               if [ -d "/run/user/$(id -u)" ]; then
                 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
               else
                 export XDG_RUNTIME_DIR="$(mktemp -d)"
               fi
-              echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
             fi
+            echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           }
-          verify_podman() {
-            podman info --format json > /tmp/pentx-runtime-info.json
-            python3 - <<'PY'
+          verify_runtime_info() {
+            local runtime="$1"
+            local info_path="$2"
+            python3 - "$runtime" "$info_path" <<'PY'
           import json
-          info = json.load(open('/tmp/pentx-runtime-info.json', encoding='utf-8'))
-          host = info.get('host', {})
-          security = host.get('security', {})
-          assert security.get('rootless') is True, 'podman must be rootless'
-          assert str(host.get('cgroupVersion', '')).lower() in ('v2', '2'), 'cgroup v2 is required'
-          assert security.get('seccompEnabled') is True, 'seccomp is required'
-          assert security.get('apparmorEnabled') is True or security.get('selinuxEnabled') is True, 'AppArmor or SELinux is required'
+          import sys
+          sys.path.insert(0, "agent/skills/pentx/scripts/lib")
+          from container_backend import parse_runtime_info
+          runtime = sys.argv[1]
+          info_path = sys.argv[2]
+          with open(info_path, encoding="utf-8") as handle:
+              info = json.load(handle)
+          parsed = parse_runtime_info(info, runtime)
+          print(f"Verified {runtime}: {parsed}")
           PY
           }
+          verify_podman() {
+            podman info --format json > /tmp/pentx-runtime-info.json 2>/tmp/pentx-podman-verify.log
+            verify_runtime_info podman /tmp/pentx-runtime-info.json 2>>/tmp/pentx-podman-verify.log
+          }
+          show_log() {
+            local label="$1"
+            local path="$2"
+            if [ -s "$path" ]; then
+              echo "--- $label ---"
+              tail -n 80 "$path" || true
+              echo "--- end $label ---"
+            fi
+          }
           ensure_xdg_runtime_dir
-          if command -v podman >/dev/null 2>&1 && verify_podman 2>/tmp/pentx-podman-verify.log; then
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
             echo "runtime=podman" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Podman rootless unavailable; installing/configuring rootless Podman"
+          show_log "podman initial verification" /tmp/pentx-podman-verify.log
           sudo apt-get update -qq
-          sudo apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs 2>/tmp/pentx-podman-install.log || true
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >>/tmp/pentx-podman-install.log 2>&1 || true
-          if ! grep -q "^$(id -un):" /etc/subuid 2>/dev/null; then
-            sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$(id -un)" >>/tmp/pentx-podman-install.log 2>&1 || true
+          sudo apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >>/tmp/pentx-podman-install.log 2>&1 || true
           fi
+          if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+            sudo sysctl -w kernel.unprivileged_userns_clone=1 >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          if ! grep -q "^$(id -un):" /etc/subuid 2>/dev/null; then
+            sudo usermod --add-subuids 100000-165535 "$(id -un)" >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          if ! grep -q "^$(id -un):" /etc/subgid 2>/dev/null; then
+            sudo usermod --add-subgids 100000-165535 "$(id -un)" >>/tmp/pentx-podman-install.log 2>&1 || true
+          fi
+          podman system reset --force >>/tmp/pentx-podman-install.log 2>&1 || true
           podman system migrate >>/tmp/pentx-podman-install.log 2>&1 || true
-          if command -v podman >/dev/null 2>&1 && verify_podman 2>>/tmp/pentx-podman-install.log; then
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
             echo "runtime=podman" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "Podman rootless setup failed; retrying with vfs storage driver"
+          show_log "podman verification" /tmp/pentx-podman-verify.log
+          mkdir -p "$HOME/.config/containers"
+          printf '[storage]\ndriver = "vfs"\n' > "$HOME/.config/containers/storage.conf"
+          podman system reset --force >>/tmp/pentx-podman-install.log 2>&1 || true
+          if command -v podman >/dev/null 2>&1 && verify_podman; then
+            echo "runtime=podman" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          show_log "podman vfs verification" /tmp/pentx-podman-verify.log
+          show_log "podman install/config" /tmp/pentx-podman-install.log
           echo "Podman rootless setup failed; configuring rootless Docker fallback"
-          sudo apt-get install -y -qq docker.io uidmap dbus-user-session curl 2>/tmp/pentx-docker-install.log || true
+          sudo apt-get install -y -qq uidmap dbus-user-session slirp4netns fuse-overlayfs curl
           curl -fsSL https://get.docker.com/rootless -o /tmp/get-docker-rootless.sh
-          sh /tmp/get-docker-rootless.sh >>/tmp/pentx-docker-install.log 2>&1 || true
+          sh /tmp/get-docker-rootless.sh >>/tmp/pentx-docker-install.log 2>&1
           export PATH="$HOME/bin:$PATH"
           echo "$HOME/bin" >> "$GITHUB_PATH"
           ensure_xdg_runtime_dir
           export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
           echo "DOCKER_HOST=$DOCKER_HOST" >> "$GITHUB_ENV"
           (nohup dockerd-rootless.sh >/tmp/pentx-dockerd-rootless.log 2>&1 &) || true
-          for _ in $(seq 1 30); do
+          docker_ok=0
+          for _ in $(seq 1 60); do
             if docker info --format '{{json .}}' >/tmp/pentx-runtime-info.json 2>/tmp/pentx-docker-verify.log; then
-              break
+              if verify_runtime_info docker /tmp/pentx-runtime-info.json >>/tmp/pentx-docker-verify.log 2>&1; then
+                docker_ok=1
+                break
+              fi
             fi
             sleep 1
           done
-          python3 - <<'PY'
-          import json
-          info = json.load(open('/tmp/pentx-runtime-info.json', encoding='utf-8'))
-          options = [str(item).lower() for item in info.get('SecurityOptions', [])]
-          rootless = info.get('Rootless') is True or any('rootless' in item or 'userns' in item for item in options)
-          assert rootless, 'docker must be rootless'
-          assert str(info.get('CgroupVersion', '')) == '2', 'cgroup v2 is required'
-          assert any('seccomp' in item and 'disabled' not in item for item in options), 'seccomp is required'
-          assert any('apparmor' in item or 'selinux' in item for item in options), 'AppArmor or SELinux is required'
-          PY
+          if [ "$docker_ok" -ne 1 ]; then
+            show_log "rootless dockerd" /tmp/pentx-dockerd-rootless.log
+            show_log "docker installation" /tmp/pentx-docker-install.log
+            show_log "docker verification" /tmp/pentx-docker-verify.log
+            echo "No verified rootless container runtime is available." >&2
+            exit 1
+          fi
           echo "runtime=docker" >> "$GITHUB_OUTPUT"
 
       - name: Resolve digest-pinned fixture image
@@ -194,7 +232,7 @@ jobs:
           PENTX_CONTAINER_TESTS: "1"
           PENTX_ISOLATED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
           PENTX_ISOLATED_IMAGE: ${{ steps.image.outputs.image }}
-        run: python3 -m unittest -v test_container_backend.ContainerIntegrationTests
+        run: python3 -m unittest discover -s tests -p 'test_container_backend.py' -v -k ContainerIntegrationTests
 
       - name: Verify no leftover managed containers
         if: always()

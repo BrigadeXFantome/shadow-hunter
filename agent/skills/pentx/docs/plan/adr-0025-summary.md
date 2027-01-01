@@ -36,9 +36,12 @@ actif au bon epoch, l'`ActorRef`, le `mission_id`, le `branch_id`,
 `request_id`, `action_id` et les approbations mandat/scope/gate/budget
 cohérents avant `create`, avant `start` et près de la complétion. Il crée un
 conteneur éphémère étiqueté et corrélé, avec racine en lecture seule, réseau
-désactivé (`--network=none`), capacités abandonnées, utilisateur non-root,
-`no-new-privileges`, limites CPU/mémoire/pids/fichiers ouverts/tmpfs/workspace/
-artefacts, workspace temporaire borné et artefacts d'entrée en lecture seule.
+désactivé (`--network=none`), capacités abandonnées, `no-new-privileges`,
+limites CPU/mémoire/pids/fichiers ouverts/tmpfs/workspace/artefacts, workspace
+temporaire borné en mode `0700` et artefacts d'entrée en lecture seule. Podman
+utilise `--userns=keep-id` (utilisateur hôte propriétaire) ; rootless Docker
+mappe l'uid 0 du conteneur vers l'utilisateur hôte non privilégié avec toutes
+les capacités supprimées.
 Aucun home hôte, socket runtime, secret ou chemin arbitraire n'est monté. Les
 sorties et artefacts sont bornés, analysés et rédigés via le schéma findings,
 avec empreinte SHA-256 et digest de preuve ; timeout, échec ou artefact

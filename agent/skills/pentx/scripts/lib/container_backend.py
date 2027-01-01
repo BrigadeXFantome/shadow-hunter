@@ -402,7 +402,6 @@ def _validate_workspace_path(raw_workspace: Optional[str]) -> Tuple[Path, bool]:
         raw = tempfile.mkdtemp(prefix="pentx-container-")
         resolved = Path(raw).resolve()
         owned = True
-        os.chmod(resolved, 0o777)
     if resolved == Path("/"):
         raise ValueError("workspace must not be the host root directory")
     if resolved == Path.home().resolve():
@@ -792,6 +791,11 @@ class IsolatedContainerBackend(backend.ExecutionBackend):
                 "--user",
                 f"{os.getuid()}:{os.getgid()}",
             ]
+        if self.runtime == "docker":
+            # Rootless Docker maps container uid 0 to the unprivileged host
+            # user, which owns the 0700 temporary workspace. Dropped
+            # capabilities and no-new-privileges keep this unprivileged.
+            return ["--user", "0:0"]
         return ["--user", "65534:65534"]
 
     def _build_create_argv(

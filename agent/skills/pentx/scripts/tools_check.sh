@@ -88,7 +88,7 @@ echo "─── REA Integration (Reverse Engineering) ───"
 if command -v rea >/dev/null 2>&1; then
   printf "  ${GREEN}✅%-14s${NC} %s\n" "rea" "$(command -v rea)"
   printf "  %-16s %s\n" "" "$(rea --version 2>/dev/null | head -1)"
-  if [ -e "$HOME/.pentest-pi/agent/skills/reverse-engineer-anything" ]; then
+  if [ -e "$HOME/.agents/skills/reverse-engineer-anything" ]; then
     printf "  ${GREEN}✅%-14s${NC} skill installed\n" "rea-skill"
   else
     printf "  ${YELLOW}⚠ %-14s${NC} run: rea setup --client pi --yes\n" "rea-skill"

@@ -1,7 +1,7 @@
 {
-  // pentest-pi config — no limitations
+  // Projet-Shadow config — no limitations
   "orchestrator": {
-    "agentName": "pentest-pi",
+    "agentName": "projet-shadow",
     "promptTemplate": "sisyphus",
     "disabledAgents": [],
     "disabledSkills": []

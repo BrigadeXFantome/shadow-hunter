@@ -1,6 +1,6 @@
 # Projet-Shadow
 
-> **Naming (ADR-0026):** **Projet-Shadow** is the display name and `projet-shadow` the repository/local slug. The runtime namespace remains `pentx` (`PENTX_*`, `.pentx`, `agent/skills/pentx`, `scripts/pentx.py`), and existing config/CLI names such as `pentest-pi.jsonc` are kept until an explicitly validated migration. The GitHub rename is a separate authorized cutover; active clone instructions below use the current remote URL.
+> **Naming (ADR-0026):** **Projet-Shadow** is the display name and `projet-shadow` the repository/local slug. The runtime namespace remains `pentx` (`PENTX_*`, `.pentx`, `agent/skills/pentx`, `scripts/pentx.py`); the root configuration is `projet-shadow.jsonc`. The GitHub rename is a separate authorized cutover; active clone instructions below use the current remote URL.
 
 Autonomous bug-hunting harness — paste a URL, get a report. Missions run under a signed mandate unless `--gate-absent` is explicitly declared and audited; legacy `--autonomy assisted`/`full` flags remain workflow aliases for plan approval, never authorization bypasses. Uses OWASP Top 10 2021 as its vulnerability framework. Evidence artifacts verify declared SHA-256 hashes against persisted bytes, downgrade invalid `Confirmed` findings to `Suspected`, and keep unchanged PoC refreshes idempotent ([ADR-0016](agent/skills/pentx/docs/adr/0016-evidence-artifact-write-integrity-and-poc-refresh.md)); new findings and artifacts use schema v3 with explicit `client`/`lab`/`ctf` engagement modes, preserve legacy v1/v2 compatibility without inventing modes, reject conflicts and future versions, and record evidence lifecycle events in the hash-chained `evidence_audit.jsonl` journal ([ADR-0017](agent/skills/pentx/docs/adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md)).
 
@@ -18,7 +18,7 @@ Autonomous bug-hunting harness — paste a URL, get a report. Missions run under
 ## Usage
 
 ```bash
-pentest-pi "pentest https://target.example.com"
+projet-shadow "pentest https://target.example.com"
 ```
 
 That's it. The agent runs the mission controller OODA flow (recon → scan → vuln → optional exploit → report) and writes evidence-backed findings plus any unresolved data gaps. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
@@ -56,9 +56,9 @@ https://youtu.be/R-Pdb5nRzsU?si=7SkOHnEWVPSPm1ZG
 ## Run
 
 ```bash
-pentest-pi "pentest https://target.example.com"   # single-command hunt
-pentest-pi --print "pentest https://target"        # non-interactive
-pentest-pi                                         # interactive
+projet-shadow "pentest https://target.example.com"   # single-command hunt
+projet-shadow --print "pentest https://target"        # non-interactive
+projet-shadow                                         # interactive
 ```
 
 ### Direct pentx usage (without agent)
@@ -111,8 +111,8 @@ python3 pentx.py --tools auto                       # install missing tools via 
 
 | Layer | What | Where |
 |-------|------|-------|
-| Orchestrator | `pentest-pi` (sisyphus template) | `pentest-pi.jsonc` |
-| Agents | oracle, librarian, explore, sisyphus-junior, metis, momus, multimodal-looker, pentx | `pentest-pi.jsonc#agents` |
+| Orchestrator | `Projet-Shadow` (sisyphus template) | `projet-shadow.jsonc` |
+| Agents | oracle, librarian, explore, sisyphus-junior, metis, momus, multimodal-looker, pentx | `projet-shadow.jsonc#agents` |
 | Provider | 9router (local proxy at localhost:20128) | `agent/settings.json`, `agent/models.json` |
 | Extensions | oh-my-pi (orchestrator), pi-9router-ext (9router provider) | `agent/npm/` |
 | Local extensions | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
@@ -246,7 +246,7 @@ This is configured in `agent/AGENTS.md`.
 
 ```
 ~/projet-shadow/
-├── pentest-pi.jsonc         # orchestrator + agents (+ pentx); legacy filename kept by ADR-0026
+├── projet-shadow.jsonc      # orchestrator + agents (+ pentx)
 ├── install.sh               # local idempotent installer
 ├── agent/
 │   ├── AGENTS.md            # execution-centric pentest behavior instructions

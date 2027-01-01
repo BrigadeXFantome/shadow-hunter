@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pentest-pi local installer.
+# Projet-Shadow local installer.
 # Usage: ./install.sh [--check] [--with-node|--full]
 set -euo pipefail
 
@@ -33,7 +33,7 @@ for arg in "$@"; do
 done
 
 if [[ ! -f "$ROOT/agent/skills/pentx/scripts/pentx.py" ]]; then
-  echo "error: run ./install.sh from a pentest-pi checkout" >&2
+  echo "error: run ./install.sh from a Projet-Shadow checkout" >&2
   exit 1
 fi
 
@@ -163,5 +163,5 @@ if [[ "$FULL" -eq 1 && -n "$DEV_REQUIREMENTS" ]]; then
   "$VENV_PYTHON" -m pip install --disable-pip-version-check --no-input -r "$DEV_REQUIREMENTS"
 fi
 
-echo "Installed pentest-pi into $VENV"
+echo "Installed Projet-Shadow into $VENV"
 echo "Run: $VENV_PYTHON agent/skills/pentx/scripts/pentx.py --check"

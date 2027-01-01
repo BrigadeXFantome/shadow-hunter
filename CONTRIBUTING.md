@@ -1,4 +1,4 @@
-# Contributing to pentest-pi
+# Contributing to Projet-Shadow
 
 This repository is a monorepo of Pi skills. The Pentx Autonomy program lives in
 `agent/skills/pentx/`.

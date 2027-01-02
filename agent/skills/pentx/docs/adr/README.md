@@ -25,15 +25,18 @@ decision is changed by a new superseding ADR, not by editing history.
 | [0016](0016-evidence-artifact-write-integrity-and-poc-refresh.md) | Evidence artifact write verification and idempotent PoC refresh | Accepted | [Résumé](../plan/adr-0016-summary.md) |
 | [0017](0017-findings-schema-v3-engagement-mode-and-evidence-audit.md) | Findings schema v3, engagement mode propagation, and evidence audit journal | Accepted | [Résumé](../plan/adr-0017-summary.md) |
 | [0018](0018-d5-post-d4-architecture-decision-and-performance-matrix.md) | D5 post-D4 architecture framework, decision and performance matrix | Accepted | [Résumé](../plan/adr-0018-summary.md) |
-| [0019](0019-versioned-evolving-scope-and-scope-propose.md) | Versioned evolving scope and `scope.propose` | Proposed | [Résumé](../plan/adr-0019-summary.md) |
-| [0020](0020-mandatory-traffic-proxy-and-replayable-evidence.md) | Mandatory traffic proxy and replayable network evidence | Proposed | [Résumé](../plan/adr-0020-summary.md) |
-| [0021](0021-sandboxed-shell-kali-execution-contract.md) | Sandboxed shell and Kali execution contract | Proposed | [Résumé](../plan/adr-0021-summary.md) |
+| [0019](0019-versioned-evolving-scope-and-scope-propose.md) | Versioned evolving scope and `scope.propose` | Accepted | [Résumé](../plan/adr-0019-summary.md) |
+| [0020](0020-mandatory-traffic-proxy-and-replayable-evidence.md) | Mandatory traffic proxy and replayable network evidence | Accepted | [Résumé](../plan/adr-0020-summary.md) |
+| [0021](0021-sandboxed-shell-kali-execution-contract.md) | Sandboxed shell and Kali execution contract | Accepted | [Résumé](../plan/adr-0021-summary.md) |
 | [0022](0022-two-stage-dynamic-tools-skills-mcp-promotion.md) | Two-stage dynamic tools, skills, and MCP promotion | Proposed | [Résumé](../plan/adr-0022-summary.md) |
 | [0023](0023-persistent-event-driven-planner.md) | Persistent event-driven planner state | Proposed | [Résumé](../plan/adr-0023-summary.md) |
 | [0024](0024-bounded-hierarchical-orchestration.md) | Bounded hierarchical orchestration | Proposed | [Résumé](../plan/adr-0024-summary.md) |
-| [0025](0025-adaptive-execution-profiles.md) | Adaptive execution profiles and bounded local tool launch | Proposed | [Résumé](../plan/adr-0025-summary.md) |
+| [0025](0025-adaptive-execution-profiles.md) | Adaptive execution profiles and bounded local tool launch | Accepted | [Résumé](../plan/adr-0025-summary.md) |
 | [0026](0026-projet-shadow-rename-and-runtime-identifiers.md) | Projet-Shadow brand rename with stable pentx runtime identifiers | Accepted | [Résumé](../plan/adr-0026-summary.md) |
 | [0027](0027-modular-monorepo-in-place.md) | Modular monorepo in place for Projet-Shadow | Accepted | [Résumé](../plan/adr-0027-summary.md) |
+
+ADR-0022 (E3b), ADR-0023 (E1), and ADR-0024 (E4) remain **Proposed** and are
+not implemented; their implementation is deferred.
 
 ## Status meanings
 

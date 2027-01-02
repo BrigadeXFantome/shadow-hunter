@@ -1,6 +1,6 @@
 # ADR-0024 — Bounded hierarchical orchestration
 
-- **Status:** Proposed
+- **Status:** Proposed — not implemented / deferred
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

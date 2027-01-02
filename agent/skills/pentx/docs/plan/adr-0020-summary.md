@@ -1,6 +1,6 @@
 # Résumé ADR-0020 — Proxy trafic obligatoire et preuves réseau rejouables
 
-- **Statut :** Proposé
+- **Statut :** Accepté
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md)
 

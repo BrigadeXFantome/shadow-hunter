@@ -1,6 +1,6 @@
 # Résumé ADR-0023 — Planificateur événementiel persistant
 
-- **Statut :** Proposé (étude ; implémentation dans un lot séparé après D5)
+- **Statut :** Proposé — non implémenté / différé (étude ; implémentation dans un lot séparé après D5)
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0023](../adr/0023-persistent-event-driven-planner.md)
 

@@ -1,6 +1,6 @@
 # Résumé ADR-0025 — Profils d'exécution adaptatifs et lancement local borné
 
-- **Statut :** Proposé (E3a.0/E3a.1 fusionnés via PR #97 `ef78b36` ; E3a.2 fusionné via PR #98 `b4a6075` ; E3a.3 relais proxy/préflight/CI conteneur fusionné via PR #99 `72cc4c5` ; `remote` différé)
+- **Statut :** Accepté (E3a.0/E3a.1 fusionnés via PR #97 `ef78b36` ; E3a.2 fusionné via PR #98 `b4a6075` ; E3a.3 relais proxy/préflight/CI conteneur fusionné via PR #99 `72cc4c5` ; `remote` différé)
 - **Date :** 2026-12-31
 - **ADR complet :** [ADR-0025](../adr/0025-adaptive-execution-profiles.md)
 

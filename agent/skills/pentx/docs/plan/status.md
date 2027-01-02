@@ -1,12 +1,12 @@
 # Statut du programme
 
-Dernière mise à jour : 2027-01-01
+Dernière mise à jour : 2027-01-02
 
 ## État courant
 
-**État courant (source unique de vérité, 2027-01-01) : `main` est à `72cc4c5` (PR #99).** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3, Option A, D5, E2a, E2b, E3a.0/E3a.1, E3a.2 et E3a.3 sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est fusionné en docs-only via PR #94 (`ff11141`) : ADR-0018 est Accepté, ADR-0019 à ADR-0025 restent Proposés. E2a est fusionné via PR #95 (`773ad50`) : scope versionné immuable et hash-chaîné, `scope.propose` avec preuves/justification, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action/journal, API/CLI et tests dédiés. E2b est fusionné via PR #96 (`9533a92`). E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde de capacités sans effet de bord, sélection persistée au démarrage de mission, CLI `--execution-profile`) sont fusionnés via PR #97 (`ef78b36`). E3a.2 (backend conteneur isolé ADR-0021 `isolated-container` avec runtime rootless approuvé et vérifié, image épinglée par digest, autorité/lease avant création et près de la complétion, limites de ressources, sorties/artefacts rédigés et bornés, nettoyage fail-closed et tests hermétiques/intégration opt-in) est fusionné via PR #98 (`b4a6075`). E3a.3 (relais proxy loopback épinglé par checksum, préflight et CI conteneur) est fusionné via PR #99 (`72cc4c5`). L'exécution distante `remote` reste différée. E3b, E1 et E4 ne sont pas engagés. Ce lot documentaire sur `docs/align-projet-shadow-baseline` (en attente de validation) ajoute les ADR-0026 (marque `Projet-Shadow`/slug `projet-shadow`, runtime `pentx` stable) et ADR-0027 (monorepo modulaire en place), Acceptés ; aucun code, `dev-env` ou réglage GitHub n'est modifié.
+**État courant (source unique de vérité, 2027-01-02) : `main` est à `fbe82b9` (PR #104).** Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, les lots 1–3, Option A, D5, E2a, E2b, E3a.0/E3a.1, E3a.2 et E3a.3 sont terminés et fusionnés. D3c est clos avec les sept modules legacy réintégrés, dont `phase_vuln.py` via PR #89 (`5f1df3d`), et `pyproject.toml` ne contient plus aucun `omit`. D2c est différé. D5 est fusionné en docs-only via PR #94 (`ff11141`) : ADR-0018 est Accepté. E2a est fusionné via PR #95 (`773ad50`) : scope versionné immuable et hash-chaîné, `scope.propose` avec preuves/justification, approbation asynchrone/CAS, rollback audité, intégration gate/mission/run-context/action/journal, API/CLI et tests dédiés. E2b est fusionné via PR #96 (`9533a92`). E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde de capacités sans effet de bord, sélection persistée au démarrage de mission, CLI `--execution-profile`) sont fusionnés via PR #97 (`ef78b36`). E3a.2 (backend conteneur isolé ADR-0021 `isolated-container` avec runtime rootless approuvé et vérifié, image épinglée par digest, autorité/lease avant création et près de la complétion, limites de ressources, sorties/artefacts rédigés et bornés, nettoyage fail-closed et tests hermétiques/intégration opt-in) est fusionné via PR #98 (`b4a6075`). E3a.3 (relais proxy loopback épinglé par checksum, préflight et CI conteneur) est fusionné via PR #99 (`72cc4c5`). Les ADR-0019, ADR-0020, ADR-0021 et ADR-0025 sont ratifiés **Acceptés** après les implémentations E2a/E2b/E3a fusionnées ; les ADR-0022 (E3b), ADR-0023 (E1) et ADR-0024 (E4) restent **Proposés**, non implémentés et différés. L'exécution distante `remote` reste différée. E3b, E1 et E4 ne sont pas engagés. Les ADR-0026 (marque `Projet-Shadow`/slug `projet-shadow`, runtime `pentx` stable) et ADR-0027 (monorepo modulaire en place) sont Acceptés et fusionnés via PR #100 (`e02c3ef`), qui aligne la base documentaire Projet-Shadow, découple les dépendances runtime et renomme la configuration racine en `projet-shadow.jsonc`. PR #101 (`2d535a9`) met à jour l'URL de clone active ; PR #102 (`86f0e64`) ajoute le verrou de dépendances runtime `requirements.lock` épinglé par hashes ; PR #103 (`46bb47c`) fait consommer ce verrou par `install.sh` et la CI avec `--require-hashes` ; PR #104 (`fbe82b9`) rend les fixtures de test AF_UNIX robustes aux `TMPDIR` longs sans modifier la limite runtime de 103 octets. Ce lot documentaire `docs/align-status-and-adrs` réaligne les statuts et ratifie les ADR-0019/0020/0021/0025 ; aucun code runtime, `dev-env` ou réglage GitHub n'est modifié.
 
-Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal) ; PR #94 (`ff11141`) fusionne D5 (cadre architectural, ADR-0018 à ADR-0024 et alignement documentaire) ; PR #95 (`773ad50`) fusionne E2a ; PR #96 (`9533a92`) fusionne E2b ; PR #97 (`ef78b36`) fusionne E3a.0/E3a.1 ; PR #98 (`b4a6075`) fusionne E3a.2 ; PR #99 (`72cc4c5`) fusionne E3a.3. Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
+Les lots post-S5 sont fusionnés dans `main` : PR #89 (`5f1df3d`) réintègre `phase_vuln.py` ; PR #90 (`1ccf40d`) livre le Lot 1 (nettoyage du single executor) ; PR #91 (`3775e23`) livre le Lot 2 (contrats packaging/preuves, ADR-0016) ; PR #92 (`c349a54`) livre le Lot 3 (schéma findings v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) ; PR #93 (`8bc510e`) livre Option A (hygiène documentaire et packaging minimal) ; PR #94 (`ff11141`) fusionne D5 (cadre architectural, ADR-0018 à ADR-0024 et alignement documentaire) ; PR #95 (`773ad50`) fusionne E2a ; PR #96 (`9533a92`) fusionne E2b ; PR #97 (`ef78b36`) fusionne E3a.0/E3a.1 ; PR #98 (`b4a6075`) fusionne E3a.2 ; PR #99 (`72cc4c5`) fusionne E3a.3 ; PR #100 (`e02c3ef`) aligne la base Projet-Shadow et fusionne les ADR-0026/0027 ; PR #101 (`2d535a9`) met à jour l'URL de clone ; PR #102 (`86f0e64`) ajoute `requirements.lock` ; PR #103 (`46bb47c`) fait consommer ce verrou par `install.sh` et la CI ; PR #104 (`fbe82b9`) stabilise les fixtures AF_UNIX sous `TMPDIR` long. Les autres documents de statut renvoient à ce fichier ; les sections datées ci-dessous et le Journal sont conservés comme historique et ne remplacent pas cet état courant.
 
 ## Historique détaillé (sections datées)
 
@@ -381,6 +381,9 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
 | 2026-12-31 | E3a.2 backend conteneur isolé fusionné via PR #98 (`b4a6075`) : `isolated-container`, runtime rootless approuvé/vérifié, image épinglée par digest, autorité/lease, limites, preuves rédigées, nettoyage fail-closed ; `remote` différé | ADR-0021, ADR-0025 |
 | 2027-01-01 | E3a.3 relais proxy loopback épinglé par checksum, préflight et CI conteneur fusionné via PR #99 (`72cc4c5`) | ADR-0020, ADR-0025 |
 | 2027-01-01 | Alignement documentaire Projet-Shadow (docs-only, branche `docs/align-projet-shadow-baseline`, en attente de validation) : ADR-0026 (marque `Projet-Shadow`/slug `projet-shadow`, runtime `pentx` stable) et ADR-0027 (monorepo modulaire en place), index/résumés FR et resynchronisation sur `main` à `72cc4c5` ; aucun code, `dev-env` ou réglage GitHub | ADR-0026, ADR-0027 |
+| 2027-01-02 | PR #100 (`e02c3ef`) fusionne l'alignement de la base Projet-Shadow : ADR-0026/0027 Acceptés, découplage des dépendances et renommage de la configuration racine en `projet-shadow.jsonc` | ADR-0026, ADR-0027 |
+| 2027-01-02 | PR #101 (`2d535a9`) met à jour l'URL de clone ; PR #102 (`86f0e64`) ajoute `requirements.lock` épinglé par hashes ; PR #103 (`46bb47c`) fait consommer ce verrou par `install.sh` et la CI ; PR #104 (`fbe82b9`) stabilise les fixtures AF_UNIX sous `TMPDIR` long sans changer la limite runtime de 103 octets | Installation, CI |
+| 2027-01-02 | Lot documentaire `docs/align-status-and-adrs` : réalignement de l'état courant sur `main` à `fbe82b9` (PR #104), ratification des ADR-0019/0020/0021/0025 en Acceptés ; ADR-0022/0023/0024 laissés Proposés, non implémentés et différés (E3b/E1/E4) | ADR-0019, ADR-0020, ADR-0021, ADR-0025 |
 
 ## Blocages
 
@@ -394,37 +397,42 @@ D3d (lab loopback, smoke, soak 4 h et runbook cible réelle) est fusionné dans 
   sur appareil au repos pour D2b-2 (échec p95 load+plan sous throttling, reproduit
   sur la base `3e5eba3`).
 
-## D5 (fusionné) et propositions E1–E4 (sans engagement)
+## D5 (fusionné), E2a/E2b/E3a (fusionnés, ADR acceptés) et E3b/E1/E4 (propositions non implémentées)
 
 D5 est un lot **docs-only fusionné** dans `main` via PR #94 (`ff11141`), basé
 sur l'état Option A (`8bc510e`, PR #93). [ADR-0018](../adr/0018-d5-post-d4-architecture-decision-and-performance-matrix.md)
-est Accepté ; les ADR-0019 à ADR-0025 restent Proposés. E2a est fusionné via
-PR #95 (`773ad50`), E2b via PR #96 (`9533a92`), E3a.0/E3a.1 via PR #97
-(`ef78b36`), E3a.2 via PR #98 (`b4a6075`) et E3a.3 via PR #99 (`72cc4c5`).
-E3a.0/E3a.1 livrent [ADR-0025](../adr/0025-adaptive-execution-profiles.md), son
-résumé, le backend local borné `local-process-group` avec assurance
-`non-sandboxed`, la sonde de capacités sans effet de bord, la sélection persistée
-au démarrage de mission et la CLI `--execution-profile`. E3a.2 ajoute le backend
-conteneur isolé `isolated-container` avec vérification runtime
-rootless/cgroup v2/seccomp/AppArmor-SELinux, image épinglée par digest,
-autorité/lease corrélés, limites bornées, rédaction des sorties/preuves,
-nettoyage fail-closed et réconciliation des orphelins. E3a.3 ajoute le relais
-proxy loopback épinglé par checksum, le préflight et la CI conteneur. `remote`
-reste différé. E3b, E1 et E4 ne sont ni planifiés, ni engagés, ni inclus dans
-S5. Toute implémentation supplémentaire exige la validation explicite d'un lot
-séparé. Le lot documentaire `docs/align-projet-shadow-baseline` (en attente de
-validation) ajoute les ADR-0026 et ADR-0027, Acceptés, sans code, `dev-env` ni
-réglage GitHub. D2c reste différé ; les budgets ADR-0012 restent inchangés.
+est Accepté. E2a est fusionné via PR #95 (`773ad50`), E2b via PR #96
+(`9533a92`), E3a.0/E3a.1 via PR #97 (`ef78b36`), E3a.2 via PR #98 (`b4a6075`)
+et E3a.3 via PR #99 (`72cc4c5`). Les ADR-0019, ADR-0020, ADR-0021 et
+ADR-0025 sont **Acceptés** (ratifiés dans `docs/align-status-and-adrs`) ; les
+ADR-0022 (E3b), ADR-0023 (E1) et ADR-0024 (E4) restent **Proposés**, non
+implémentés et différés. E3a.0/E3a.1 livrent
+[ADR-0025](../adr/0025-adaptive-execution-profiles.md), son résumé, le backend
+local borné `local-process-group` avec assurance `non-sandboxed`, la sonde de
+capacités sans effet de bord, la sélection persistée au démarrage de mission et
+la CLI `--execution-profile`. E3a.2 ajoute le backend conteneur isolé
+`isolated-container` avec vérification runtime rootless/cgroup v2/seccomp/
+AppArmor-SELinux, image épinglée par digest, autorité/lease corrélés, limites
+bornées, rédaction des sorties/preuves, nettoyage fail-closed et réconciliation
+des orphelins. E3a.3 ajoute le relais proxy loopback épinglé par checksum, le
+préflight et la CI conteneur. `remote` reste différé. E3b, E1 et E4 ne sont ni
+planifiés, ni engagés, ni inclus dans S5. Toute implémentation supplémentaire
+exige la validation explicite d'un lot séparé. Les ADR-0026 et ADR-0027 sont
+Acceptés et fusionnés via PR #100 (`e02c3ef`) ; PR #101 (`2d535a9`), PR #102
+(`86f0e64`), PR #103 (`46bb47c`) et PR #104 (`fbe82b9`) mettent à jour l'URL de
+clone, le verrou de dépendances runtime, sa consommation par `install.sh`/CI et
+les fixtures AF_UNIX sous `TMPDIR` long. `main` est à `fbe82b9` (PR #104).
+D2c reste différé ; les budgets ADR-0012 restent inchangés.
 
 | ID | Proposition | Notes et cible |
 |---|---|---|
-| D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only fusionné via PR #94 (`ff11141`) : ADR-0018 Accepté, ADR-0019 à ADR-0025 Proposés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
-| E2a | Scope évolutif versionné et `scope.propose` | **GO prioritaire**, cible [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md), R-22. Fusionné via PR #95 (`773ad50`) : preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, rollback audité, intégration gate/mission/run-context/action, API/CLI, hors chemin chaud (gate p95 < 20 ms). |
-| E2b | Proxy trafic obligatoire et preuves réseau rejouables | Fusionné via PR #96 (`9533a92`), cible [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md), R-23. Proxy local-first zéro-config et preuves réseau rejouables ; échec fermé sur contournement/indisponibilité/preuve invalide, budgets ADR-0012 inchangés. |
-| E3a | Contrat d'exécution sandboxée shell/Kali et profils adaptatifs | **E3a.0/E3a.1 fusionnés via PR #97 (`ef78b36`), E3a.2 via PR #98 (`b4a6075`) et E3a.3 via PR #99 (`72cc4c5`)** : E3a.0 (ADR-0025) et E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde sans effet de bord, sélection persistée, `--execution-profile`) ; E3a.2 ajoute `isolated-container` (runtime rootless approuvé/vérifié, image épinglée, autorité/lease, limites, preuves rédigées, nettoyage fail-closed) ; E3a.3 ajoute le relais proxy loopback épinglé par checksum, le préflight et la CI conteneur ; cible initiale [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md), R-24/R-28. `remote` reste différé ; aucun repli hôte silencieux pour `isolated`. |
-| E3b | Outils/skills/MCP dynamiques en deux temps | **GO conditionnel après E3a/E2b**, cible [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), R-25. `tool.propose` en sandbox uniquement, puis analyse statique/validation/approbation explicite liée aux hashes avant promotion déclarative dans `ModuleRegistry` via handlers revus. |
-| E1 | Planificateur événementiel persistant | **GO étude/ADR ; implémentation après D5 dans un lot séparé**, cible [ADR-0023](../adr/0023-persistent-event-driven-planner.md), R-26. État/événements durables versionnés, replay déterministe, intention avant dispatch, replay sans réseau/outil, corruption fail-closed, p95 planner < 100 ms et budgets graphe inchangés. |
-| E4 | Orchestration hiérarchique bornée | **Implémentation différée après E1**, cible [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md), R-26/R-18. Plafonds de profondeur/fan-out/nœuds/concurrence/leases/timeouts/budgets, chaque action gatée et auditée, aucun swarm. |
+| D5 | Cadre architectural, matrice décision/perf et ADR des adaptations post-D4 | Docs-only fusionné via PR #94 (`ff11141`) : ADR-0018 Accepté ; ADR-0019/0020/0021/0025 ratifiés Acceptés, ADR-0022/0023/0024 Proposés non implémentés et différés ; aucun import AGPL, aucune dépendance, aucun code runtime ; D2c différé. |
+| E2a | Scope évolutif versionné et `scope.propose` | **Fusionné via PR #95 (`773ad50`)**, [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md) Accepté, R-22 : preuve/justification obligatoires, auto-inclusion limitée au mandat initial signé, approbation opérateur asynchrone pour tout élargissement, denylists/zones interdites rejetées fail-closed, versions immuables et CAS, rollback audité, intégration gate/mission/run-context/action, API/CLI, hors chemin chaud (gate p95 < 20 ms). |
+| E2b | Proxy trafic obligatoire et preuves réseau rejouables | **Fusionné via PR #96 (`9533a92`)**, [ADR-0020](../adr/0020-mandatory-traffic-proxy-and-replayable-evidence.md) Accepté, R-23 : proxy local-first zéro-config et preuves réseau rejouables ; échec fermé sur contournement/indisponibilité/preuve invalide, budgets ADR-0012 inchangés. |
+| E3a | Contrat d'exécution sandboxée shell/Kali et profils adaptatifs | **E3a.0/E3a.1 fusionnés via PR #97 (`ef78b36`), E3a.2 via PR #98 (`b4a6075`) et E3a.3 via PR #99 (`72cc4c5`)** ; [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md) et [ADR-0025](../adr/0025-adaptive-execution-profiles.md) Acceptés : E3a.1 (backend local borné `local-process-group`, assurance `non-sandboxed`, sonde sans effet de bord, sélection persistée, `--execution-profile`) ; E3a.2 ajoute `isolated-container` (runtime rootless approuvé/vérifié, image épinglée, autorité/lease, limites, preuves rédigées, nettoyage fail-closed) ; E3a.3 ajoute le relais proxy loopback épinglé par checksum, le préflight et la CI conteneur ; R-24/R-28. `remote` reste différé ; aucun repli hôte silencieux pour `isolated`. |
+| E3b | Outils/skills/MCP dynamiques en deux temps | **Proposé — non implémenté / différé**, [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md), R-25. `tool.propose` en sandbox uniquement, puis analyse statique/validation/approbation explicite liée aux hashes avant promotion déclarative dans `ModuleRegistry` via handlers revus. |
+| E1 | Planificateur événementiel persistant | **Proposé — non implémenté / différé**, cible [ADR-0023](../adr/0023-persistent-event-driven-planner.md), R-26. État/événements durables versionnés, replay déterministe, intention avant dispatch, replay sans réseau/outil, corruption fail-closed, p95 planner < 100 ms et budgets graphe inchangés. |
+| E4 | Orchestration hiérarchique bornée | **Proposé — non implémenté / différé**, cible [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md), R-26/R-18. Plafonds de profondeur/fan-out/nœuds/concurrence/leases/timeouts/budgets, chaque action gatée et auditée, aucun swarm. |
 
 Détails, invariants, tests futurs et références de risques dans les ADR
 ci-dessus, [backlog](backlog.md), [acceptance-criteria](acceptance-criteria.md),
@@ -448,15 +456,18 @@ ci-dessus, [backlog](backlog.md), [acceptance-criteria](acceptance-criteria.md),
    `omit` vide). Ne jamais abaisser les seuils cœur `>= 85 %` et sûreté `>= 90 %`.
 3. Lots 1 à 3 fusionnés dans `main` : PR #90 (`1ccf40d`), PR #91 (`3775e23`),
    PR #92 (`c349a54`) ; Option A fusionnée via PR #93 (`8bc510e`). D5 est
-   fusionné via PR #94 (`ff11141`). `main` est à `72cc4c5` (PR #99, 2027-01-01).
-4. D5 est fusionné (PR #94 `ff11141`, docs-only : ADR-0018 Accepté, ADR-0019 à
-   ADR-0025 Proposés). E2a (PR #95 `773ad50`), E2b (PR #96 `9533a92`),
-   E3a.0/E3a.1 (PR #97 `ef78b36`), E3a.2 (PR #98 `b4a6075`) et E3a.3
-   (PR #99 `72cc4c5`) sont fusionnés. Le lot documentaire
-   `docs/align-projet-shadow-baseline` (ADR-0026/0027) attend la validation
-   explicite avant toute phase de renommage dans les scripts/configs. E3b, E1
-   et E4 restent non engagés et nécessitent chacun une validation séparée.
-   Suivre la marge du benchmark graphe CI après D4.
+   fusionné via PR #94 (`ff11141`). `main` est à `fbe82b9` (PR #104,
+   2027-01-02) après PR #100 (`e02c3ef`), PR #101 (`2d535a9`), PR #102
+   (`86f0e64`), PR #103 (`46bb47c`) et PR #104 (`fbe82b9`).
+4. D5 est fusionné (PR #94 `ff11141`, docs-only : ADR-0018 Accepté). E2a
+   (PR #95 `773ad50`), E2b (PR #96 `9533a92`), E3a.0/E3a.1 (PR #97 `ef78b36`),
+   E3a.2 (PR #98 `b4a6075`) et E3a.3 (PR #99 `72cc4c5`) sont fusionnés ; les
+   ADR-0019, ADR-0020, ADR-0021 et ADR-0025 sont ratifiés Acceptés dans
+   `docs/align-status-and-adrs`. Les ADR-0022 (E3b), ADR-0023 (E1) et
+   ADR-0024 (E4) restent Proposés, non implémentés et différés ; E3b, E1 et E4
+   restent non engagés et nécessitent chacun une validation séparée. ADR-0026
+   et ADR-0027 sont Acceptés et fusionnés via PR #100 (`e02c3ef`). D2c et
+   `remote` restent différés. Suivre la marge du benchmark graphe CI après D4.
 
 ## Journal
 
@@ -612,3 +623,6 @@ courant, qui fait foi dans « État courant ».
 | 2026-12-31 | E3a.2 backend conteneur isolé sur `feat/lot-e3a2-container-backend` (validé localement, en attente de revue, non fusionné) : `IsolatedContainerBackend` (`isolated-container`, `os-isolated`) avec approbation runtime explicite, image épinglée par digest, vérification rootless/cgroup v2/seccomp/AppArmor-SELinux (LSM runtime ou faits noyau hôte, Podman/Docker rootless pouvant omettre un profil LSM), autorité/lease `ExecutionContext`/`ActorRef`/`BranchLease` avant création et près de la complétion, conteneur éphémère étiqueté et corrélé, racine lecture seule, `--network=none`, capacités abandonnées, `no-new-privileges`, workspace `0700`, limites CPU/mémoire/pids/fichiers ouverts/tmpfs/workspace/artefacts, entrées en lecture seule, sorties/artefacts rédigés et bornés avec empreinte SHA-256 et digest de preuve, timeout stop/kill/rm, blocage après échec de nettoyage et réconciliation des orphelins ; `host_capabilities.py` étendu, tests `test_container_backend.py` (31, dont 3 intégration opt-in) et `test_adaptive_execution.py` (24), workflow `.github/workflows/e3a-container.yml`, ADR-0025/0021 et documentation alignées ; validation locale : suite complète 1557 tests OK (3 skipped), `test_docs_consistency` 11 OK, `ruff` OK, `mypy` 81 fichiers OK, `compileall` et `git diff --check` OK ; intégration rootless réelle non exécutée localement (opt-in CI) | E3a / ADR-0025 |
 | 2027-01-01 | PR #98 (`b4a6075`) et PR #99 (`72cc4c5`) fusionnées dans `main` : E3a.2 backend conteneur isolé et E3a.3 relais proxy loopback épinglé par checksum, préflight et CI conteneur | E3a / ADR-0020, ADR-0021, ADR-0025 |
 | 2027-01-01 | Alignement documentaire Projet-Shadow sur `docs/align-projet-shadow-baseline` (docs-only, en attente de validation) : ADR-0026 (marque `Projet-Shadow`/slug `projet-shadow`, runtime `pentx` stable) et ADR-0027 (monorepo modulaire en place), résumés FR, index et resynchronisation sur `main` à `72cc4c5` ; validation locale : `test_docs_consistency` 11 OK, `git diff --check` OK ; aucun code, `dev-env` ou réglage GitHub modifié | ADR-0026, ADR-0027 |
+| 2027-01-02 | PR #100 (`e02c3ef`) fusionnée dans `main` : baseline Projet-Shadow, ADR-0026/0027 Acceptés, découplage des dépendances, renommage `projet-shadow.jsonc` et réécriture des références de dépôt ; PR #101 (`2d535a9`) met à jour l'URL de clone | ADR-0026, ADR-0027 |
+| 2027-01-02 | PR #102 (`86f0e64`) ajoute `requirements.lock` épinglé par hashes ; PR #103 (`46bb47c`) fait consommer ce verrou par `install.sh` et la CI avec `--require-hashes` ; PR #104 (`fbe82b9`) stabilise les fixtures AF_UNIX sous `TMPDIR` long sans changer la limite runtime de 103 octets | Installation, CI |
+| 2027-01-02 | Lot documentaire `docs/align-status-and-adrs` : statuts courants réalignés sur `main` à `fbe82b9` (PR #104), ADR-0019/0020/0021/0025 ratifiés Acceptés, ADR-0022/0023/0024 laissés Proposés non implémentés et différés (E3b/E1/E4) | ADR-0019, ADR-0020, ADR-0021, ADR-0025 |

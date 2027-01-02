@@ -1,6 +1,6 @@
 # Résumé ADR-0019 — Scope évolutif versionné et `scope.propose`
 
-- **Statut :** Proposé
+- **Statut :** Accepté
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0019](../adr/0019-versioned-evolving-scope-and-scope-propose.md)
 

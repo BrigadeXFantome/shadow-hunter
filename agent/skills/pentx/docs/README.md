@@ -1,6 +1,6 @@
 # Pentx Autonomy Documentation
 
-Status: **current status is maintained only in [`plan/status.md`](plan/status.md).** As of 2027-01-01, `main` is at `72cc4c5` (PR #99); D3c, Lots 1–3, Option A (`8bc510e`), D5 (`ff11141`), E2a (`773ad50`), E2b (`9533a92`), E3a.0/E3a.1 (`ef78b36`, PR #97), E3a.2 (`b4a6075`, PR #98) and E3a.3 (`72cc4c5`, PR #99) are merged, D2c is deferred, ADR-0018 is Accepted, ADR-0019–0025 are Proposed, and ADR-0026/ADR-0027 are Accepted in the docs-only `docs/align-projet-shadow-baseline` branch pending validation. E3a.2 adds the strict rootless isolated container backend with authority/correlation, bounded resources, redacted evidence and fail-closed cleanup; E3a.3 adds the checksum-pinned loopback proxy relay, preflight and container CI; remote execution remains deferred. E3b, E1 and E4 remain proposals only.
+Status: **current status is maintained only in [`plan/status.md`](plan/status.md).** As of 2027-01-02, `main` is at `fbe82b9` (PR #104); D3c, Lots 1–3, Option A (`8bc510e`), D5 (`ff11141`), E2a (`773ad50`), E2b (`9533a92`), E3a.0/E3a.1 (`ef78b36`, PR #97), E3a.2 (`b4a6075`, PR #98), E3a.3 (`72cc4c5`, PR #99) and PR #100–#104 (`e02c3ef`, `2d535a9`, `86f0e64`, `46bb47c`, `fbe82b9`) are merged. D2c is deferred. ADR-0018 is Accepted; ADR-0019, ADR-0020, ADR-0021 and ADR-0025 are Accepted following the merged E2a/E2b/E3a work; ADR-0022, ADR-0023 and ADR-0024 remain Proposed and are not implemented/deferred. ADR-0026/ADR-0027 are Accepted and merged via PR #100 (`e02c3ef`). PR #100 aligns the Projet-Shadow baseline, decouples dependencies and renames the root configuration to `projet-shadow.jsonc`; PR #101 updates the clone URL; PR #102 adds the hash-pinned `requirements.lock`; PR #103 makes `install.sh` and CI consume it with `--require-hashes`; PR #104 makes AF_UNIX test fixtures robust to long `TMPDIR` without changing the 103-byte runtime limit. E3a.2 adds the strict rootless isolated container backend with authority/correlation, bounded resources, redacted evidence and fail-closed cleanup; E3a.3 adds the checksum-pinned loopback proxy relay, preflight and container CI; remote execution remains deferred. E3b, E1 and E4 remain proposals only.
 
 > **Lot 3 evidence contracts (2026-12-30):** findings use schema v3 with
 > explicit `client`/`lab`/`ctf` `engagement_mode` propagation, legacy v1/v2
@@ -11,10 +11,11 @@ Status: **current status is maintained only in [`plan/status.md`](plan/status.md
 
 This directory defines the target architecture, safety doctrine, delivery plan,
 and engineering rules for the Pentx Autonomy program. It is the normative
-reference for the changes delivered on `main` (current head `72cc4c5`, PR #99;
+reference for the changes delivered on `main` (current head `fbe82b9`, PR #104;
 D5 merged via PR #94 `ff11141`; E3a.0/E3a.1 merged via PR #97 `ef78b36`;
 E3a.2 merged via PR #98 `b4a6075`; E3a.3 merged via PR #99 `72cc4c5`;
-Option A historical base `8bc510e`, PR #93).
+PR #100 `e02c3ef`, PR #101 `2d535a9`, PR #102 `86f0e64`, PR #103 `46bb47c`
+and PR #104 `fbe82b9`; Option A historical base `8bc510e`, PR #93).
 
 > **Safety notice.** Pentx is intended only for targets for which the operator
 > has explicit written authorization. The target design is fail-closed: scope,
@@ -22,19 +23,23 @@ Option A historical base `8bc510e`, PR #93).
 > The current implementation delivers Phase 0, Sprints 0–5, C1–C4, D1, D2, D4,
 > D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`), D5 (`ff11141`), E2a (`773ad50`),
 > E2b (`9533a92`), E3a.0/E3a.1 (`ef78b36`), E3a.2 (`b4a6075`) and E3a.3
-> (`72cc4c5`) on `main`. C1–C4 add runtime contracts, the closed command
-> service, immutable module registry/bindings, and `pentx command`; D1 adds
-> bounded compensation; D2 adds retention and compaction; D3 closes the hermetic
-> wrapper harness, coverage reintegration, and loopback validation; Lots 2–3
-> deliver evidence packaging (ADR-0016) and schema v3/engagement mode/audit
-> journal (ADR-0017). Option A adds minimal packaging/documentation hygiene. D5
-> adds ADR-0018 (Accepted) and ADR-0019–ADR-0025 (Proposed); ADR-0026/ADR-0027
-> (Projet-Shadow naming/runtime boundary and modular monorepo in place) are
-> Accepted in the docs-only `docs/align-projet-shadow-baseline` branch pending
-> validation. D2c is deferred; E3a.2 delivers the strict rootless isolated
-> container backend and E3a.3 the checksum-pinned loopback proxy relay,
-> preflight and container CI; remote execution remains deferred; E3b, E1 and E4
-> remain proposals only.
+> (`fbe82b9`, PR #104), with PR #100–#104 merged. C1–C4 add runtime contracts,
+> the closed command service, immutable module registry/bindings, and
+> `pentx command`; D1 adds bounded compensation; D2 adds retention and
+> compaction; D3 closes the hermetic wrapper harness, coverage reintegration,
+> and loopback validation; Lots 2–3 deliver evidence packaging (ADR-0016) and
+> schema v3/engagement mode/audit journal (ADR-0017). Option A adds minimal
+> packaging/documentation hygiene. D5 adds ADR-0018 (Accepted); ADR-0019,
+> ADR-0020, ADR-0021 and ADR-0025 are Accepted after E2a/E2b/E3a, while
+> ADR-0022, ADR-0023 and ADR-0024 remain Proposed and are not
+> implemented/deferred. ADR-0026/ADR-0027 (Projet-Shadow naming/runtime
+> boundary and modular monorepo in place) are Accepted and merged via PR #100
+> (`e02c3ef`). PR #100–#104 align the Projet-Shadow baseline, update the clone
+> URL, add and consume the hash-pinned `requirements.lock`, and make AF_UNIX
+> fixtures robust to long `TMPDIR`. D2c is deferred; E3a.2 delivers the strict
+> rootless isolated container backend and E3a.3 the checksum-pinned loopback
+> proxy relay, preflight and container CI; remote execution remains deferred;
+> E3b, E1 and E4 remain proposals only.
 > See [`plan/status.md`](plan/status.md) for the single source of truth,
 > [`VISION.md`](VISION.md), and the accepted ADRs.
 
@@ -179,14 +184,20 @@ only by a new superseding ADR.
   network-isolation mode from PR #77. D3b, D3d, and D3c are closed with all
   seven legacy modules reintegrated. D4 is merged via PR #64 (`1819bca`) and
   is not a proposal; D5 is merged via PR #94 (`ff11141`; ADR-0018 Accepted,
-  ADR-0019–ADR-0025 Proposed). Lots 1–3 are merged via PR #90 (`1ccf40d`),
+  with ADR-0019/0020/0021/0025 later ratified Accepted and ADR-0022/0023/0024
+  remaining Proposed, not implemented/deferred). Lots 1–3 are merged via PR #90 (`1ccf40d`),
   PR #91 (`3775e23`), and PR #92 (`c349a54`); Option A is merged via PR #93
   (`8bc510e`); E2a is merged via PR #95 (`773ad50`), E2b via PR #96
   (`9533a92`), E3a.0/E3a.1 via PR #97 (`ef78b36`), E3a.2 via PR #98
-  (`b4a6075`) and E3a.3 via PR #99 (`72cc4c5`, current `main`). ADR-0026 and
-  ADR-0027 are Accepted in the docs-only `docs/align-projet-shadow-baseline`
-  branch pending validation; E3b, E1 and E4 remain proposals (updated
-  2027-01-01).
+  (`b4a6075`) and E3a.3 via PR #99 (`72cc4c5`). PR #100 (`e02c3ef`) aligns the
+  Projet-Shadow baseline and merges ADR-0026/ADR-0027 (Accepted); PR #101
+  (`2d535a9`) updates the clone URL; PR #102 (`86f0e64`) adds
+  `requirements.lock`; PR #103 (`46bb47c`) consumes it in `install.sh` and CI;
+  PR #104 (`fbe82b9`, current `main`) stabilizes AF_UNIX fixtures under long
+  `TMPDIR` without changing the 103-byte runtime limit. ADR-0019, ADR-0020,
+  ADR-0021 and ADR-0025 are Accepted; ADR-0022, ADR-0023 and ADR-0024 remain
+  Proposed and are not implemented/deferred; E3b, E1 and E4 remain proposals
+  (updated 2027-01-02).
 
 ## Who should read what
 

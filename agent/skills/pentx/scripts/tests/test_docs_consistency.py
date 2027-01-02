@@ -327,20 +327,20 @@ class DocumentationClaimsTests(unittest.TestCase):
             (
                 "0019",
                 "0019-versioned-evolving-scope-and-scope-propose.md",
-                "Proposed",
-                "Proposé",
+                "Accepted",
+                "Accepté",
             ),
             (
                 "0020",
                 "0020-mandatory-traffic-proxy-and-replayable-evidence.md",
-                "Proposed",
-                "Proposé",
+                "Accepted",
+                "Accepté",
             ),
             (
                 "0021",
                 "0021-sandboxed-shell-kali-execution-contract.md",
-                "Proposed",
-                "Proposé",
+                "Accepted",
+                "Accepté",
             ),
             (
                 "0022",
@@ -363,8 +363,8 @@ class DocumentationClaimsTests(unittest.TestCase):
             (
                 "0025",
                 "0025-adaptive-execution-profiles.md",
-                "Proposed",
-                "Proposé",
+                "Accepted",
+                "Accepté",
             ),
         )
         required_sections = (
@@ -404,6 +404,16 @@ class DocumentationClaimsTests(unittest.TestCase):
                 self.assertIn(f"ADR-{adr_id}", summary_text)
                 self.assertIn("Statut :", summary_text)
                 self.assertIn(french_status, summary_text)
+
+        for adr_id in ("0022", "0023", "0024"):
+            with self.subTest(deferred_adr=adr_id):
+                self.assertIn("not implemented / deferred", adr_text[adr_id])
+                summary = _collapsed(
+                    (PLAN_DIR / f"adr-{adr_id}-summary.md").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                self.assertIn("non implémenté / différé", summary)
 
         adr18 = adr_text["0018"]
         for item in ("E2a", "E2b", "E3a", "E3b", "E1", "E4"):

@@ -1,6 +1,6 @@
 # Résumé ADR-0022 — Outils, skills et MCP dynamiques en deux temps
 
-- **Statut :** Proposé
+- **Statut :** Proposé — non implémenté / différé
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0022](../adr/0022-two-stage-dynamic-tools-skills-mcp-promotion.md)
 

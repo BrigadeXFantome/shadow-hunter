@@ -1,6 +1,6 @@
 # ADR-0022 — Two-stage dynamic tools, skills, and MCP promotion
 
-- **Status:** Proposed
+- **Status:** Proposed — not implemented / deferred
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

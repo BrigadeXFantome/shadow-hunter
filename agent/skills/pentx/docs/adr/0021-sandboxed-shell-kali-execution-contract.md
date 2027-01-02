@@ -1,6 +1,6 @@
 # ADR-0021 — Sandboxed shell and Kali execution contract
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

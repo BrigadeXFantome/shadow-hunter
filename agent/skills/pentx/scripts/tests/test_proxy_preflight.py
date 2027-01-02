@@ -38,7 +38,7 @@ from proxy_preflight import (
     run_local_proxy_preflight,
 )
 from runtime_contracts import ActorRef, BranchLease, ExecutionContext
-from traffic_proxy import LocalTrafficProxy, ProxyDecision
+from traffic_proxy import LocalTrafficProxy, ProxyDecision, ProxyStartupError
 
 DIGEST = "sha256:" + "a" * 64
 IMAGE = "registry.example/pentx/tool@" + DIGEST
@@ -54,6 +54,61 @@ PODMAN_INFO = {
     },
     "version": {"Version": "5.2.0"},
 }
+
+_SHORT_TMP_BASE_LIMIT_BYTES = 48
+
+
+def _short_tempdir() -> tempfile.TemporaryDirectory:
+    """Create a private short temp root for AF_UNIX socket fixtures.
+
+    A wrapped Termux environment has a long TMPDIR, and AF_UNIX paths are
+    limited to 103 bytes by the runtime. Keep this test-only root short while
+    retaining private 0700 directories and refusing symlinked bases.
+    """
+    candidates = [
+        Path("/tmp"),
+        Path("/var/tmp"),
+        Path(tempfile.gettempdir()),
+    ]
+    candidates.sort(key=lambda path: len(os.fsencode(str(path))))
+    seen = set()
+    for base in candidates:
+        raw = str(base)
+        if raw in seen:
+            continue
+        seen.add(raw)
+        if len(os.fsencode(raw)) > _SHORT_TMP_BASE_LIMIT_BYTES:
+            continue
+        try:
+            info = base.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            continue
+        if not os.access(base, os.W_OK | os.X_OK):
+            continue
+        tempdir = None
+        try:
+            tempdir = tempfile.TemporaryDirectory(prefix="ptx-", dir=raw)
+            root_info = Path(tempdir.name).lstat()
+            if (
+                stat.S_ISLNK(root_info.st_mode)
+                or not stat.S_ISDIR(root_info.st_mode)
+            ):
+                tempdir.cleanup()
+                continue
+            os.chmod(tempdir.name, 0o700)
+            if stat.S_IMODE(Path(tempdir.name).lstat().st_mode) != 0o700:
+                tempdir.cleanup()
+                continue
+        except OSError:
+            if tempdir is not None:
+                tempdir.cleanup()
+            continue
+        return tempdir
+    raise RuntimeError(
+        "no short writable temporary directory available for AF_UNIX tests"
+    )
 
 
 class SequenceInput:
@@ -209,9 +264,11 @@ class StubRuntime:
 
 class ProxyPreflightTestBase(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.TemporaryDirectory()
+        self.tempdir = _short_tempdir()
         self.addCleanup(self.tempdir.cleanup)
         self.root = Path(self.tempdir.name)
+        self.assertFalse(self.root.is_symlink())
+        self.assertEqual(stat.S_IMODE(self.root.lstat().st_mode), 0o700)
         self.journal_path = self.root / "proxy-preflight.jsonl"
 
     def fixture(self, **kwargs):
@@ -1378,6 +1435,29 @@ class ProxyPreflightConfigurationTests(ProxyPreflightTestBase):
 
 
 class HostProxyUnixSocketTests(ProxyPreflightTestBase):
+    def test_unix_socket_path_over_byte_limit_is_rejected(self):
+        runtime_dir = self.root / "limit-runtime"
+        runtime_dir.mkdir(mode=0o700)
+        filename = "s" * (
+            104 - len(os.fsencode(str(runtime_dir))) - 1
+        )
+        socket_path = runtime_dir / filename
+        self.assertEqual(len(os.fsencode(str(socket_path))), 104)
+        proxy = LocalTrafficProxy(
+            self.root / "network-evidence.jsonl",
+            mission_id="mission-1",
+            branch_id="branch-1",
+            policy=object(),
+            unix_socket_path=socket_path,
+        )
+        self.addCleanup(proxy.stop)
+
+        with self.assertRaisesRegex(
+            ProxyStartupError, "unix proxy socket path is too long"
+        ):
+            proxy.start()
+        self.assertFalse(socket_path.exists())
+
     def test_host_proxy_serves_loopback_and_unix_socket_and_removes_socket_on_stop(self):
         runtime_dir = self.root / "host-proxy-runtime"
         runtime_dir.mkdir(mode=0o700)

@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/e3a-container.yml"
       - "agent/skills/pentx/scripts/requirements.txt"
+      - "agent/skills/pentx/scripts/requirements.lock"
       - "agent/skills/pentx/scripts/lib/container_backend.py"
       - "agent/skills/pentx/scripts/lib/container_proxy_relay.py"
       - "agent/skills/pentx/scripts/lib/proxy_preflight.py"
@@ -29,6 +30,7 @@ on:
     paths:
       - ".github/workflows/e3a-container.yml"
       - "agent/skills/pentx/scripts/requirements.txt"
+      - "agent/skills/pentx/scripts/requirements.lock"
       - "agent/skills/pentx/scripts/lib/container_backend.py"
       - "agent/skills/pentx/scripts/lib/container_proxy_relay.py"
       - "agent/skills/pentx/scripts/lib/proxy_preflight.py"
@@ -72,7 +74,7 @@ jobs:
 
       - name: Install runtime dependencies
         working-directory: agent/skills/pentx/scripts
-        run: python3 -m pip install -r requirements.txt
+        run: python3 -m pip install --require-hashes -r requirements.lock
 
       - name: Prepare rootless Podman with rootless Docker fallback
         id: runtime

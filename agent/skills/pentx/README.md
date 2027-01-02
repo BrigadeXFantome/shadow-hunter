@@ -103,9 +103,9 @@
 ### 1. Install Dependencies
 
 ```bash
-# Install declared Python dependencies (requests, beautifulsoup4, idna)
+# Install hash-pinned Python dependencies (requests, beautifulsoup4, idna)
 cd ~/.pi/agent/skills/pentx/scripts
-python3 -m pip install -r requirements.txt
+python3 -m pip install --require-hashes -r requirements.lock
 
 # Auto-install all tools via onex
 python3 pentx.py --tools auto

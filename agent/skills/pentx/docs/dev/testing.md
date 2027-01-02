@@ -374,7 +374,7 @@ Reference: [ADR-0017](../adr/0017-findings-schema-v3-engagement-mode-and-evidenc
 From `agent/skills/pentx/scripts`:
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install --require-hashes -r requirements.lock
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q
 python3 benchmark_planner.py
 python3 benchmark_graph.py

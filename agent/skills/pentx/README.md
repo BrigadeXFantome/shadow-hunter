@@ -19,26 +19,32 @@
 
 </div>
 
-> **Status (2027-01-01):** `main` is at `72cc4c5` (PR #99). Phase 0, Sprints
+> **Status (2027-01-02):** `main` is at `fbe82b9` (PR #104). Phase 0, Sprints
 > 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`), D5
 > (PR #94, `ff11141`), E2a (PR #95, `773ad50`), E2b (PR #96, `9533a92`),
-> E3a.0/E3a.1 (PR #97, `ef78b36`), E3a.2 (PR #98, `b4a6075`) and E3a.3
-> (PR #99, `72cc4c5`) are complete and merged. D3c is closed with all seven
-> legacy modules reintegrated (`phase_vuln.py` via PR #89 `5f1df3d`,
-> `omit = []`); Lot 1 (single-executor cleanup) merged via PR #90 (`1ccf40d`),
-> Lot 2 (packaging/evidence contracts, ADR-0016) via PR #91 (`3775e23`), and
-> Lot 3 (schema v3, `client`/`lab`/`ctf` `engagement_mode`, locked
+> E3a.0/E3a.1 (PR #97, `ef78b36`), E3a.2 (PR #98, `b4a6075`), E3a.3 (PR #99,
+> `72cc4c5`) and PR #100–#104 (`e02c3ef`, `2d535a9`, `86f0e64`, `46bb47c`,
+> `fbe82b9`) are complete and merged. D3c is closed with all seven legacy
+> modules reintegrated (`phase_vuln.py` via PR #89 `5f1df3d`, `omit = []`);
+> Lot 1 (single-executor cleanup) merged via PR #90 (`1ccf40d`), Lot 2
+> (packaging/evidence contracts, ADR-0016) via PR #91 (`3775e23`), and Lot 3
+> (schema v3, `client`/`lab`/`ctf` `engagement_mode`, locked
 > `evidence_audit.jsonl`, ADR-0017) via PR #92 (`c349a54`). D5 is docs-only:
-> ADR-0018 is Accepted and ADR-0019–ADR-0025 remain Proposed. E3a.2 delivers
+> ADR-0018 is Accepted; ADR-0019, ADR-0020, ADR-0021 and ADR-0025 are Accepted
+> after the merged E2a/E2b/E3a implementations, while ADR-0022, ADR-0023 and
+> ADR-0024 remain Proposed and are not implemented/deferred. E3a.2 delivers
 > the strict rootless `isolated-container` backend; E3a.3 adds the
 > checksum-pinned loopback proxy relay, preflight, and container CI; remote
 > execution remains deferred. The display name is **Projet-Shadow** and the
 > repository/local slug is `projet-shadow`, while the runtime skill/CLI
 > namespace remains `pentx`, `PENTX_*`, `.pentx`, and `agent/skills/pentx`
-> (ADR-0026; accepted in the docs-only `docs/align-projet-shadow-baseline`
-> branch pending validation). ADR-0027 selects a modular monorepo in place.
-> D2c is deferred; E3b, E1, and E4 remain proposals only. See
-> [`docs/plan/status.md`](docs/plan/status.md) for the single source of truth.
+> (ADR-0026 and ADR-0027 are Accepted and merged via PR #100 `e02c3ef`).
+> PR #101 updates the clone URL; PR #102 adds the hash-pinned
+> `requirements.lock`; PR #103 makes `install.sh` and CI consume it with
+> `--require-hashes`; PR #104 makes AF_UNIX fixtures robust to long `TMPDIR`
+> without changing the 103-byte runtime limit. D2c is deferred; E3b, E1, and E4
+> remain proposals only. See [`docs/plan/status.md`](docs/plan/status.md) for
+> the single source of truth.
 > The runtime
 > enforces fail-closed scope, signed HMAC-SHA256 mandates at every
 > gate/mission/CLI decision, approval ledger v2, two-signal ephemeral Tier 3
@@ -61,9 +67,11 @@
 > code 2 (`--swarm is unavailable: the swarm orchestrator module is not
 > installed`; `--obscura is unavailable: the obscura wrapper is not
 > installed`). C4 provides the `pentx command` operator CLI over the closed
-> command service and durable branch leases. The deferred
-> scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
-> are proposals only. Only the default mission controller executes.
+> command service and durable branch leases. Scope proposals, traffic proxy,
+> sandboxed execution and adaptive profiles are implemented under ADR-0019,
+> ADR-0020, ADR-0021 and ADR-0025; remote execution, dynamic tooling and
+> planner/orchestration (E3b/E1/E4) remain deferred proposals only. Only the
+> default mission controller executes.
 
 ---
 

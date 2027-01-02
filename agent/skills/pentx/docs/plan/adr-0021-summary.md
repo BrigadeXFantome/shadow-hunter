@@ -1,6 +1,6 @@
 # Résumé ADR-0021 — Contrat d'exécution sandboxée shell et Kali
 
-- **Statut :** Proposé
+- **Statut :** Accepté
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0021](../adr/0021-sandboxed-shell-kali-execution-contract.md)
 

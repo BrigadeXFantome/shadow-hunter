@@ -1,6 +1,6 @@
 # ADR-0019 — Versioned evolving scope and `scope.propose`
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

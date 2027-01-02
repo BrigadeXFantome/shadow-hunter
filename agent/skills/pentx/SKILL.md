@@ -13,24 +13,30 @@ metadata:
 > **PENTX AUTONOMY DOCTRINE (V1.0, normative).** The target model is Co-Pilot by
 > default, signed mandate at every gate, fail-closed scope, two-signal ephemeral
 > Tier 3 or signed window, dynamic risk budget, and `Confirmed` only with a
-> replayable artifact. Current status (2027-01-01): `main` is at `72cc4c5`
-> (PR #99). Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, Lots 1–3,
+> replayable artifact. Current status (2027-01-02): `main` is at `fbe82b9`
+> (PR #104). Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, Lots 1–3,
 > Option A (`8bc510e`), D5 (PR #94, `ff11141`), E2a (PR #95, `773ad50`), E2b
 > (PR #96, `9533a92`), E3a.0/E3a.1 (PR #97, `ef78b36`), E3a.2 (PR #98,
-> `b4a6075`) and E3a.3 (PR #99, `72cc4c5`) are complete and merged. D3c is
+> `b4a6075`), E3a.3 (PR #99, `72cc4c5`) and PR #100–#104 (`e02c3ef`,
+> `2d535a9`, `86f0e64`, `46bb47c`, `fbe82b9`) are complete and merged. D3c is
 > closed with all seven legacy modules reintegrated (`phase_vuln.py` via PR #89
 > `5f1df3d`, `omit = []`); Lot 1 merged via PR #90 (`1ccf40d`), Lot 2
 > (ADR-0016) via PR #91 (`3775e23`), and Lot 3 (ADR-0017) via PR #92
-> (`c349a54`). D5 is docs-only: ADR-0018 is Accepted and ADR-0019–ADR-0025
-> remain Proposed. E3a.2 adds the strict rootless `isolated-container` backend;
-> E3a.3 adds the checksum-pinned loopback proxy relay, preflight, and container
-> CI; remote execution remains deferred. The display name is **Projet-Shadow**
-> with repository/local slug `projet-shadow`, while runtime identifiers remain
-> `pentx`, `PENTX_*`, `.pentx`, and `agent/skills/pentx` (ADR-0026, docs-only
-> branch `docs/align-projet-shadow-baseline`, pending validation); ADR-0027
-> selects a modular monorepo in place. D2c is deferred; E3b, E1, and E4 remain
-> proposals only. See [`docs/plan/status.md`](docs/plan/status.md) for the
-> single source of truth.
+> (`c349a54`). D5 is docs-only: ADR-0018 is Accepted; ADR-0019, ADR-0020,
+> ADR-0021 and ADR-0025 are Accepted after the merged E2a/E2b/E3a
+> implementations, while ADR-0022, ADR-0023 and ADR-0024 remain Proposed and
+> are not implemented/deferred. E3a.2 adds the strict rootless
+> `isolated-container` backend; E3a.3 adds the checksum-pinned loopback proxy
+> relay, preflight, and container CI; remote execution remains deferred. The
+> display name is **Projet-Shadow** with repository/local slug `projet-shadow`,
+> while runtime identifiers remain `pentx`, `PENTX_*`, `.pentx`, and
+> `agent/skills/pentx` (ADR-0026 and ADR-0027 are Accepted and merged via PR
+> #100 `e02c3ef`). PR #101 updates the clone URL; PR #102 adds the hash-pinned
+> `requirements.lock`; PR #103 makes `install.sh` and CI consume it with
+> `--require-hashes`; PR #104 makes AF_UNIX fixtures robust to long `TMPDIR`
+> without changing the 103-byte runtime limit. D2c is deferred; E3b, E1, and E4
+> remain proposals only. See [`docs/plan/status.md`](docs/plan/status.md) for
+> the single source of truth.
 > The signed mandate is enforced at runtime: missing mandates stop in `awaiting_mandate`, legacy bypasses are
 > removed, and `--gate-absent` is the only explicit audited absence mode.
 > Destruction profiles, signed windows, destructive batches, verified
@@ -46,9 +52,10 @@ metadata:
 > orchestration. `--swarm` and `--obscura` are unavailable and rejected with
 > exit code 2; only the default mission controller executes.
 > C4 provides the `pentx command` operator CLI for the closed command service
-> and durable branch leases; the deferred
-> scope/traffic-proxy/sandbox/dynamic-tooling/planner-orchestration concepts
-> are proposals only.
+> and durable branch leases. Scope proposals, traffic proxy, sandboxed
+> execution and adaptive profiles are implemented under ADR-0019, ADR-0020,
+> ADR-0021 and ADR-0025; remote execution, dynamic tooling and
+> planner/orchestration (E3b/E1/E4) remain deferred proposals only.
 
 Pentx is a specialized security-testing skill that executes the **5 phases of
 penetration testing** in order and produces a detailed report. A `Confirmed`

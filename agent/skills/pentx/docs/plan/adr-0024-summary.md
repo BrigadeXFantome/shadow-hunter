@@ -1,6 +1,6 @@
 # Résumé ADR-0024 — Orchestration hiérarchique bornée
 
-- **Statut :** Proposé (étude ; implémentation différée après E1)
+- **Statut :** Proposé — non implémenté / différé (étude ; implémentation différée après E1)
 - **Date :** 2026-12-30
 - **ADR complet :** [ADR-0024](../adr/0024-bounded-hierarchical-orchestration.md)
 

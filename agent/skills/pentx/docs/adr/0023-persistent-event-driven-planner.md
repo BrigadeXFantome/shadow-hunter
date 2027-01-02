@@ -1,6 +1,6 @@
 # ADR-0023 — Persistent event-driven planner state
 
-- **Status:** Proposed
+- **Status:** Proposed — not implemented / deferred
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

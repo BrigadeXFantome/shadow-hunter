@@ -1,6 +1,6 @@
 # ADR-0020 — Mandatory traffic proxy and replayable network evidence
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

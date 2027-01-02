@@ -1,6 +1,6 @@
 # ADR-0025 — Adaptive execution profiles and bounded local tool launch
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-31
 - **Decision makers:** Operator, maintainer, security reviewer
 - **Supersedes:** none

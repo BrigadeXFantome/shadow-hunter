@@ -28,14 +28,14 @@ That's it. The agent runs the mission controller OODA flow (recon → scan → v
 Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf). Python runtime dependencies (`requests`, `beautifulsoup4`, `idna`) are declared in `agent/skills/pentx/scripts/requirements.txt` and installed by `./install.sh`.
 
 ```bash
-git clone https://github.com/BrigadeXFantome/shadow-hunter.git ~/projet-shadow
+git clone https://github.com/BrigadeXFantome/Projet-Shadow.git ~/projet-shadow
 cd ~/projet-shadow
 ./install.sh
 ./install.sh --check
 ```
 
-The GitHub repository rename `shadow-hunter` → `projet-shadow` is a separate
-human-authorized cutover (ADR-0026); update the clone URL after that rename.
+The GitHub repository was renamed from `shadow-hunter` to `projet-shadow`
+(ADR-0026); historical pull request links below retain the former name.
 
 `./install.sh` is the single entry point for this repository. It creates a local
 `.venv`, installs the manifests that actually exist (`pyproject.toml` with a

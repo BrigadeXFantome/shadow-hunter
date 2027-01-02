@@ -1,4 +1,4 @@
-# pentest-pi Controlled Offense Platform (COP)
+# Projet-Shadow Controlled Offense Platform (COP)
 
 ## PENTX AUTONOMY DOCTRINE (V1.0)
 

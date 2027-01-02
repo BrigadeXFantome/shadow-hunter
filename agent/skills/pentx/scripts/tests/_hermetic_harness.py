@@ -19,9 +19,9 @@ import tempfile
 import threading
 import textwrap
 from datetime import datetime
-from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional
 from unittest import mock
 from urllib.parse import parse_qs, unquote, urlparse
@@ -39,52 +39,6 @@ from run_context import RunContext
 
 _DEFAULT = object()
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
-
-
-class _MiniForm:
-    def __init__(self, attrs: List[tuple[str, Optional[str]]]) -> None:
-        self._attrs = dict(attrs)
-        self._inputs: List[str] = []
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._attrs.get(key, default)
-
-    def find_all(self, names: Any, attrs: Optional[Dict[str, Any]] = None) -> List[str]:
-        if "input" not in names:
-            return []
-        predicate = (attrs or {}).get("name")
-        matches: List[str] = []
-        for name in self._inputs:
-            if callable(predicate):
-                if predicate(name):
-                    matches.append(name)
-            elif predicate is None or name == predicate:
-                matches.append(name)
-        return matches
-
-
-class _MiniBeautifulSoup(HTMLParser):
-    def __init__(self, markup: str = "", parser: str = "html.parser") -> None:
-        super().__init__()
-        self.forms: List[_MiniForm] = []
-        self._current: Optional[_MiniForm] = None
-        self.feed(markup or "")
-
-    def handle_starttag(self, tag: str, attrs: List[tuple[str, Optional[str]]]) -> None:
-        if tag.lower() == "form":
-            self._current = _MiniForm(attrs)
-            self.forms.append(self._current)
-        elif tag.lower() == "input" and self._current is not None:
-            self._current._inputs.append(dict(attrs).get("name") or "")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag.lower() == "form":
-            self._current = None
-
-    def find_all(self, name: Any, attrs: Optional[Dict[str, Any]] = None) -> List[_MiniForm]:
-        if name == "form":
-            return list(self.forms)
-        return []
 
 
 def _is_loopback(host: Any) -> bool:
@@ -425,12 +379,6 @@ class HermeticHarness:
             )
         )
         self._install_guards()
-        import phase_vuln
-
-        if phase_vuln.BeautifulSoup is None:
-            self._stack.enter_context(
-                mock.patch.object(phase_vuln, "BeautifulSoup", _MiniBeautifulSoup)
-            )
         self.gate = self.make_gate()
         return self
 
@@ -665,6 +613,60 @@ class HermeticHarness:
             return raw_request, f"ERROR: {exc}", 0
         finally:
             connection.close()
+
+    def fixture_requests_module(self) -> Any:
+        """Return a requests-compatible module routed through the lab fixture."""
+        harness = self
+
+        class FixtureRequestException(Exception):
+            pass
+
+        class FixtureResponse:
+            def __init__(
+                self,
+                status_code: int,
+                reason: str,
+                headers: Dict[str, str],
+                text: str,
+            ) -> None:
+                self.status_code = status_code
+                self.reason = reason
+                self.headers = headers
+                self.text = text
+
+        class FixtureSession:
+            trust_env = True
+
+            def request(
+                self, method: str, url: str, **kwargs: Any
+            ) -> FixtureResponse:
+                _raw_request, raw_response, status = harness.fixture_http_request(
+                    method,
+                    url,
+                    headers=kwargs.get("headers"),
+                    data=kwargs.get("data"),
+                    timeout=kwargs.get("timeout", 15),
+                    allow_redirects=kwargs.get("allow_redirects", True),
+                )
+                if status == 0:
+                    raise FixtureRequestException(raw_response)
+                head, _, body = raw_response.partition("\r\n\r\n")
+                lines = head.split("\r\n")
+                status_line = lines[0] if lines else ""
+                parts = status_line.split(" ", 2)
+                reason = parts[2] if len(parts) > 2 else ""
+                headers: Dict[str, str] = {}
+                for line in lines[1:]:
+                    if ":" in line:
+                        key, value = line.split(":", 1)
+                        headers[key.strip()] = value.strip()
+                return FixtureResponse(status, reason, headers, body)
+
+        return SimpleNamespace(
+            __version__="fixture",
+            session=lambda: FixtureSession(),
+            exceptions=SimpleNamespace(RequestException=FixtureRequestException),
+        )
 
     def request_count(self) -> int:
         assert self.server is not None

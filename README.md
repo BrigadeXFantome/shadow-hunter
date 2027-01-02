@@ -1,8 +1,10 @@
-# pentest-pi
+# Projet-Shadow
+
+> **Naming (ADR-0026):** **Projet-Shadow** is the display name and `projet-shadow` the repository/local slug. The runtime namespace remains `pentx` (`PENTX_*`, `.pentx`, `agent/skills/pentx`, `scripts/pentx.py`); the root configuration is `projet-shadow.jsonc`. The GitHub rename is a separate authorized cutover; active clone instructions below use the current remote URL.
 
 Autonomous bug-hunting harness — paste a URL, get a report. Missions run under a signed mandate unless `--gate-absent` is explicitly declared and audited; legacy `--autonomy assisted`/`full` flags remain workflow aliases for plan approval, never authorization bypasses. Uses OWASP Top 10 2021 as its vulnerability framework. Evidence artifacts verify declared SHA-256 hashes against persisted bytes, downgrade invalid `Confirmed` findings to `Suspected`, and keep unchanged PoC refreshes idempotent ([ADR-0016](agent/skills/pentx/docs/adr/0016-evidence-artifact-write-integrity-and-poc-refresh.md)); new findings and artifacts use schema v3 with explicit `client`/`lab`/`ctf` engagement modes, preserve legacy v1/v2 compatibility without inventing modes, reject conflicts and future versions, and record evidence lifecycle events in the hash-chained `evidence_audit.jsonl` journal ([ADR-0017](agent/skills/pentx/docs/adr/0017-findings-schema-v3-engagement-mode-and-evidence-audit.md)).
 
-> **Current status (2026-12-30):** `main` is at `c349a54`. Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, and Lots 1–3 are complete and merged. D3c is closed with all seven legacy modules reintegrated: `phase_vuln.py` via PR #89 (`5f1df3d`) and `omit = []`. Lot 1 merged via PR #90 (`1ccf40d`), Lot 2 (ADR-0016 packaging/evidence contracts) via PR #91 (`3775e23`), and Lot 3 (schema v3, `engagement_mode`, `evidence_audit.jsonl`, ADR-0017) via PR #92 (`c349a54`). D2c is deferred; D5 and E1–E4 remain proposals only. See [`status.md`](agent/skills/pentx/docs/plan/status.md) for the single source of truth and [`docs/`](agent/skills/pentx/docs/README.md) for documentation. Do not use the runtime on targets without explicit authorization.
+> **Current status (2027-01-01):** `main` is at `72cc4c5` (PR #99). Phase 0, Sprints 0–5, C1–C4, D1, D2, D4, D6, D3a–D3d, Lots 1–3, Option A (`8bc510e`), D5 (PR #94, `ff11141`), E2a (PR #95, `773ad50`), E2b (PR #96, `9533a92`), E3a.0/E3a.1 (PR #97, `ef78b36`), E3a.2 (PR #98, `b4a6075`) and E3a.3 (PR #99, `72cc4c5`) are complete and merged. D3c is closed with all seven legacy modules reintegrated (`phase_vuln.py` via PR #89, `5f1df3d`, `omit = []`). D5 is docs-only: ADR-0018 is Accepted and ADR-0019–ADR-0025 remain Proposed. E3a.2 adds the strict rootless `isolated-container` backend; E3a.3 adds the checksum-pinned loopback proxy relay, preflight, and container CI; remote execution remains deferred. ADR-0026 (Projet-Shadow rename with stable `pentx` runtime identifiers) and ADR-0027 (modular monorepo in place) are Accepted in this docs-only branch, with no code, `dev-env`, or GitHub changes. D2c is deferred; E3b, E1, and E4 are not engaged. See [`status.md`](agent/skills/pentx/docs/plan/status.md) for the single source of truth and [`docs/`](agent/skills/pentx/docs/README.md) for documentation. Do not use the runtime on targets without explicit authorization.
 
 > **Runtime model:** Pentx runs a single agent on one mission branch at a time (`branch_id` defaults to `main`). The mission controller and its `ActionExecutor` are the single execution engine. Branch suspension, budgets, and circuit breaking are safety/isolation controls, not parallel multi-agent or multi-branch orchestration. C1–C3 add internal runtime contracts, a closed command service, an immutable module registry, and immutable module bindings, without dynamic loading or extra authority. C4 provides the `pentx command` operator CLI over the closed command service and durable branch leases. `--swarm` and `--obscura` are unavailable and explicitly rejected with exit code 2.
 
@@ -16,7 +18,7 @@ Autonomous bug-hunting harness — paste a URL, get a report. Missions run under
 ## Usage
 
 ```bash
-pentest-pi "pentest https://target.example.com"
+projet-shadow "pentest https://target.example.com"
 ```
 
 That's it. The agent runs the mission controller OODA flow (recon → scan → vuln → optional exploit → report) and writes evidence-backed findings plus any unresolved data gaps. Default mission artifacts are written to a durable session workspace under `output/sessions/<session-id>/`; list sessions with `pentx.py --list-sessions` and resume with `--session last`.
@@ -26,11 +28,14 @@ That's it. The agent runs the mission controller OODA flow (recon → scan → v
 Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf). Python runtime dependencies (`requests`, `beautifulsoup4`, `idna`) are declared in `agent/skills/pentx/scripts/requirements.txt` and installed by `./install.sh`.
 
 ```bash
-git clone https://github.com/yashas-13/pentest-pi.git ~/.pentest-pi
-cd ~/.pentest-pi
+git clone https://github.com/BrigadeXFantome/shadow-hunter.git ~/projet-shadow
+cd ~/projet-shadow
 ./install.sh
 ./install.sh --check
 ```
+
+The GitHub repository rename `shadow-hunter` → `projet-shadow` is a separate
+human-authorized cutover (ADR-0026); update the clone URL after that rename.
 
 `./install.sh` is the single entry point for this repository. It creates a local
 `.venv`, installs the manifests that actually exist (`pyproject.toml` with a
@@ -51,15 +56,15 @@ https://youtu.be/R-Pdb5nRzsU?si=7SkOHnEWVPSPm1ZG
 ## Run
 
 ```bash
-pentest-pi "pentest https://target.example.com"   # single-command hunt
-pentest-pi --print "pentest https://target"        # non-interactive
-pentest-pi                                         # interactive
+projet-shadow "pentest https://target.example.com"   # single-command hunt
+projet-shadow --print "pentest https://target"        # non-interactive
+projet-shadow                                         # interactive
 ```
 
 ### Direct pentx usage (without agent)
 
 ```bash
-cd ~/.pentest-pi/agent/skills/pentx/scripts
+cd ~/projet-shadow/agent/skills/pentx/scripts
 python3 pentx.py https://target.example.com        # mission controller (ActionExecutor)
 python3 pentx.py https://target --no-exploit        # skip exploitation
 python3 pentx.py https://target --fast              # skip nmap + nuclei
@@ -106,8 +111,8 @@ python3 pentx.py --tools auto                       # install missing tools via 
 
 | Layer | What | Where |
 |-------|------|-------|
-| Orchestrator | `pentest-pi` (sisyphus template) | `pentest-pi.jsonc` |
-| Agents | oracle, librarian, explore, sisyphus-junior, metis, momus, multimodal-looker, pentx | `pentest-pi.jsonc#agents` |
+| Orchestrator | `Projet-Shadow` (sisyphus template) | `projet-shadow.jsonc` |
+| Agents | oracle, librarian, explore, sisyphus-junior, metis, momus, multimodal-looker, pentx | `projet-shadow.jsonc#agents` |
 | Provider | 9router (local proxy at localhost:20128) | `agent/settings.json`, `agent/models.json` |
 | Extensions | oh-my-pi (orchestrator), pi-9router-ext (9router provider) | `agent/npm/` |
 | Local extensions | acp-subagent, video-analyzer, call_vision, extract_frames, silence_trimmer | `agent/extensions/` |
@@ -164,7 +169,7 @@ Phase 4 (Exploit)         Phase 5 (Report)
 ## Tool Check
 
 ```bash
-cd ~/.pentest-pi/agent/skills/pentx/scripts
+cd ~/projet-shadow/agent/skills/pentx/scripts
 bash tools_check.sh
 ```
 
@@ -227,7 +232,7 @@ output/
 
 ## Research / Deep Dig Behavior
 
-After the initial mission run, pentest-pi reads `findings-merged.json` and iterates:
+After the initial mission run, Projet-Shadow reads `findings-merged.json` and iterates:
 
 1. **Potential → Confirmed**: Run targeted sqlmap/nuclei/ffuf against specific endpoints found in report
 2. **New paths**: discovered subdomains/dirs → re-run Phase 3-4 on each
@@ -240,8 +245,8 @@ This is configured in `agent/AGENTS.md`.
 ## Files
 
 ```
-~/.pentest-pi/
-├── pentest-pi.jsonc         # orchestrator + agents (+ pentx)
+~/projet-shadow/
+├── projet-shadow.jsonc      # orchestrator + agents (+ pentx)
 ├── install.sh               # local idempotent installer
 ├── agent/
 │   ├── AGENTS.md            # execution-centric pentest behavior instructions
@@ -262,10 +267,10 @@ Ignored (never committed): `agent/auth.json`, `agent/trust.json`, `agent/models.
 
 - `nuclei --version` segfaults on Termux (glibc sandbox) — use `$HOME/go/bin/nuclei` (NDK-built) or the pip-installed version.
 - `go install` is slow on ARM — install prebuilt tool binaries separately and put them on `PATH`.
-- On Android/Termux `/usr/bin/env` not in `/usr` — pentest-pi uses a bash shim, not ESM wrapper.
+- On Android/Termux `/usr/bin/env` not in `/usr` — Projet-Shadow uses a bash shim, not ESM wrapper.
 
 ---
 
 ## Safety
 
-Authorized targets only. Missions require a signed mandate unless `--gate-absent` is explicitly declared and audited. Scope is fail-closed, Co-Pilot is the default mode, and Tier 3/destructive actions require two ephemeral signals or a signed window plus compensation. The runtime enforces these controls together with the S4a AssetGraph/confidence and S4b dynamic-cost/planner layers (S0, S3, and S5—including C1–C3—are promoted to `main`; S4a/S4b are not separate `main` gates). C4 (`pentx command`) is merged into `main` via PR [#63](https://github.com/BrigadeXFantome/shadow-hunter/pull/63) (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), D1 closeout via PR #68 (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`); the S5 tag does not include `pentx command`. D1 is complete (ADR-0014): D1a provides the bounded compensation runner and D1b wires it into the controller. D2b-1 (runtime config, ledger, snapshot v2/migration, graph compaction) is merged via PR #70 (`3e5eba3`); D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is merged via PR #71 (`4136d0a`), completing D2 (D2c deferred). D3b (#74) and D3d (#76) are closed, with their pre-existing defects fixed by PR #77, #79, #80, and #81; PR #78 adds opt-in quasi-real loopback validation and `--loopback-only` is the opt-in `pentx.py` network-isolation mode from PR #77. D3c progressive reintegration remains the next lot; D4 is complete (#64), and D5/E1–E4 remain proposals. See [SECURITY.md](SECURITY.md) and the [doctrine](agent/skills/pentx/SKILL.md).
+Authorized targets only. Missions require a signed mandate unless `--gate-absent` is explicitly declared and audited. Scope is fail-closed, Co-Pilot is the default mode, and Tier 3/destructive actions require two ephemeral signals or a signed window plus compensation. The runtime enforces these controls together with the S4a AssetGraph/confidence and S4b dynamic-cost/planner layers (S0, S3, and S5—including C1–C3—are promoted to `main`; S4a/S4b are not separate `main` gates). C4 (`pentx command`) is merged into `main` via PR [#63](https://github.com/BrigadeXFantome/shadow-hunter/pull/63) (`44c34cb`), D4 via PR #64 (`1819bca`), D6 via PR #65 (`c8c7869`), D1a via PR #66 (`517f34b`), D1b via PR #67 (`9f55d68`), D1 closeout via PR #68 (`006f83b`), and D2a (ADR-0015, docs-only) via PR #69 (`7746dad`); the S5 tag does not include `pentx command`. D1 is complete (ADR-0014): D1a provides the bounded compensation runner and D1b wires it into the controller. D2b-1 (runtime config, ledger, snapshot v2/migration, graph compaction) is merged via PR #70 (`3e5eba3`); D2b-2 (ops rotation, evidence pruning, `pentx storage` CLI) is merged via PR #71 (`4136d0a`), completing D2 (D2c deferred). D3b (#74) and D3d (#76) are closed, with their pre-existing defects fixed by PR #77, #79, #80, and #81; PR #78 adds opt-in quasi-real loopback validation and `--loopback-only` is the opt-in `pentx.py` network-isolation mode from PR #77. D3c is closed with all seven legacy modules reintegrated (PR #89, `5f1df3d`), and PR #90–#93 delivered Lots 1–3 and Option A (`8bc510e`). D5 is merged via PR #94 (`ff11141`; ADR-0018 Accepted, ADR-0019–0025 Proposed), E2a via PR #95 (`773ad50`), E2b via PR #96 (`9533a92`), E3a.0/E3a.1 via PR #97 (`ef78b36`), E3a.2 via PR #98 (`b4a6075`), and E3a.3 via PR #99 (`72cc4c5`, current `main`). ADR-0026 and ADR-0027 are Accepted on this docs-only branch. D2c is deferred; E3b, E1, and E4 remain proposals without implementation commitment. See [SECURITY.md](SECURITY.md) and the [doctrine](agent/skills/pentx/SKILL.md).

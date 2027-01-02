@@ -1,6 +1,6 @@
 # Résumé ADR-0025 — Profils d'exécution adaptatifs et lancement local borné
 
-- **Statut :** Proposé (E3a.0/E3a.1 fusionnés via PR #97 ; E3a.2 backend conteneur isolé sur branche, en cours de validation)
+- **Statut :** Proposé (E3a.0/E3a.1 fusionnés via PR #97 `ef78b36` ; E3a.2 fusionné via PR #98 `b4a6075` ; E3a.3 relais proxy/préflight/CI conteneur fusionné via PR #99 `72cc4c5` ; `remote` différé)
 - **Date :** 2026-12-31
 - **ADR complet :** [ADR-0025](../adr/0025-adaptive-execution-profiles.md)
 
@@ -77,8 +77,9 @@ politique réseau et échoue fermé si les sous-processus sont interdits.
 - Risque de processus orphelins après timeout. Mitigation : groupe de
   processus, escalade TERM/KILL, reaping et tests avec descendants ignorant
   TERM.
-- Le relais proxy ADR-0020 dans un conteneur `--network=none` n'est pas encore
-  fonctionnel ; le trafic proxy échoue fermé en attendant un relais approuvé.
+- E3a.3 fournit un relais proxy loopback épinglé par checksum, le préflight et
+  la CI conteneur pour le trafic ADR-0020 dans un conteneur `--network=none` ;
+  en l'absence de relais approuvé, le trafic proxy reste fail-closed.
 - L'exécution distante reste différée et les hôtes Termux/PRoot sans runtime
   vérifié restent limités à `local_constrained` ; les budgets ADR-0012 et les
   contrats ADR-0020/0021/0022 restent inchangés.

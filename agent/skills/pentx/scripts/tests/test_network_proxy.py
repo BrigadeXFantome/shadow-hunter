@@ -803,18 +803,20 @@ class LocalTrafficProxyTests(_ProxyTestCase):
         body = response.split("\r\n\r\n", 1)[-1]
         return status, response, body.encode()
 
-    def test_raw_http_helper_through_proxy_and_connect(self):
+    def test_http_helper_requires_requests_and_open_tcp_connection_tunnels(self):
         proxy = self.make_proxy()
         self.evidence  # keep reference
         prior = os.environ.get("PENTX_NETWORK_PROXY")
         os.environ["PENTX_NETWORK_PROXY"] = proxy.url
         try:
-            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
-                _, response, status = pentx_common.http_request(
-                    "GET", "http://example.com:80/raw", timeout=5
-                )
-            self.assertEqual(status, 200)
-            self.assertIn("/raw", response)
+            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False), \
+                    mock.patch.object(pentx_common, "requests", None):
+                with self.assertRaisesRegex(
+                    pentx_common.MissingDependencyError, "requests"
+                ):
+                    pentx_common.http_request(
+                        "GET", "http://example.com:80/raw", timeout=5
+                    )
             sock = pentx_common.open_tcp_connection("example.com", 443, timeout=3)
             try:
                 sock.sendall(b"raw-tunnel")
@@ -832,10 +834,9 @@ class LocalTrafficProxyTests(_ProxyTestCase):
         prior = os.environ.get("PENTX_NETWORK_PROXY")
         os.environ["PENTX_NETWORK_PROXY"] = proxy.url
         try:
-            with mock.patch.object(pentx_common, "REQUESTS_AVAILABLE", False):
-                _req, response, status = pentx_common.http_request(
-                    "GET", "https://example.com/secure", timeout=2
-                )
+            _req, response, status = pentx_common.http_request(
+                "GET", "https://example.com/secure", timeout=2
+            )
             self.assertEqual(status, 0)
             self.assertIn("ERROR:", response)
             report = replay_network_evidence(self.evidence_path)

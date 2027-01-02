@@ -7,9 +7,7 @@ Provides: findings store (JSONL v3), HTTP helpers, PoC capture, fallback scanner
 import json
 import os
 import re
-import sys
 import socket
-import ssl
 import time
 import threading
 import argparse
@@ -29,10 +27,43 @@ import network_policy
 
 try:
     import requests
-    from bs4 import BeautifulSoup
-    REQUESTS_AVAILABLE = True
 except ImportError:
+    requests = None  # type: ignore[assignment]
     REQUESTS_AVAILABLE = False
+else:
+    REQUESTS_AVAILABLE = True
+
+try:
+    from bs4 import BeautifulSoup
+except ImportError:
+    BeautifulSoup = None  # type: ignore[assignment, misc]
+    BS4_AVAILABLE = False
+else:
+    BS4_AVAILABLE = True
+
+
+class MissingDependencyError(RuntimeError):
+    """Raised when a required runtime dependency is unavailable."""
+
+
+def require_requests() -> Any:
+    """Return the requests module or fail explicitly when unavailable."""
+    if not REQUESTS_AVAILABLE or requests is None:
+        raise MissingDependencyError(
+            "requests is required for HTTP operations; "
+            "install agent/skills/pentx/scripts/requirements.txt"
+        )
+    return requests
+
+
+def require_bs4() -> Any:
+    """Return BeautifulSoup or fail explicitly when unavailable."""
+    if not BS4_AVAILABLE or BeautifulSoup is None:
+        raise MissingDependencyError(
+            "beautifulsoup4 (bs4) is required for HTML parsing; "
+            "install agent/skills/pentx/scripts/requirements.txt"
+        )
+    return BeautifulSoup
 
 try:
     import fcntl
@@ -89,9 +120,10 @@ create_evidence_artifact = make_evidence_artifact
 
 
 def http_tool_identity() -> Tuple[str, str]:
-    if REQUESTS_AVAILABLE:
-        return "python-requests", str(getattr(requests, "__version__", "unknown"))
-    return "python-urllib", f"{sys.version_info.major}.{sys.version_info.minor}"
+    requests_module = require_requests()
+    return "python-requests", str(
+        getattr(requests_module, "__version__", "unknown")
+    )
 
 
 EvidenceArtifactError = findings_schema.EvidenceArtifactError
@@ -2206,13 +2238,11 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
                  allow_redirects: bool = True) -> Tuple[str, str, int]:
     """
     Returns (raw_request, raw_response, status_code).
-    Uses python-requests if available, else falls back to raw socket (basic).
+    Uses python-requests and fails explicitly if it is unavailable.
     TLS certificates are always verified; add a private CA to the trust store
     for targets that use self-signed certificates.
     """
-    if not REQUESTS_AVAILABLE:
-        return _http_raw(method, url, headers, data, timeout)
-
+    requests_module = require_requests()
     raw_req, _parsed, hdrs = _build_raw_http_request(
         method, url, headers, data
     )
@@ -2238,7 +2268,7 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
         proxy_kwargs = {
             "proxies": {"http": proxy_url, "https": proxy_url},
         }
-    session = requests.session()
+    session = requests_module.session()
     if not hasattr(session, "trust_env"):
         session.__dict__["trust_env"] = False
     else:
@@ -2263,7 +2293,7 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
             latency_ms=latency_ms,
         )
         return raw_req, raw_resp, resp.status_code
-    except requests.exceptions.RequestException as e:
+    except requests_module.exceptions.RequestException as e:
         _record_http_observation(
             method=method,
             url=url,
@@ -2272,55 +2302,6 @@ def http_request(method: str, url: str, headers: Optional[Dict] = None,
             error=str(e),
         )
         return raw_req, f"ERROR: {e}", 0
-
-
-def _http_raw(method: str, url: str, headers: Optional[Dict], data: Optional[str],
-              timeout: int) -> Tuple[str, str, int]:
-    """Minimal raw socket HTTP for when requests is unavailable."""
-    raw_req, parsed, hdrs = _build_raw_http_request(method, url, headers, data)
-    try:
-        network_policy.check_url(url)
-    except network_policy.NetworkPolicyError as exc:
-        return raw_req, f"ERROR: {exc}", 0
-    host = parsed.hostname
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    proxy_url = _active_proxy_url()
-
-    sock: Optional[socket.socket] = None
-    try:
-        if proxy_url and parsed.scheme != "https":
-            proxy_host, proxy_port, _ = _proxy_address(proxy_url)
-            sock = socket.create_connection(
-                (proxy_host, proxy_port), timeout=timeout
-            )
-            sock.settimeout(timeout)
-            _first_line, _, rest = raw_req.partition("\r\n")
-            wire_request = f"{method} {url} HTTP/1.1\r\n{rest}"
-            sock.sendall(wire_request.encode())
-        else:
-            sock = open_tcp_connection(host, port, timeout=timeout)
-            if parsed.scheme == "https":
-                ctx = ssl.create_default_context()
-                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-                sock = ctx.wrap_socket(sock, server_hostname=host)
-            sock.sendall(raw_req.encode())
-        resp = b""
-        sock.settimeout(timeout)
-        while True:
-            chunk = sock.recv(8192)
-            if not chunk:
-                break
-            resp += chunk
-        text = resp.decode(errors="replace")
-        return raw_req, text, _parse_http_status(text)
-    except Exception as e:
-        return raw_req, f"ERROR: {e}", 0
-    finally:
-        if sock is not None:
-            try:
-                sock.close()
-            except Exception:
-                pass
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -2373,10 +2354,12 @@ def dir_brute(base_url: str, wordlist: Optional[List[str]] = None, threads: int 
               timeout: int = 10, recursive: bool = False) -> List[Dict]:
     """
     Returns list of dicts: {url, status, length, title}.
-    """
-    if not REQUESTS_AVAILABLE:
-        return []
 
+    Requires requests and beautifulsoup4; raises MissingDependencyError if
+    either runtime dependency is unavailable.
+    """
+    require_requests()
+    parser = require_bs4()
     wl = wordlist or DEFAULT_WORDLIST
     results = []
     lock = threading.Lock()
@@ -2389,12 +2372,14 @@ def dir_brute(base_url: str, wordlist: Optional[List[str]] = None, threads: int 
             title = ""
             if code < 400 and "text/html" in resp.lower()[:500]:
                 try:
-                    soup = BeautifulSoup(resp, "html.parser")
+                    soup = parser(resp, "html.parser")
                     title = soup.title.string.strip() if soup.title else ""
                 except Exception:
                     pass
             with lock:
                 results.append({"url": url, "status": code, "length": length, "title": title})
+        except MissingDependencyError:
+            raise
         except Exception:
             pass
 

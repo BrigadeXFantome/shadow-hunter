@@ -28,7 +28,7 @@ That's it. The agent runs the mission controller OODA flow (recon → scan → v
 Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf). Python runtime dependencies (`requests`, `beautifulsoup4`, `idna`) are declared in `agent/skills/pentx/scripts/requirements.txt` and installed by `./install.sh`.
 
 ```bash
-git clone https://github.com/BrigadeXFantome/projet-shadow.git ~/projet-shadow
+git clone https://github.com/BrigadeXFantome/Projet-Shadow.git ~/projet-shadow
 cd ~/projet-shadow
 ./install.sh
 ./install.sh --check

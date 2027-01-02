@@ -7,6 +7,13 @@ All notable changes to the Pentx skill are documented here. The format follows
 
 ### Added
 
+- Hash-pinned runtime installation (2027-01-02): `./install.sh` installs
+  `scripts/requirements.lock` with `pip --require-hashes`, validates exact pins,
+  hashes, and `requirements.txt` constraints before creating the environment,
+  verifies installed versions against the lock in `--check`, and fails closed
+  when the lockfile is missing, malformed, or incompatible with the current
+  platform/Python. Runtime CI jobs (Python 3.11–3.14 matrix and container
+  workflow) install from the lockfile, with a lightweight lock consistency test.
 - Projet-Shadow baseline alignment (2027-01-01, docs-only on
   `docs/align-projet-shadow-baseline`, pending validation): new
   [ADR-0026](docs/adr/0026-projet-shadow-rename-and-runtime-identifiers.md)

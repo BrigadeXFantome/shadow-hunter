@@ -25,7 +25,7 @@ That's it. The agent runs the mission controller OODA flow (recon → scan → v
 
 ## Install
 
-Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf). Python runtime dependencies (`requests`, `beautifulsoup4`, `idna`) are declared in `agent/skills/pentx/scripts/requirements.txt` and installed by `./install.sh`.
+Prerequisites: Python 3.11+, git, and the assessment tools you plan to use on `PATH` (for example nmap, nuclei, httpx, sqlmap, ffuf). Python runtime dependencies (`requests`, `beautifulsoup4`, `idna`) are declared in `agent/skills/pentx/scripts/requirements.txt`, hash-pinned with their transitive dependencies in `agent/skills/pentx/scripts/requirements.lock`, and installed by `./install.sh` with `--require-hashes`.
 
 ```bash
 git clone https://github.com/BrigadeXFantome/Projet-Shadow.git ~/projet-shadow
@@ -38,9 +38,13 @@ The GitHub repository was renamed from `shadow-hunter` to `projet-shadow`
 (ADR-0026); historical pull request links below retain the former name.
 
 `./install.sh` is the single entry point for this repository. It creates a local
-`.venv`, installs the manifests that actually exist (`pyproject.toml` with a
-`[project]` table, otherwise `requirements.txt`), and never runs system package
-managers or writes outside the checkout. `--check` is strictly read-only.
+`.venv`, installs the runtime dependencies from the hash-pinned
+`requirements.lock` with `--require-hashes` (or from `pyproject.toml` when it has
+a `[project]` table), and never runs system package managers or writes outside
+the checkout. It fails closed when the lockfile is missing, malformed,
+inconsistent with `requirements.txt`, or incompatible with the current
+platform/Python instead of falling back to unpinned requirements. `--check` is
+strictly read-only and verifies installed versions against the lockfile.
 
 Optional flags:
 - `--with-node`: install `agent/npm` dependencies only when `agent/npm/package.json` exists; fails clearly otherwise.
